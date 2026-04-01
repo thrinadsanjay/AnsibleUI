@@ -1,0 +1,72 @@
+# Ansible Playbook Manager - Docker Compose
+# Usage: docker-compose up -d
+
+services:
+  ansible-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ansible-playbook-manager:latest
+    container_name: ansible-ui
+    restart: unless-stopped
+    
+    ports:
+      - "8000:8000"
+    
+    environment:
+      # Application Settings
+      - APP_NAME=Ansible Playbook Manager
+      - DEBUG=false
+      - SECRET_KEY=${SECRET_KEY:-change-this-secret-key-in-production}
+      
+      # Path Configuration
+      - BASE_PATH=/ansible_data
+      - PLAYBOOKS_DIR=playbooks
+      - INVENTORY_FILE=inventory/inventory.ini
+      - GROUP_VARS_FILE=vars/group_vars.yml
+      
+      # Authentication
+      - SESSION_EXPIRE_MINUTES=60
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
+      
+      # Ansible Settings
+      - ANSIBLE_TIMEOUT=300
+      - ANSIBLE_HOST_KEY_CHECKING=False
+      
+      # Database location
+      - DB_DIR=/app/data
+    
+    volumes:
+      # Mount ansible data directory
+      - ./ansible_data:/ansible_data:z
+      - ./app:/app/app:z
+      
+      # Mount config file for persistent settings
+      - ./ansible_ui.conf:/app/ansible_ui.conf:z
+      
+      # Mount SQLite database for persistence
+      - ./data:/app/data:z
+      
+      # Mount SSH keys for Ansible connections (optional)
+      # - ~/.ssh:/root/.ssh:ro
+      
+      # Alternative: mount specific key file
+      # - ./ssh_keys/id_rsa:/root/.ssh/id_rsa:ro
+    
+    # Optional: Add to a network
+    # networks:
+    #   - ansible-network
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# Optional: Define network
+# networks:
+#   ansible-network:
+#     driver: bridge

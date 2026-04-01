@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+
+{% block title %}Execution History - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-clock-history me-2"></i>Execution History
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="card">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <div>
+                <h5 class="card-title mb-0">Recent Executions</h5>
+            </div>
+            <div>
+                <button class="btn btn-sm btn-outline-secondary me-2" onclick="refreshHistory()">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                </button>
+                <button class="btn btn-sm btn-outline-danger" onclick="clearHistory()">
+                    <i class="bi bi-trash me-1"></i>Clear All
+                </button>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Playbook</th>
+                            <th>Status</th>
+                            <th>Hosts</th>
+                            <th>Started</th>
+                            <th>Duration</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-table-body">
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">
+                                <i class="bi bi-hourglass-split me-2"></i>Loading...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Execution Detail Modal -->
+<div class="modal fade" id="executionModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-terminal me-2"></i>Execution Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <strong>Playbook:</strong>
+                        <span id="modal-playbook">-</span>
+                    </div>
+                    <div class="col-md-3">
+                        <strong>Status:</strong>
+                        <span id="modal-status">-</span>
+                    </div>
+                    <div class="col-md-3">
+                        <strong>Duration:</strong>
+                        <span id="modal-duration">-</span>
+                    </div>
+                    <div class="col-md-3">
+                        <strong>Return Code:</strong>
+                        <span id="modal-return-code">-</span>
+                    </div>
+                </div>
+                
+                <div class="mb-3">
+                    <strong>Hosts:</strong>
+                    <span id="modal-hosts">-</span>
+                </div>
+                
+                <div class="mb-3">
+                    <strong>Extra Variables:</strong>
+                    <pre id="modal-vars" class="bg-light p-2 rounded" style="max-height: 100px; overflow-y: auto;">-</pre>
+                </div>
+                
+                <div class="mb-3">
+                    <strong>Output:</strong>
+                    <div class="d-flex justify-content-end mb-2">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="downloadModalOutput()">
+                            <i class="bi bi-download me-1"></i>Download
+                        </button>
+                    </div>
+                    <pre id="modal-output" class="bg-dark text-light p-3 rounded" style="max-height: 400px; overflow-y: auto;">-</pre>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentExecution = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadHistory();
+});
+
+async function loadHistory() {
+    try {
+        const history = await fetch('/api/execute/history?limit=100').then(r => r.json());
+        const tbody = document.getElementById('history-table-body');
+        
+        if (history.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        <i class="bi bi-inbox me-2"></i>No executions yet
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+        
+        tbody.innerHTML = history.map(ex => `
+            <tr>
+                <td><code>${ex.execution_id}</code></td>
+                <td>
+                    <a href="/playbook/${ex.playbook_name}" class="text-decoration-none">
+                        ${ex.playbook_name}
+                    </a>
+                </td>
+                <td>
+                    <span class="badge ${getStatusBadgeClass(ex.status)}">${ex.status}</span>
+                </td>
+                <td>
+                    ${ex.hosts.length > 0 ? ex.hosts.slice(0, 3).join(', ') + (ex.hosts.length > 3 ? '...' : '') : 'All hosts'}
+                </td>
+                <td>${formatDate(ex.started_at)}</td>
+                <td>${ex.duration ? ex.duration.toFixed(1) + 's' : '-'}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" onclick="viewExecution('${ex.execution_id}')">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+        
+    } catch (error) {
+        console.error('Error loading history:', error);
+        document.getElementById('history-table-body').innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center py-4 text-danger">
+                    <i class="bi bi-exclamation-triangle me-2"></i>Error loading history
+                </td>
+            </tr>
+        `;
+    }
+}
+
+async function viewExecution(executionId) {
+    try {
+        const execution = await fetch(`/api/execute/history/${executionId}`).then(r => r.json());
+        currentExecution = execution;
+        
+        document.getElementById('modal-playbook').textContent = execution.playbook_name;
+        document.getElementById('modal-status').innerHTML = `<span class="badge ${getStatusBadgeClass(execution.status)}">${execution.status}</span>`;
+        document.getElementById('modal-duration').textContent = execution.duration ? execution.duration.toFixed(1) + 's' : '-';
+        document.getElementById('modal-return-code').textContent = execution.return_code !== null ? execution.return_code : '-';
+        document.getElementById('modal-hosts').textContent = execution.hosts.length > 0 ? execution.hosts.join(', ') : 'All hosts';
+        document.getElementById('modal-vars').textContent = JSON.stringify(execution.extra_vars, null, 2) || '{}';
+        
+        let output = '';
+        if (execution.stdout) {
+            output += execution.stdout;
+        }
+        if (execution.stderr) {
+            output += '\n\n--- STDERR ---\n' + execution.stderr;
+        }
+        document.getElementById('modal-output').textContent = output || 'No output';
+        
+        const modal = new bootstrap.Modal(document.getElementById('executionModal'));
+        modal.show();
+        
+    } catch (error) {
+        console.error('Error loading execution:', error);
+        showToast('Error loading execution details', 'error');
+    }
+}
+
+async function refreshHistory() {
+    showToast('Refreshing history...', 'info');
+    await loadHistory();
+    showToast('History refreshed', 'success');
+}
+
+async function clearHistory() {
+    if (!confirm('Are you sure you want to clear all execution history?')) {
+        return;
+    }
+    
+    try {
+        await fetch('/api/execute/history', { method: 'DELETE' });
+        await loadHistory();
+        showToast('History cleared', 'success');
+    } catch (error) {
+        console.error('Error clearing history:', error);
+        showToast('Error clearing history', 'error');
+    }
+}
+
+function downloadModalOutput() {
+    if (!currentExecution) return;
+    
+    let output = '';
+    if (currentExecution.stdout) {
+        output += currentExecution.stdout;
+    }
+    if (currentExecution.stderr) {
+        output += '\n\n--- STDERR ---\n' + currentExecution.stderr;
+    }
+    
+    const blob = new Blob([output], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${currentExecution.playbook_name}-${currentExecution.execution_id}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function getStatusBadgeClass(status) {
+    switch (status) {
+        case 'success': return 'bg-success';
+        case 'failed': return 'bg-danger';
+        case 'running': return 'bg-warning';
+        default: return 'bg-secondary';
+    }
+}
+
+function formatDate(isoString) {
+    const date = new Date(isoString);
+    return date.toLocaleString();
+}
+</script>
+{% endblock %}

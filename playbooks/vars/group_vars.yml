@@ -1,0 +1,31 @@
+# Group Variables
+# These variables are applied to all hosts
+
+---
+# Connection settings
+ansible_connection: ssh
+ansible_port: 22
+
+# User settings
+ansible_user: ansible
+ansible_become: yes
+ansible_become_method: sudo
+
+# Common settings
+ntp_server: time.example.com
+dns_servers:
+  - 8.8.8.8
+  - 8.8.4.4
+
+# Environment
+environment_name: production
+organization: MyCompany
+
+# Paths
+app_base_dir: /opt/apps
+log_dir: /var/log/apps
+backup_dir: /backup
+
+# Docker settings
+docker_registry: registry.example.com
+docker_network: app-network

@@ -1,0 +1,104 @@
+---
+# Deploy Container Playbook
+# Deploys a Docker container to target hosts
+
+- name: Deploy Docker Container
+  hosts: all
+  become: yes
+  gather_facts: yes
+
+  vars:
+    container_name: "{{ container_name | default('my-app') }}"
+    image: "{{ image | default('nginx:latest') }}"
+    port_mapping: "{{ port_mapping | default('') }}"
+    replicas: "{{ replicas | default(1) }}"
+    environment: "{{ environment | default('dev') }}"
+    restart_policy: "{{ restart_policy | default('unless-stopped') }}"
+    enable_healthcheck: "{{ enable_healthcheck | default(true) }}"
+
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg: |
+          Deploying container:
+            Name: {{ container_name }}
+            Image: {{ image }}
+            Environment: {{ environment }}
+            Replicas: {{ replicas }}
+
+    - name: Ensure Docker is installed
+      package:
+        name: docker
+        state: present
+      when: ansible_os_family == "RedHat"
+
+    - name: Ensure Docker service is running
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Pull Docker image
+      docker_image:
+        name: "{{ image }}"
+        source: pull
+        force_source: yes
+      register: image_pull
+
+    - name: Display image pull result
+      debug:
+        var: image_pull
+
+    - name: Stop existing container if running
+      docker_container:
+        name: "{{ container_name }}"
+        state: stopped
+      ignore_errors: yes
+
+    - name: Remove existing container
+      docker_container:
+        name: "{{ container_name }}"
+        state: absent
+      ignore_errors: yes
+
+    - name: Deploy container
+      docker_container:
+        name: "{{ container_name }}"
+        image: "{{ image }}"
+        state: started
+        restart_policy: "{{ restart_policy }}"
+        ports: "{{ [port_mapping] if port_mapping else omit }}"
+        labels:
+          environment: "{{ environment }}"
+          managed_by: "ansible-ui"
+        healthcheck:
+          test: ["CMD", "curl", "-f", "http://localhost/"]
+          interval: 30s
+          timeout: 10s
+          retries: 3
+      when: enable_healthcheck | bool
+
+    - name: Deploy container (without healthcheck)
+      docker_container:
+        name: "{{ container_name }}"
+        image: "{{ image }}"
+        state: started
+        restart_policy: "{{ restart_policy }}"
+        ports: "{{ [port_mapping] if port_mapping else omit }}"
+        labels:
+          environment: "{{ environment }}"
+          managed_by: "ansible-ui"
+      when: not (enable_healthcheck | bool)
+
+    - name: Get container info
+      docker_container_info:
+        name: "{{ container_name }}"
+      register: container_info
+
+    - name: Display container status
+      debug:
+        msg: |
+          Container deployed successfully!
+          Name: {{ container_info.container.Name }}
+          State: {{ container_info.container.State.Status }}
+          IP: {{ container_info.container.NetworkSettings.IPAddress | default('N/A') }}

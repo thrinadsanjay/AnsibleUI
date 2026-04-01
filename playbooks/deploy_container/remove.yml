@@ -1,0 +1,28 @@
+---
+# Remove Container Playbook
+
+- name: Remove Docker Container
+  hosts: all
+  become: yes
+  gather_facts: no
+
+  vars:
+    container_name: "{{ container_name | default('my-app') }}"
+
+  tasks:
+    - name: Stop container if running
+      docker_container:
+        name: "{{ container_name }}"
+        state: stopped
+      ignore_errors: yes
+
+    - name: Remove container
+      docker_container:
+        name: "{{ container_name }}"
+        state: absent
+      register: result
+
+    - name: Display result
+      debug:
+        msg: "Container '{{ container_name }}' removed successfully"
+      when: result.changed

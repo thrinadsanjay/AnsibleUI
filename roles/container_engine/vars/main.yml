@@ -1,0 +1,55 @@
+---
+# Role variables - typically not overridden by users
+
+# Docker packages by distribution
+docker_packages:
+  RedHat:
+    - docker-ce
+    - docker-ce-cli
+    - containerd.io
+    - docker-buildx-plugin
+    - docker-compose-plugin
+  Debian:
+    - docker-ce
+    - docker-ce-cli
+    - containerd.io
+    - docker-buildx-plugin
+    - docker-compose-plugin
+
+docker_old_packages:
+  RedHat:
+    - docker
+    - docker-client
+    - docker-client-latest
+    - docker-common
+    - docker-latest
+    - docker-latest-logrotate
+    - docker-logrotate
+    - docker-engine
+  Debian:
+    - docker
+    - docker-engine
+    - docker.io
+    - containerd
+    - runc
+
+# Podman packages by distribution
+podman_packages:
+  RedHat:
+    - podman
+    - podman-plugins
+    - buildah
+    - skopeo
+  Debian:
+    - podman
+    - buildah
+    - skopeo
+
+# Docker repository URLs
+docker_repo_url:
+  RedHat: "https://download.docker.com/linux/centos/docker-ce.repo"
+  Debian: "https://download.docker.com/linux/{{ ansible_distribution | lower }}"
+
+# GPG keys
+docker_gpg_key:
+  Debian: "https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg"

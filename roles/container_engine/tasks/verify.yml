@@ -1,0 +1,57 @@
+---
+# Verification tasks for container engine installation
+
+- name: Verify | Get Docker version
+  ansible.builtin.command: docker --version
+  register: docker_version_output
+  changed_when: false
+  when: container_engine == 'docker'
+
+- name: Verify | Get Podman version
+  ansible.builtin.command: podman --version
+  register: podman_version_output
+  changed_when: false
+  when: container_engine == 'podman'
+
+- name: Verify | Display installed version
+  ansible.builtin.debug:
+    msg: "{{ docker_version_output.stdout if container_engine == 'docker' else podman_version_output.stdout }}"
+
+- name: Verify | Test container runtime with hello-world
+  ansible.builtin.command: "{{ container_engine }} run --rm hello-world"
+  register: hello_world_output
+  changed_when: false
+  ignore_errors: true
+
+- name: Verify | Display test result
+  ansible.builtin.debug:
+    msg: |
+      Container Engine Test Result
+      ============================
+      {{ 'SUCCESS: Container engine is working properly!' if hello_world_output.rc == 0 else 'WARNING: Test container failed. May need to re-login for group membership.' }}
+
+- name: Verify | Check compose availability
+  ansible.builtin.command: "{{ container_engine }} compose version"
+  register: compose_version
+  changed_when: false
+  ignore_errors: true
+
+- name: Verify | Display compose version
+  ansible.builtin.debug:
+    msg: "Compose: {{ compose_version.stdout | default('Not installed or not available') }}"
+  when: compose_version.rc == 0
+
+- name: Verify | Installation summary
+  ansible.builtin.debug:
+    msg: |
+      ╔══════════════════════════════════════════════════════════════╗
+      ║          Container Engine Installation Complete              ║
+      ╠══════════════════════════════════════════════════════════════╣
+      ║ Engine:      {{ container_engine | upper | center(47) }}║
+      ║ Host:        {{ inventory_hostname | center(47) }}║
+      ║ Status:      {{ 'INSTALLED' | center(47) }}║
+      ╚══════════════════════════════════════════════════════════════╝
+      
+      {% if container_engine == 'docker' and add_user_to_docker_group %}
+      NOTE: You may need to log out and back in for docker group membership to take effect.
+      {% endif %}

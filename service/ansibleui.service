@@ -1,0 +1,31 @@
+[Unit]
+Description=Ansible Playbook Manager UI
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/svcansadmin/Application/AnsibleUI
+Environment="PATH=/home/svcansadmin/Application/AnsibleUI/.venv/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="PYTHONDONTWRITEBYTECODE=1"
+Environment="PYTHONUNBUFFERED=1"
+
+# Install/update requirements before starting
+ExecStartPre=/home/svcansadmin/Application/AnsibleUI/.venv/bin/pip install -q -r /home/svcansadmin/Application/AnsibleUI/requirements.txt
+
+# Clean cache before starting
+ExecStartPre=/bin/bash -c 'find /home/svcansadmin/Application/AnsibleUI -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true'
+
+# Start the application
+ExecStart=/home/svcansadmin/Application/AnsibleUI/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# Restart on failure
+Restart=on-failure
+RestartSec=5
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ansibleui
+
+[Install]
+WantedBy=default.target

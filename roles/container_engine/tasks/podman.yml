@@ -1,0 +1,88 @@
+---
+# Podman installation tasks
+
+# RedHat/CentOS/Rocky/Alma installation
+- name: Podman | Install Podman packages (RedHat)
+  ansible.builtin.dnf:
+    name: "{{ podman_packages.RedHat }}"
+    state: present
+  when: ansible_os_family == 'RedHat'
+  notify: Restart Podman Socket
+
+- name: Podman | Install podman-compose (RedHat)
+  ansible.builtin.dnf:
+    name: podman-compose
+    state: present
+  when:
+    - ansible_os_family == 'RedHat'
+    - podman_install_compose
+  ignore_errors: true
+
+# Debian/Ubuntu installation
+- name: Podman | Install Podman packages (Debian)
+  ansible.builtin.apt:
+    name: "{{ podman_packages.Debian }}"
+    state: present
+    update_cache: true
+  when: ansible_os_family == 'Debian'
+  notify: Restart Podman Socket
+
+- name: Podman | Install podman-compose via pip (Debian)
+  ansible.builtin.pip:
+    name: podman-compose
+    state: present
+  when:
+    - ansible_os_family == 'Debian'
+    - podman_install_compose
+  ignore_errors: true
+
+# Common Podman configuration
+- name: Podman | Create Docker alias for podman
+  ansible.builtin.copy:
+    content: |
+      #!/bin/bash
+      # Docker compatibility alias for Podman
+      exec podman "$@"
+    dest: /usr/local/bin/docker
+    mode: '0755'
+  when: podman_docker_alias
+
+- name: Podman | Create containers config directory
+  ansible.builtin.file:
+    path: /etc/containers
+    state: directory
+    mode: '0755'
+
+- name: Podman | Configure registries
+  ansible.builtin.copy:
+    content: |
+      # Container image registries configuration
+      unqualified-search-registries = ["docker.io", "quay.io", "registry.fedoraproject.org"]
+      
+      [[registry]]
+      prefix = "docker.io"
+      location = "docker.io"
+      
+      [[registry.mirror]]
+      location = "mirror.gcr.io"
+    dest: /etc/containers/registries.conf
+    mode: '0644'
+    backup: true
+
+- name: Podman | Enable podman socket for user
+  ansible.builtin.systemd:
+    name: podman.socket
+    enabled: true
+    state: started
+    scope: user
+  become: true
+  become_user: "{{ container_user }}"
+  when: container_user != 'root'
+  ignore_errors: true
+
+- name: Podman | Enable podman socket system-wide
+  ansible.builtin.systemd:
+    name: podman.socket
+    enabled: "{{ start_service_on_boot }}"
+    state: started
+  when: container_user == 'root'

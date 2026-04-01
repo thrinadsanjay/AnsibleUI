@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Ansible Playbook Manager{% endblock %}</title>
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Custom CSS -->
+    <link href="/static/css/style.css" rel="stylesheet">
+    
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    {% block body %}
+    <div class="app-wrapper">
+        <!-- Primary Sidebar -->
+        <nav id="primary-sidebar" class="primary-sidebar" data-state="wide">
+            <!-- Logo/Brand -->
+            <div class="sidebar-brand">
+                <a href="/" class="brand-link" onclick="closePanelsAndNavigate(event, '/')">
+                    <div class="brand-icon">
+                        <i class="bi bi-terminal-fill"></i>
+                    </div>
+                    <span class="brand-text">Ansible UI</span>
+                </a>
+            </div>
+            
+            <!-- Navigation -->
+            <div class="sidebar-nav">
+                <ul class="nav-list">
+                    <li class="nav-item">
+                        <a href="/" class="nav-link {% if active_page == 'dashboard' %}active{% endif %}" 
+                           data-tooltip="Dashboard" onclick="closePanelsAndNavigate(event, '/')">
+                            <i class="bi bi-speedometer2"></i>
+                            <span class="nav-text">Dashboard</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="#" class="nav-link {% if active_page == 'playbook' or active_page == 'playbooks' %}active{% endif %}" 
+                           data-tooltip="Playbooks" data-panel="playbooks" onclick="toggleSecondaryPanel(event, 'playbooks')">
+                            <i class="bi bi-journal-code"></i>
+                            <span class="nav-text">Playbooks</span>
+                            <i class="bi bi-chevron-right nav-arrow"></i>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="#" class="nav-link {% if active_page == 'role' or active_page == 'roles' %}active{% endif %}" 
+                           data-tooltip="Roles" data-panel="roles" onclick="toggleSecondaryPanel(event, 'roles')">
+                            <i class="bi bi-puzzle"></i>
+                            <span class="nav-text">Roles</span>
+                            <i class="bi bi-chevron-right nav-arrow"></i>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="/variables" class="nav-link {% if active_page == 'variables' %}active{% endif %}" 
+                           data-tooltip="Variables" onclick="closePanelsAndNavigate(event, '/variables')">
+                            <i class="bi bi-sliders"></i>
+                            <span class="nav-text">Variables</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="/inventory" class="nav-link {% if active_page == 'inventory' %}active{% endif %}" 
+                           data-tooltip="Inventory" onclick="closePanelsAndNavigate(event, '/inventory')">
+                            <i class="bi bi-hdd-rack"></i>
+                            <span class="nav-text">Inventory</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="/history" class="nav-link {% if active_page == 'history' %}active{% endif %}" 
+                           data-tooltip="History" onclick="closePanelsAndNavigate(event, '/history')">
+                            <i class="bi bi-clock-history"></i>
+                            <span class="nav-text">History</span>
+                        </a>
+                    </li>
+                </ul>
+                
+                <!-- Divider -->
+                <div class="nav-divider"></div>
+                
+                <!-- Secondary Navigation -->
+                <ul class="nav-list">
+                    <li class="nav-item">
+                        <a href="/users" class="nav-link {% if active_page == 'users' %}active{% endif %}" 
+                           data-tooltip="Users" onclick="closePanelsAndNavigate(event, '/users')">
+                            <i class="bi bi-people"></i>
+                            <span class="nav-text">Users</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="/settings" class="nav-link {% if active_page == 'settings' %}active{% endif %}" 
+                           data-tooltip="Settings" onclick="closePanelsAndNavigate(event, '/settings')">
+                            <i class="bi bi-gear"></i>
+                            <span class="nav-text">Settings</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            
+            <!-- Sidebar Toggle -->
+            <div class="sidebar-footer">
+                <button class="sidebar-toggle-btn" onclick="togglePrimarySidebar()" data-tooltip="Toggle Sidebar">
+                    <i class="bi bi-chevron-double-left toggle-icon"></i>
+                    <span class="nav-text">Collapse</span>
+                </button>
+            </div>
+        </nav>
+        
+        <!-- Secondary Panel (Contextual) -->
+        <div id="secondary-panel" class="secondary-panel" data-visible="false">
+            <!-- Playbooks Panel -->
+            <div id="panel-playbooks" class="panel-content" style="display: none;">
+                <div class="panel-header">
+                    <h5 class="panel-title">
+                        <i class="bi bi-journal-code me-2"></i>Playbooks
+                    </h5>
+                    <button class="btn btn-sm btn-icon" onclick="refreshPlaybooks()" title="Refresh">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+                <div class="panel-search">
+                    <div class="search-input-wrapper">
+                        <i class="bi bi-search search-icon"></i>
+                        <input type="text" class="search-input" id="playbooks-search" 
+                               placeholder="Search playbooks..." oninput="filterPanelItems('playbooks')">
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <ul class="panel-list" id="playbooks-list">
+                        <li class="panel-item loading">
+                            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                            Loading playbooks...
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            
+            <!-- Roles Panel -->
+            <div id="panel-roles" class="panel-content" style="display: none;">
+                <div class="panel-header">
+                    <h5 class="panel-title">
+                        <i class="bi bi-puzzle me-2"></i>Roles
+                    </h5>
+                    <button class="btn btn-sm btn-icon" onclick="refreshRoles()" title="Refresh">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+                <div class="panel-search">
+                    <div class="search-input-wrapper">
+                        <i class="bi bi-search search-icon"></i>
+                        <input type="text" class="search-input" id="roles-search" 
+                               placeholder="Search roles..." oninput="filterPanelItems('roles')">
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <ul class="panel-list" id="roles-list">
+                        <li class="panel-item loading">
+                            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                            Loading roles...
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Main Content Area -->
+        <div id="main-content" class="main-content">
+            <!-- Top Header Bar -->
+            <header class="top-header">
+                <div class="header-left">
+                    <button class="mobile-menu-btn d-lg-none" onclick="toggleMobileSidebar()">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <nav class="breadcrumb-nav" aria-label="breadcrumb">
+                        <ol class="breadcrumb mb-0">
+                            <li class="breadcrumb-item">
+                                <a href="/" onclick="closePanelsAndNavigate(event, '/')">
+                                    <i class="bi bi-house"></i>
+                                </a>
+                            </li>
+                            {% block breadcrumb %}
+                            <li class="breadcrumb-item active" aria-current="page">
+                                {% block page_title %}Dashboard{% endblock %}
+                            </li>
+                            {% endblock %}
+                        </ol>
+                    </nav>
+                </div>
+                <div class="header-right">
+                    <div class="header-user">
+                        <div class="user-avatar">
+                            <i class="bi bi-person-circle"></i>
+                        </div>
+                        <div class="user-info">
+                            <span class="user-name">{{ user }}</span>
+                            {% if user == 'guest' %}
+                            <span class="user-role"><span class="badge bg-warning text-dark">Read-Only</span></span>
+                            {% else %}
+                            <span class="user-role">Administrator</span>
+                            {% endif %}
+                        </div>
+                        <div class="dropdown">
+                            <button class="btn btn-link dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                <i class="bi bi-chevron-down"></i>
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                {% if user != 'guest' %}
+                                <li><a class="dropdown-item" href="/settings"><i class="bi bi-gear me-2"></i>Settings</a></li>
+                                <li><hr class="dropdown-divider"></li>
+                                {% endif %}
+                                <li><a class="dropdown-item text-danger" href="/logout"><i class="bi bi-box-arrow-right me-2"></i>{% if user == 'guest' %}Exit Guest Mode{% else %}Logout{% endif %}</a></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </header>
+            
+            <!-- Page Content -->
+            <main class="page-content">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+        
+        <!-- Mobile Overlay -->
+        <div id="mobile-overlay" class="mobile-overlay" onclick="closeMobileSidebar()"></div>
+    </div>
+    
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay" style="display: none;">
+        <div class="spinner-container">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2" id="loading-message">Executing playbook...</p>
+        </div>
+    </div>
+    
+    <!-- Toast Container -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+        <div id="notification-toast" class="toast" role="alert">
+            <div class="toast-header">
+                <i class="bi bi-bell me-2" id="toast-icon"></i>
+                <strong class="me-auto" id="toast-title">Notification</strong>
+                <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
+            </div>
+            <div class="toast-body" id="toast-body"></div>
+        </div>
+    </div>
+    {% endblock %}
+    
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Custom JS -->
+    <script src="/static/js/main.js"></script>
+    
+    <!-- Initialize navigation state -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeNavigation('{{ active_page }}', '{{ active_item|default("") }}');
+        });
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+    {% block scripts %}{% endblock %}
+</body>
+</html>

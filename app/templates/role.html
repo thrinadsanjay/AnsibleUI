@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+
+{% block title %}{{ role.name }} - Ansible Role{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-puzzle me-2"></i>{{ role.name }}
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="row">
+        <!-- Role Overview -->
+        <div class="col-lg-4 mb-4">
+            <div class="card">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-info-circle me-2"></i>Role Information
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <dl class="role-meta-list mb-0">
+                        {% if role.description %}
+                        <dt>Description</dt>
+                        <dd>{{ role.description }}</dd>
+                        {% endif %}
+                        
+                        {% if role.author %}
+                        <dt>Author</dt>
+                        <dd>{{ role.author }}</dd>
+                        {% endif %}
+                        
+                        {% if role.license %}
+                        <dt>License</dt>
+                        <dd>{{ role.license }}</dd>
+                        {% endif %}
+                        
+                        {% if role.min_ansible_version %}
+                        <dt>Min Ansible Version</dt>
+                        <dd>{{ role.min_ansible_version }}</dd>
+                        {% endif %}
+                        
+                        <dt>Path</dt>
+                        <dd><code class="small">{{ role.path }}</code></dd>
+                    </dl>
+                    
+                    <!-- Role Structure -->
+                    <hr class="my-3">
+                    <h6 class="mb-3">Role Structure</h6>
+                    <div class="d-flex flex-wrap gap-2">
+                        <span class="badge bg-primary">
+                            <i class="bi bi-list-task me-1"></i>Tasks
+                        </span>
+                        {% if role.has_handlers %}
+                        <span class="badge bg-info">
+                            <i class="bi bi-bell me-1"></i>Handlers
+                        </span>
+                        {% endif %}
+                        {% if role.variables %}
+                        <span class="badge bg-success">
+                            <i class="bi bi-gear me-1"></i>Variables
+                        </span>
+                        {% endif %}
+                        {% if role.has_templates %}
+                        <span class="badge bg-warning text-dark">
+                            <i class="bi bi-file-earmark-code me-1"></i>Templates
+                        </span>
+                        {% endif %}
+                        {% if role.has_files %}
+                        <span class="badge bg-secondary">
+                            <i class="bi bi-file-earmark me-1"></i>Files
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Platforms -->
+            {% if role.platforms %}
+            <div class="card mt-4">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-ubuntu me-2"></i>Supported Platforms
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <ul class="list-unstyled mb-0">
+                        {% for platform in role.platforms %}
+                        <li class="mb-2">
+                            <i class="bi bi-check-circle text-success me-2"></i>{{ platform }}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Dependencies -->
+            {% if role.dependencies %}
+            <div class="card mt-4">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-diagram-3 me-2"></i>Dependencies
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <ul class="list-unstyled mb-0">
+                        {% for dep in role.dependencies %}
+                        <li class="mb-2">
+                            <i class="bi bi-link-45deg text-primary me-2"></i>{{ dep }}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        
+        <!-- Variables & Tasks -->
+        <div class="col-lg-8">
+            <!-- Variables Section -->
+            {% if role.variables %}
+            <div class="card mb-4">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-sliders me-2"></i>Variables
+                        <span class="badge bg-secondary ms-2">{{ role.variables|length }}</span>
+                    </h5>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="toggleAllVariables()">
+                        <i class="bi bi-arrows-expand"></i> Toggle All
+                    </button>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 30%;">Variable Name</th>
+                                    <th style="width: 30%;">Default Value</th>
+                                    <th style="width: 35%;">Description</th>
+                                    <th style="width: 5%;">Required</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for var in role.variables %}
+                                <tr>
+                                    <td>
+                                        <code class="text-primary">{{ var.name }}</code>
+                                    </td>
+                                    <td>
+                                        {% if var.default is not none %}
+                                        <code class="text-secondary variable-value" 
+                                              onclick="copyToClipboard('{{ var.default | tojson | e }}')"
+                                              title="Click to copy"
+                                              style="cursor: pointer;">
+                                            {{ var.default | tojson if var.default is mapping or var.default is sequence and var.default is not string else var.default }}
+                                        </code>
+                                        {% else %}
+                                        <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ var.description or '-' }}
+                                    </td>
+                                    <td class="text-center">
+                                        {% if var.required %}
+                                        <span class="badge bg-danger">Yes</span>
+                                        {% else %}
+                                        <span class="badge bg-secondary">No</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Handlers Section -->
+            {% if role.handlers %}
+            <div class="card mb-4">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-bell me-2"></i>Handlers
+                        <span class="badge bg-secondary ms-2">{{ role.handlers|length }}</span>
+                    </h5>
+                </div>
+                <div class="card-body p-0">
+                    <ul class="list-group list-group-flush">
+                        {% for handler in role.handlers %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <div>
+                                <i class="bi bi-play-circle text-info me-2"></i>
+                                <span class="fw-medium">{{ handler.name }}</span>
+                            </div>
+                            {% if handler.listen %}
+                            <span class="badge bg-info">listens: {{ handler.listen }}</span>
+                            {% endif %}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Tasks Summary -->
+            {% if role.tasks_summary %}
+            <div class="card mb-4">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-list-task me-2"></i>Tasks Summary
+                        <span class="badge bg-secondary ms-2">{{ role.tasks_summary|length }}</span>
+                    </h5>
+                </div>
+                <div class="card-body p-0">
+                    <ul class="list-group list-group-flush">
+                        {% for task in role.tasks_summary %}
+                        <li class="list-group-item">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <i class="bi bi-chevron-right text-primary me-2"></i>
+                                    <span>{{ task.name }}</span>
+                                </div>
+                                {% if task.module %}
+                                <span class="badge bg-outline-secondary border">{{ task.module }}</span>
+                                {% endif %}
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Usage Example -->
+            <div class="card">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-code-slash me-2"></i>Usage Example
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted small mb-3">Include this role in your playbook:</p>
+                    <pre class="bg-dark text-light p-3 rounded mb-3"><code>- hosts: your_hosts
+  roles:
+    - role: {{ role.name }}
+      {% if role.variables %}{% for var in role.variables[:3] %}
+      {{ var.name }}: {{ var.default | tojson if var.default is not none else '"your_value"' }}{% endfor %}{% endif %}</code></pre>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="copyUsageExample()">
+                        <i class="bi bi-clipboard me-1"></i>Copy to Clipboard
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.role-meta-list dt {
+    font-size: 0.85rem;
+    color: #6c757d;
+    font-weight: 500;
+    margin-bottom: 0.25rem;
+}
+
+.role-meta-list dd {
+    margin-bottom: 1rem;
+    font-size: 0.95rem;
+}
+
+.variable-value:hover {
+    background-color: #e9ecef;
+    border-radius: 4px;
+}
+
+pre code {
+    font-size: 0.875rem;
+}
+</style>
+
+<script>
+function toggleAllVariables() {
+    const rows = document.querySelectorAll('.variable-value');
+    rows.forEach(row => {
+        row.classList.toggle('expanded');
+    });
+}
+
+function copyUsageExample() {
+    const roleData = {{ role | tojson }};
+    let example = `- hosts: your_hosts
+  roles:
+    - role: ${roleData.name}`;
+    
+    if (roleData.variables && roleData.variables.length > 0) {
+        roleData.variables.slice(0, 3).forEach(v => {
+            const val = v.default !== null ? JSON.stringify(v.default) : '"your_value"';
+            example += `\n      ${v.name}: ${val}`;
+        });
+    }
+    
+    copyToClipboard(example);
+}
+</script>
+{% endblock %}

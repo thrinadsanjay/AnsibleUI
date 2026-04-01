@@ -1,0 +1,278 @@
+"""
+Remote Ansible Executor Module.
+Executes Ansible playbooks on a remote Ansible control node via SSH.
+"""
+
+import asyncio
+import json
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional, Any
+from dataclasses import dataclass
+
+from .executor import ExecutionResult, ExecutionStatus
+
+# Try to import paramiko for SSH
+try:
+    import paramiko
+    PARAMIKO_AVAILABLE = True
+except ImportError:
+    PARAMIKO_AVAILABLE = False
+
+
+class RemoteExecutor:
+    """
+    Executes Ansible playbooks on a remote server via SSH.
+    
+    This allows the web app to delegate playbook execution to a 
+    dedicated Ansible control node that has:
+    - Direct network access to managed hosts
+    - Pre-configured SSH keys and credentials
+    - All required Ansible collections and roles
+    """
+    
+    def __init__(
+        self,
+        host: str,
+        port: int = 22,
+        username: str = "ansible",
+        key_file: Optional[str] = None,
+        password: Optional[str] = None,
+        remote_base_path: str = "/opt/ansible",
+        timeout: int = 300
+    ):
+        if not PARAMIKO_AVAILABLE:
+            raise ImportError("paramiko is required for remote execution. Install with: pip install paramiko")
+        
+        self.host = host
+        self.port = port
+        self.username = username
+        self.key_file = key_file
+        self.password = password
+        self.remote_base_path = remote_base_path
+        self.timeout = timeout
+        self.executions: Dict[str, ExecutionResult] = {}
+        
+        self._client: Optional[paramiko.SSHClient] = None
+    
+    def _get_client(self) -> paramiko.SSHClient:
+        """Get or create SSH client connection."""
+        if self._client is not None:
+            # Check if connection is still active
+            try:
+                transport = self._client.get_transport()
+                if transport and transport.is_active():
+                    return self._client
+            except Exception:
+                pass
+        
+        # Create new connection
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        
+        connect_kwargs = {
+            "hostname": self.host,
+            "port": self.port,
+            "username": self.username,
+            "timeout": 30,
+        }
+        
+        if self.key_file:
+            connect_kwargs["key_filename"] = self.key_file
+        elif self.password:
+            connect_kwargs["password"] = self.password
+        
+        client.connect(**connect_kwargs)
+        self._client = client
+        return client
+    
+    def _close_client(self):
+        """Close SSH connection."""
+        if self._client:
+            try:
+                self._client.close()
+            except Exception:
+                pass
+            self._client = None
+    
+    def _build_remote_command(
+        self,
+        playbook_name: str,
+        playbook_file: str = "main.yml",
+        hosts: Optional[List[str]] = None,
+        group: Optional[str] = None,
+        extra_vars: Optional[Dict[str, Any]] = None,
+        check_mode: bool = False,
+        verbose: int = 0
+    ) -> str:
+        """Build the ansible-playbook command to run on remote server."""
+        playbook_path = f"{self.remote_base_path}/playbooks/{playbook_name}/{playbook_file}"
+        inventory_path = f"{self.remote_base_path}/inventory/inventory.ini"
+        
+        cmd_parts = [
+            "ansible-playbook",
+            "-i", inventory_path,
+            playbook_path
+        ]
+        
+        # Add limit for specific hosts or group
+        if hosts:
+            cmd_parts.extend(["--limit", ",".join(hosts)])
+        elif group:
+            cmd_parts.extend(["--limit", group])
+        
+        # Add extra vars as JSON
+        if extra_vars:
+            filtered_vars = {k: v for k, v in extra_vars.items() if v is not None and v != ""}
+            if filtered_vars:
+                # Escape for shell
+                json_vars = json.dumps(filtered_vars).replace("'", "'\\''")
+                cmd_parts.extend(["--extra-vars", f"'{json_vars}'"])
+        
+        # Add check mode
+        if check_mode:
+            cmd_parts.append("--check")
+        
+        # Add verbosity
+        if verbose > 0:
+            cmd_parts.append("-" + "v" * min(verbose, 4))
+        
+        return " ".join(cmd_parts)
+    
+    async def execute(
+        self,
+        playbook_name: str,
+        playbook_file: str = "main.yml",
+        hosts: Optional[List[str]] = None,
+        group: Optional[str] = None,
+        extra_vars: Optional[Dict[str, Any]] = None,
+        check_mode: bool = False,
+        verbose: int = 0
+    ) -> ExecutionResult:
+        """
+        Execute an Ansible playbook on the remote server.
+        """
+        execution_id = str(uuid.uuid4())[:8]
+        
+        result = ExecutionResult(
+            execution_id=execution_id,
+            playbook_name=playbook_name,
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(),
+            hosts=hosts or ([group] if group else []),
+            extra_vars=extra_vars or {}
+        )
+        self.executions[execution_id] = result
+        
+        # Build command
+        cmd = self._build_remote_command(
+            playbook_name=playbook_name,
+            playbook_file=playbook_file,
+            hosts=hosts,
+            group=group,
+            extra_vars=extra_vars,
+            check_mode=check_mode,
+            verbose=verbose
+        )
+        
+        try:
+            # Run in thread pool to avoid blocking
+            loop = asyncio.get_event_loop()
+            stdout, stderr, return_code = await loop.run_in_executor(
+                None, self._execute_remote_command, cmd
+            )
+            
+            result.stdout = stdout
+            result.stderr = stderr
+            result.return_code = return_code
+            result.status = (
+                ExecutionStatus.SUCCESS if return_code == 0
+                else ExecutionStatus.FAILED
+            )
+            
+        except Exception as e:
+            result.status = ExecutionStatus.FAILED
+            result.stderr = f"Remote execution error: {str(e)}"
+            result.return_code = -1
+        
+        finally:
+            result.finished_at = datetime.now()
+        
+        return result
+    
+    def _execute_remote_command(self, command: str) -> tuple:
+        """Execute command on remote server (blocking)."""
+        client = self._get_client()
+        
+        # Execute with timeout
+        stdin, stdout, stderr = client.exec_command(
+            command,
+            timeout=self.timeout
+        )
+        
+        # Read output
+        stdout_data = stdout.read().decode("utf-8", errors="replace")
+        stderr_data = stderr.read().decode("utf-8", errors="replace")
+        return_code = stdout.channel.recv_exit_status()
+        
+        return stdout_data, stderr_data, return_code
+    
+    def test_connection(self) -> Dict[str, Any]:
+        """Test SSH connection to remote server."""
+        try:
+            client = self._get_client()
+            
+            # Test ansible is available
+            stdin, stdout, stderr = client.exec_command("ansible --version", timeout=10)
+            ansible_version = stdout.read().decode("utf-8", errors="replace")
+            
+            # Check paths exist
+            stdin, stdout, stderr = client.exec_command(
+                f"ls -la {self.remote_base_path}/playbooks 2>/dev/null | head -20",
+                timeout=10
+            )
+            playbooks_list = stdout.read().decode("utf-8", errors="replace")
+            
+            return {
+                "status": "connected",
+                "host": self.host,
+                "ansible_version": ansible_version.split("\n")[0] if ansible_version else "unknown",
+                "remote_base_path": self.remote_base_path,
+                "playbooks_found": bool(playbooks_list.strip())
+            }
+            
+        except Exception as e:
+            return {
+                "status": "error",
+                "host": self.host,
+                "error": str(e)
+            }
+    
+    def get_remote_playbooks(self) -> List[str]:
+        """Get list of playbooks from remote server."""
+        try:
+            client = self._get_client()
+            cmd = f"ls -d {self.remote_base_path}/playbooks/*/ 2>/dev/null | xargs -n1 basename"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
+            output = stdout.read().decode("utf-8", errors="replace")
+            return [p.strip() for p in output.split("\n") if p.strip()]
+        except Exception:
+            return []
+    
+    def get_execution(self, execution_id: str) -> Optional[ExecutionResult]:
+        """Get execution result by ID."""
+        return self.executions.get(execution_id)
+    
+    def get_execution_history(self, limit: int = 50) -> List[Dict]:
+        """Get recent execution history."""
+        sorted_executions = sorted(
+            self.executions.values(),
+            key=lambda x: x.started_at,
+            reverse=True
+        )[:limit]
+        return [ex.to_dict() for ex in sorted_executions]
+    
+    def __del__(self):
+        """Cleanup SSH connection."""
+        self._close_client()

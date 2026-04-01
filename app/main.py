@@ -1,0 +1,367 @@
+"""
+Ansible Playbook Manager - Main Application.
+
+A FastAPI-based web application for managing and executing Ansible playbooks
+through a user-friendly web interface.
+"""
+
+import os
+from pathlib import Path
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Depends
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from .config import get_settings
+from .core import InventoryParser, PlaybookScanner, PlaybookExecutor, RemoteExecutor, settings_manager
+from .core.role_scanner import RoleScanner
+from .auth import AuthMiddleware, get_current_user
+from .auth.routes import router as auth_router, set_templates
+from .auth.keycloak_routes import router as keycloak_router
+from .auth.models import init_db
+from .api import playbooks_router, inventory_router, executor_router, settings_router
+from .api.users import router as users_router
+from .api.roles import router as roles_router, set_scanner as set_role_scanner
+from .api.variables import router as variables_router
+from .api.inventory_manager import router as inventory_manager_router
+from .api.playbooks import set_scanner
+from .api.inventory import set_parser
+from .api.executor import set_executor
+
+
+# Get the application directory
+APP_DIR = Path(__file__).parent
+
+# Global instances
+scanner: PlaybookScanner = None
+role_scanner: RoleScanner = None
+parser: InventoryParser = None
+executor: PlaybookExecutor = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan manager for startup/shutdown events."""
+    global scanner, role_scanner, parser, executor
+    
+    settings = get_settings()
+    
+    # Initialize database
+    print("Initializing database...")
+    init_db()
+    print("Database initialized with default roles")
+    
+    # Initialize playbook scanner
+    print(f"Scanning playbooks directory: {settings.playbooks_path}")
+    scanner = PlaybookScanner(settings.playbooks_path)
+    set_scanner(scanner)
+    print(f"Found {len(scanner.playbooks)} playbooks")
+    
+    # Initialize role scanner
+    print(f"Scanning roles directory: {settings.roles_path}")
+    role_scanner = RoleScanner(settings.roles_path)
+    set_role_scanner(role_scanner)
+    print(f"Found {len(role_scanner.roles)} roles")
+    
+    # Initialize inventory parser
+    try:
+        print(f"Parsing inventory file: {settings.inventory_path}")
+        parser = InventoryParser(settings.inventory_path)
+        set_parser(parser)
+        print(f"Found {len(parser.hosts)} hosts and {len(parser.groups)} groups")
+    except FileNotFoundError:
+        print(f"Warning: Inventory file not found at {settings.inventory_path}")
+        print("Creating empty inventory...")
+        # Create empty inventory file
+        settings.inventory_path.parent.mkdir(parents=True, exist_ok=True)
+        settings.inventory_path.write_text("# Ansible Inventory\n[all]\n")
+        parser = InventoryParser(settings.inventory_path)
+        set_parser(parser)
+    
+    # Initialize executor (local or remote)
+    if settings.ansible_remote_enabled and settings.ansible_remote_host:
+        print(f"Configuring REMOTE Ansible execution on: {settings.ansible_remote_host}")
+        try:
+            executor = RemoteExecutor(
+                host=settings.ansible_remote_host,
+                port=settings.ansible_remote_port,
+                username=settings.ansible_remote_user,
+                key_file=settings.ansible_remote_key_file or None,
+                password=settings.ansible_remote_password or None,
+                remote_base_path=settings.ansible_remote_base_path,
+                timeout=settings.ansible_timeout
+            )
+            # Test connection
+            conn_test = executor.test_connection()
+            if conn_test["status"] == "connected":
+                print(f"Remote Ansible server connected: {conn_test.get('ansible_version', 'unknown')}")
+            else:
+                print(f"Warning: Remote connection test failed: {conn_test.get('error', 'unknown error')}")
+                print("Falling back to local execution...")
+                executor = PlaybookExecutor(
+                    playbooks_dir=settings.playbooks_path,
+                    inventory_path=settings.inventory_path,
+                    timeout=settings.ansible_timeout
+                )
+        except ImportError as e:
+            print(f"Warning: Remote execution unavailable ({e}). Using local execution.")
+            executor = PlaybookExecutor(
+                playbooks_dir=settings.playbooks_path,
+                inventory_path=settings.inventory_path,
+                timeout=settings.ansible_timeout
+            )
+    else:
+        print("Configuring LOCAL Ansible execution")
+        executor = PlaybookExecutor(
+            playbooks_dir=settings.playbooks_path,
+            inventory_path=settings.inventory_path,
+            timeout=settings.ansible_timeout
+        )
+    
+    set_executor(executor)
+    print("Executor initialized")
+    
+    print("Application startup complete!")
+    
+    yield
+    
+    # Cleanup on shutdown
+    print("Application shutting down...")
+
+
+# Create FastAPI application
+app = FastAPI(
+    title="Ansible Playbook Manager",
+    description="Web-based interface for managing and executing Ansible playbooks",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+# Setup templates
+templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
+set_templates(templates)
+
+# Mount static files
+app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
+
+# Add middleware (NOTE: Middleware executes in REVERSE order of addition)
+# AuthMiddleware needs session, so add it FIRST, then SessionMiddleware
+settings = get_settings()
+app.add_middleware(AuthMiddleware)
+app.add_middleware(SessionMiddleware, secret_key=settings.secret_key)
+
+# Include routers
+app.include_router(auth_router)
+app.include_router(keycloak_router)
+app.include_router(playbooks_router)
+app.include_router(inventory_router)
+app.include_router(executor_router)
+app.include_router(settings_router)
+app.include_router(users_router)
+app.include_router(roles_router)
+app.include_router(variables_router)
+app.include_router(inventory_manager_router)
+
+
+# ============================================================================
+# Web Routes
+# ============================================================================
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard(request: Request, user: str = Depends(get_current_user)):
+    """Render the main dashboard."""
+    return templates.TemplateResponse(
+        "dashboard.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "dashboard"
+        }
+    )
+
+
+@app.get("/playbook/{name}", response_class=HTMLResponse)
+async def playbook_page(
+    request: Request,
+    name: str,
+    user: str = Depends(get_current_user)
+):
+    """Render the playbook execution page."""
+    global scanner
+    
+    playbook = scanner.get_playbook(name) if scanner else None
+    
+    if not playbook:
+        return RedirectResponse(url="/", status_code=302)
+    
+    return templates.TemplateResponse(
+        "playbook.html",
+        {
+            "request": request,
+            "user": user,
+            "playbook": playbook.to_dict(),
+            "active_page": "playbook",
+            "active_item": name
+        }
+    )
+
+
+@app.get("/role/{name}", response_class=HTMLResponse)
+async def role_page(
+    request: Request,
+    name: str,
+    user: str = Depends(get_current_user)
+):
+    """Render the role detail page."""
+    global role_scanner
+    
+    role = role_scanner.get_role(name) if role_scanner else None
+    
+    if not role:
+        return RedirectResponse(url="/", status_code=302)
+    
+    return templates.TemplateResponse(
+        "role.html",
+        {
+            "request": request,
+            "user": user,
+            "role": role.to_dict(),
+            "active_page": "role",
+            "active_item": name
+        }
+    )
+
+
+@app.get("/history", response_class=HTMLResponse)
+async def history_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the execution history page."""
+    return templates.TemplateResponse(
+        "history.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "history"
+        }
+    )
+
+
+@app.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the settings page."""
+    return templates.TemplateResponse(
+        "settings.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "settings"
+        }
+    )
+
+
+@app.get("/users", response_class=HTMLResponse)
+async def users_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the user management page."""
+    return templates.TemplateResponse(
+        "users.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "users"
+        }
+    )
+
+
+@app.get("/variables", response_class=HTMLResponse)
+async def variables_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the global variables management page."""
+    return templates.TemplateResponse(
+        "variables.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "variables"
+        }
+    )
+
+
+@app.get("/inventory", response_class=HTMLResponse)
+async def inventory_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the inventory management page."""
+    is_guest = request.session.get("is_guest", False)
+    return templates.TemplateResponse(
+        "inventory.html",
+        {
+            "request": request,
+            "user": user,
+            "is_guest": is_guest,
+            "active_page": "inventory"
+        }
+    )
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint."""
+    return {
+        "status": "healthy",
+        "playbooks_loaded": len(scanner.playbooks) if scanner else 0,
+        "hosts_loaded": len(parser.hosts) if parser else 0
+    }
+
+
+# ============================================================================
+# Error Handlers
+# ============================================================================
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc):
+    """Handle 404 errors."""
+    return templates.TemplateResponse(
+        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "dashboard.html",
+        {
+            "request": request,
+            "error": "Page not found",
+            "status_code": 404
+        },
+        status_code=404
+    )
+
+
+@app.exception_handler(500)
+async def server_error_handler(request: Request, exc):
+    """Handle 500 errors."""
+    return templates.TemplateResponse(
+        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "dashboard.html",
+        {
+            "request": request,
+            "error": "Internal server error",
+            "status_code": 500
+        },
+        status_code=500
+    )
+
+
+# ============================================================================
+# Development Server
+# ============================================================================
+
+def main():
+    """Run the development server."""
+    import uvicorn
+    
+    settings = get_settings()
+    
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=settings.debug,
+        log_level="debug" if settings.debug else "info"
+    )
+
+
+if __name__ == "__main__":
+    main()

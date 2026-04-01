@@ -1,0 +1,33 @@
+---
+# Role metadata
+
+galaxy_info:
+  author: "Ansible UI Admin"
+  description: "Install and configure Docker or Podman container engine"
+  company: ""
+  license: "MIT"
+  min_ansible_version: "2.9"
+  
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+    - name: Ubuntu
+      versions:
+        - focal
+        - jammy
+        - noble
+    - name: Debian
+      versions:
+        - bullseye
+        - bookworm
+
+  galaxy_tags:
+    - docker
+    - podman
+    - containers
+    - containerization
+    - devops
+
+dependencies: []

@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Stats Cards -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card stat-card bg-primary text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-subtitle mb-1 text-white-50">Playbooks</h6>
+                            <h2 class="card-title mb-0" id="stat-playbooks">-</h2>
+                        </div>
+                        <i class="bi bi-journal-code fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card stat-card bg-success text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-subtitle mb-1 text-white-50">Hosts</h6>
+                            <h2 class="card-title mb-0" id="stat-hosts">-</h2>
+                        </div>
+                        <i class="bi bi-hdd-network fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card stat-card bg-info text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-subtitle mb-1 text-white-50">Groups</h6>
+                            <h2 class="card-title mb-0" id="stat-groups">-</h2>
+                        </div>
+                        <i class="bi bi-collection fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card stat-card bg-warning text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-subtitle mb-1 text-white-50">Executions</h6>
+                            <h2 class="card-title mb-0" id="stat-executions">-</h2>
+                        </div>
+                        <i class="bi bi-play-circle fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row">
+        <!-- Quick Actions -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-lightning-charge me-2"></i>Quick Actions
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Select a playbook from the sidebar to get started, or choose one of the recent playbooks below:</p>
+                    
+                    <div id="quick-actions" class="d-flex flex-wrap gap-2">
+                        <!-- Populated dynamically -->
+                        <span class="text-muted">Loading playbooks...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Recent Executions -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-clock-history me-2"></i>Recent Executions
+                    </h5>
+                    <a href="/history" class="btn btn-sm btn-outline-primary">View All</a>
+                </div>
+                <div class="card-body">
+                    <div id="recent-executions">
+                        <!-- Populated dynamically -->
+                        <p class="text-muted">Loading...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Inventory Overview -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0">
+                        <i class="bi bi-diagram-3 me-2"></i>Inventory Overview
+                    </h5>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="refreshInventory()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h6>Host Groups</h6>
+                            <div id="inventory-groups" class="inventory-list">
+                                <p class="text-muted">Loading...</p>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <h6>Hosts</h6>
+                            <div id="inventory-hosts" class="inventory-list">
+                                <p class="text-muted">Loading...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadDashboardStats();
+    loadQuickActions();
+    loadRecentExecutions();
+    loadInventoryOverview();
+});
+
+async function loadDashboardStats() {
+    try {
+        const [playbooks, inventory, history] = await Promise.all([
+            fetch('/api/playbooks').then(r => r.json()),
+            fetch('/api/inventory').then(r => r.json()),
+            fetch('/api/execute/history?limit=100').then(r => r.json())
+        ]);
+        
+        document.getElementById('stat-playbooks').textContent = playbooks.length;
+        document.getElementById('stat-hosts').textContent = inventory.hosts.length;
+        document.getElementById('stat-groups').textContent = inventory.groups.length;
+        document.getElementById('stat-executions').textContent = history.length;
+    } catch (error) {
+        console.error('Error loading stats:', error);
+    }
+}
+
+async function loadQuickActions() {
+    try {
+        const playbooks = await fetch('/api/playbooks').then(r => r.json());
+        const container = document.getElementById('quick-actions');
+        
+        if (playbooks.length === 0) {
+            container.innerHTML = '<p class="text-muted mb-0">No playbooks found. Add playbooks to the playbooks directory.</p>';
+            return;
+        }
+        
+        container.innerHTML = playbooks.slice(0, 6).map(pb => `
+            <a href="/playbook/${pb.name}" class="btn btn-outline-primary">
+                <i class="bi bi-play-fill me-1"></i>${pb.name}
+            </a>
+        `).join('');
+    } catch (error) {
+        console.error('Error loading quick actions:', error);
+        document.getElementById('quick-actions').innerHTML = '<p class="text-danger mb-0">Error loading playbooks</p>';
+    }
+}
+
+async function loadRecentExecutions() {
+    try {
+        const history = await fetch('/api/execute/history?limit=5').then(r => r.json());
+        const container = document.getElementById('recent-executions');
+        
+        if (history.length === 0) {
+            container.innerHTML = '<p class="text-muted mb-0">No executions yet.</p>';
+            return;
+        }
+        
+        container.innerHTML = `
+            <div class="list-group list-group-flush">
+                ${history.map(ex => `
+                    <div class="list-group-item px-0">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="badge ${getStatusBadgeClass(ex.status)} me-2">${ex.status}</span>
+                                <strong>${ex.playbook_name}</strong>
+                            </div>
+                            <small class="text-muted">${formatDate(ex.started_at)}</small>
+                        </div>
+                        <small class="text-muted">
+                            ${ex.hosts.length > 0 ? 'Hosts: ' + ex.hosts.join(', ') : 'All hosts'}
+                            ${ex.duration ? ' • Duration: ' + ex.duration.toFixed(1) + 's' : ''}
+                        </small>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    } catch (error) {
+        console.error('Error loading history:', error);
+        document.getElementById('recent-executions').innerHTML = '<p class="text-danger mb-0">Error loading history</p>';
+    }
+}
+
+async function loadInventoryOverview() {
+    try {
+        const inventory = await fetch('/api/inventory').then(r => r.json());
+        
+        // Groups
+        const groupsContainer = document.getElementById('inventory-groups');
+        if (inventory.groups.length === 0) {
+            groupsContainer.innerHTML = '<p class="text-muted mb-0">No groups defined</p>';
+        } else {
+            groupsContainer.innerHTML = `
+                <div class="list-group list-group-flush">
+                    ${inventory.groups.map(g => `
+                        <div class="list-group-item d-flex justify-content-between align-items-center px-0">
+                            <span><i class="bi bi-folder me-2"></i>${g.name}</span>
+                            <span class="badge bg-secondary">${g.host_count} hosts</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+        
+        // Hosts
+        const hostsContainer = document.getElementById('inventory-hosts');
+        if (inventory.hosts.length === 0) {
+            hostsContainer.innerHTML = '<p class="text-muted mb-0">No hosts defined</p>';
+        } else {
+            hostsContainer.innerHTML = `
+                <div class="list-group list-group-flush" style="max-height: 300px; overflow-y: auto;">
+                    ${inventory.hosts.map(h => `
+                        <div class="list-group-item px-0">
+                            <i class="bi bi-pc-display me-2"></i>${h.name}
+                            ${Object.keys(h.variables).length > 0 ? 
+                                `<small class="text-muted ms-2">${Object.entries(h.variables).map(([k,v]) => `${k}=${v}`).join(' ')}</small>` 
+                                : ''
+                            }
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+    } catch (error) {
+        console.error('Error loading inventory:', error);
+        document.getElementById('inventory-groups').innerHTML = '<p class="text-danger mb-0">Error loading inventory</p>';
+        document.getElementById('inventory-hosts').innerHTML = '<p class="text-danger mb-0">Error loading inventory</p>';
+    }
+}
+
+async function refreshInventory() {
+    try {
+        await fetch('/api/inventory/refresh');
+        await loadInventoryOverview();
+        showToast('Inventory refreshed', 'success');
+    } catch (error) {
+        showToast('Error refreshing inventory', 'error');
+    }
+}
+
+function getStatusBadgeClass(status) {
+    switch (status) {
+        case 'success': return 'bg-success';
+        case 'failed': return 'bg-danger';
+        case 'running': return 'bg-warning';
+        default: return 'bg-secondary';
+    }
+}
+
+function formatDate(isoString) {
+    const date = new Date(isoString);
+    return date.toLocaleString();
+}
+</script>
+{% endblock %}

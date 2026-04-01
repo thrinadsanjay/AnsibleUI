@@ -1,0 +1,30 @@
+# Service Management Playbook UI Schema
+
+description: "Start, stop, restart, and check status of system services"
+
+fields:
+  - name: service_name
+    type: text
+    label: Service Name
+    required: true
+    placeholder: "nginx"
+    description: "Name of the system service to manage"
+
+  - name: action
+    type: select
+    label: Action
+    required: true
+    options:
+      - start
+      - stop
+      - restart
+      - reload
+      - status
+    default: status
+    description: "Action to perform on the service"
+
+  - name: enable_on_boot
+    type: checkbox
+    label: Enable on Boot
+    default: true
+    description: "Enable service to start automatically on boot"

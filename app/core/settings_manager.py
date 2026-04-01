@@ -1,0 +1,215 @@
+"""
+Settings management module.
+Handles reading and writing application settings to a config file.
+"""
+
+import json
+from pathlib import Path
+from typing import Dict, Any, Optional
+from dataclasses import dataclass, field, asdict
+from datetime import datetime
+
+
+@dataclass
+class AnsibleSettings:
+    """Ansible execution settings."""
+    # Execution mode
+    execution_mode: str = "local"  # "local" or "remote"
+    
+    # Local settings
+    local_base_path: str = "./ansible_data"
+    local_playbooks_dir: str = "playbooks"
+    local_inventory_file: str = "inventory/inventory.ini"
+    local_group_vars_file: str = "vars/group_vars.yml"
+    
+    # Remote settings
+    remote_host: str = ""
+    remote_port: int = 22
+    remote_user: str = "ansible"
+    remote_auth_type: str = "key"  # "key" or "password"
+    remote_key_path: str = ""
+    remote_key_content: str = ""  # Store key content directly (encrypted)
+    remote_password: str = ""
+    remote_base_path: str = "/opt/ansible"
+    
+    # Execution settings
+    ansible_timeout: int = 300
+    
+    # Keycloak/SSO settings
+    keycloak_enabled: bool = False
+    keycloak_server_url: str = ""  # e.g., https://keycloak.example.com
+    keycloak_realm: str = "master"
+    keycloak_client_id: str = ""
+    keycloak_client_secret: str = ""
+    keycloak_admin_username: str = ""
+    keycloak_admin_password: str = ""
+    keycloak_verify_ssl: bool = True
+    
+    # Metadata
+    last_updated: str = ""
+    updated_by: str = ""
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary, excluding sensitive data for API responses."""
+        data = asdict(self)
+        # Mask sensitive fields
+        if data.get("remote_password"):
+            data["remote_password"] = "********"
+        if data.get("remote_key_content"):
+            data["remote_key_content"] = "********"
+        if data.get("keycloak_client_secret"):
+            data["keycloak_client_secret"] = "********"
+        if data.get("keycloak_admin_password"):
+            data["keycloak_admin_password"] = "********"
+        return data
+    
+    def to_dict_full(self) -> Dict[str, Any]:
+        """Convert to dictionary including all data (for saving)."""
+        return asdict(self)
+
+
+class SettingsManager:
+    """
+    Manages application settings stored in a config file.
+    """
+    
+    DEFAULT_CONFIG_FILE = "ansible_ui.conf"
+    
+    def __init__(self, config_path: Optional[Path] = None):
+        if config_path:
+            self.config_path = Path(config_path)
+        else:
+            # Default to app directory
+            self.config_path = Path(__file__).parent.parent / self.DEFAULT_CONFIG_FILE
+        
+        self._settings: Optional[AnsibleSettings] = None
+    
+    def _ensure_config_exists(self) -> None:
+        """Create config file with defaults if it doesn't exist."""
+        if not self.config_path.exists():
+            self.save(AnsibleSettings())
+    
+    def load(self) -> AnsibleSettings:
+        """Load settings from config file."""
+        self._ensure_config_exists()
+        
+        try:
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            
+            # Create settings object from loaded data
+            self._settings = AnsibleSettings(**{
+                k: v for k, v in data.items() 
+                if k in AnsibleSettings.__dataclass_fields__
+            })
+            
+        except (json.JSONDecodeError, FileNotFoundError) as e:
+            print(f"Error loading config: {e}. Using defaults.")
+            self._settings = AnsibleSettings()
+        
+        return self._settings
+    
+    def save(self, settings: AnsibleSettings, updated_by: str = "system") -> bool:
+        """Save settings to config file."""
+        try:
+            settings.last_updated = datetime.now().isoformat()
+            settings.updated_by = updated_by
+            
+            with open(self.config_path, "w", encoding="utf-8") as f:
+                json.dump(settings.to_dict_full(), f, indent=2)
+            
+            self._settings = settings
+            return True
+            
+        except Exception as e:
+            print(f"Error saving config: {e}")
+            return False
+    
+    def update(self, updates: Dict[str, Any], updated_by: str = "system") -> AnsibleSettings:
+        """Update specific settings."""
+        settings = self.load()
+        
+        for key, value in updates.items():
+            if hasattr(settings, key):
+                setattr(settings, key, value)
+        
+        self.save(settings, updated_by)
+        return settings
+    
+    def get(self) -> AnsibleSettings:
+        """Get current settings (cached or loaded)."""
+        if self._settings is None:
+            return self.load()
+        return self._settings
+    
+    def reset_to_defaults(self, updated_by: str = "system") -> AnsibleSettings:
+        """Reset settings to defaults."""
+        settings = AnsibleSettings()
+        self.save(settings, updated_by)
+        return settings
+    
+    def test_remote_connection(self) -> Dict[str, Any]:
+        """Test connection to remote Ansible server."""
+        settings = self.get()
+        
+        if settings.execution_mode != "remote":
+            return {"status": "skipped", "message": "Not in remote mode"}
+        
+        if not settings.remote_host:
+            return {"status": "error", "message": "Remote host not configured"}
+        
+        try:
+            import paramiko
+            
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            
+            connect_kwargs = {
+                "hostname": settings.remote_host,
+                "port": settings.remote_port,
+                "username": settings.remote_user,
+                "timeout": 10,
+            }
+            
+            if settings.remote_auth_type == "key":
+                if settings.remote_key_path:
+                    connect_kwargs["key_filename"] = settings.remote_key_path
+                elif settings.remote_key_content:
+                    # Load key from content
+                    import io
+                    key_file = io.StringIO(settings.remote_key_content)
+                    pkey = paramiko.RSAKey.from_private_key(key_file)
+                    connect_kwargs["pkey"] = pkey
+            else:
+                connect_kwargs["password"] = settings.remote_password
+            
+            client.connect(**connect_kwargs)
+            
+            # Test ansible availability
+            stdin, stdout, stderr = client.exec_command("ansible --version", timeout=10)
+            version = stdout.read().decode("utf-8", errors="replace").split("\n")[0]
+            
+            # Test path exists
+            stdin, stdout, stderr = client.exec_command(
+                f"test -d {settings.remote_base_path} && echo 'exists'",
+                timeout=10
+            )
+            path_exists = "exists" in stdout.read().decode("utf-8")
+            
+            client.close()
+            
+            return {
+                "status": "connected",
+                "host": settings.remote_host,
+                "ansible_version": version,
+                "base_path_exists": path_exists
+            }
+            
+        except ImportError:
+            return {"status": "error", "message": "paramiko not installed"}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+
+# Global settings manager instance
+settings_manager = SettingsManager()

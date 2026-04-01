@@ -1,0 +1,135 @@
+---
+# Docker installation tasks
+
+- name: Docker | Remove old versions (RedHat)
+  ansible.builtin.dnf:
+    name: "{{ docker_old_packages.RedHat }}"
+    state: absent
+  when:
+    - remove_old_versions
+    - ansible_os_family == 'RedHat'
+  ignore_errors: true
+
+- name: Docker | Remove old versions (Debian)
+  ansible.builtin.apt:
+    name: "{{ docker_old_packages.Debian }}"
+    state: absent
+    purge: true
+  when:
+    - remove_old_versions
+    - ansible_os_family == 'Debian'
+  ignore_errors: true
+
+# RedHat/CentOS/Rocky/Alma installation
+- name: Docker | Install dependencies (RedHat)
+  ansible.builtin.dnf:
+    name:
+      - dnf-plugins-core
+      - device-mapper-persistent-data
+      - lvm2
+    state: present
+  when: ansible_os_family == 'RedHat'
+
+- name: Docker | Add Docker repository (RedHat)
+  ansible.builtin.get_url:
+    url: "{{ docker_repo_url.RedHat }}"
+    dest: /etc/yum.repos.d/docker-ce.repo
+    mode: '0644'
+  when:
+    - ansible_os_family == 'RedHat'
+    - use_official_repo
+
+- name: Docker | Install Docker packages (RedHat)
+  ansible.builtin.dnf:
+    name: "{{ docker_packages.RedHat }}"
+    state: present
+  when: ansible_os_family == 'RedHat'
+  notify: Restart Docker
+
+# Debian/Ubuntu installation
+- name: Docker | Install dependencies (Debian)
+  ansible.builtin.apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+    state: present
+    update_cache: true
+  when: ansible_os_family == 'Debian'
+
+- name: Docker | Add Docker GPG key (Debian)
+  ansible.builtin.apt_key:
+    url: "{{ docker_gpg_key.Debian }}"
+    state: present
+  when:
+    - ansible_os_family == 'Debian'
+    - use_official_repo
+
+- name: Docker | Add Docker repository (Debian)
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}] {{ docker_repo_url.Debian }} {{ ansible_distribution_release }} stable"
+    state: present
+    filename: docker
+  when:
+    - ansible_os_family == 'Debian'
+    - use_official_repo
+
+- name: Docker | Install Docker packages (Debian)
+  ansible.builtin.apt:
+    name: "{{ docker_packages.Debian }}"
+    state: present
+    update_cache: true
+  when: ansible_os_family == 'Debian'
+  notify: Restart Docker
+
+# Common Docker configuration
+- name: Docker | Ensure docker group exists
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+- name: Docker | Add user to docker group
+  ansible.builtin.user:
+    name: "{{ container_user }}"
+    groups: docker
+    append: true
+  when: add_user_to_docker_group
+
+- name: Docker | Create Docker config directory
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: '0755'
+
+- name: Docker | Configure Docker daemon
+  ansible.builtin.copy:
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "100m",
+          "max-file": "3"
+        },
+        "storage-driver": "overlay2"
+      }
+    dest: /etc/docker/daemon.json
+    mode: '0644'
+  notify: Restart Docker
+
+- name: Docker | Enable and start Docker service
+  ansible.builtin.systemd:
+    name: docker
+    enabled: "{{ start_service_on_boot }}"
+    state: started
+    daemon_reload: true
+
+- name: Docker | Install Docker Compose standalone
+  ansible.builtin.get_url:
+    url: "https://github.com/docker/compose/releases/download/v{{ docker_compose_version }}/docker-compose-linux-{{ ansible_architecture }}"
+    dest: /usr/local/bin/docker-compose
+    mode: '0755'
+  when:
+    - docker_compose_install
+    - docker_compose_version != 'latest'

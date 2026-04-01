@@ -1,0 +1,20 @@
+---
+# Handlers for container_engine role
+
+- name: Restart Docker
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+    daemon_reload: true
+  when: container_engine == 'docker'
+
+- name: Restart Podman Socket
+  ansible.builtin.systemd:
+    name: podman.socket
+    state: restarted
+  when: container_engine == 'podman'
+  ignore_errors: true
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true

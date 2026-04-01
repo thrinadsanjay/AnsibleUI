@@ -1,0 +1,47 @@
+# System Update Playbook UI Schema
+
+description: "Update system packages and apply security patches"
+
+fields:
+  - name: update_type
+    type: select
+    label: Update Type
+    required: true
+    options:
+      - security
+      - all
+      - minimal
+    default: security
+    description: "Type of updates to apply"
+
+  - name: reboot_if_required
+    type: checkbox
+    label: Reboot if Required
+    default: false
+    description: "Automatically reboot the system if updates require it"
+
+  - name: exclude_packages
+    type: text
+    label: Exclude Packages
+    required: false
+    placeholder: "kernel*,docker*"
+    description: "Comma-separated list of packages to exclude"
+
+  - name: clean_cache
+    type: checkbox
+    label: Clean Package Cache
+    default: true
+    description: "Clean package manager cache after update"
+
+actions:
+  - name: check_updates
+    label: Check for Updates
+    playbook_file: check.yml
+    icon: search
+
+  - name: security_only
+    label: Security Updates Only
+    playbook_file: security.yml
+    icon: shield-check
+    confirm: true
+    confirm_message: "Apply security updates to selected hosts?"
