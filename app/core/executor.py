@@ -222,6 +222,9 @@ class PlaybookExecutor:
                 cwd=str(playbook_dir)
             )
             
+            # Track the running process
+            self._running_processes[execution_id] = process
+            
             try:
                 stdout, stderr = await asyncio.wait_for(
                     process.communicate(),
@@ -231,10 +234,15 @@ class PlaybookExecutor:
                 result.stdout = stdout.decode("utf-8", errors="replace")
                 result.stderr = stderr.decode("utf-8", errors="replace")
                 result.return_code = process.returncode
-                result.status = (
-                    ExecutionStatus.SUCCESS if process.returncode == 0 
-                    else ExecutionStatus.FAILED
-                )
+                
+                # Check if it was cancelled
+                if result.status == ExecutionStatus.CANCELLED:
+                    result.stderr += "\n\n*** Execution cancelled by user ***"
+                else:
+                    result.status = (
+                        ExecutionStatus.SUCCESS if process.returncode == 0 
+                        else ExecutionStatus.FAILED
+                    )
                 
             except asyncio.TimeoutError:
                 process.kill()
@@ -250,9 +258,47 @@ class PlaybookExecutor:
         
         finally:
             result.finished_at = datetime.now()
+            # Clean up running process tracking
+            if execution_id in self._running_processes:
+                del self._running_processes[execution_id]
         
         return result
     
+    def cancel_execution(self, execution_id: str) -> bool:
+        """
+        Cancel a running execution.
+        
+        Args:
+            execution_id: ID of the execution to cancel
+            
+        Returns:
+            True if cancellation was successful, False otherwise
+        """
+        if execution_id not in self._running_processes:
+            return False
+        
+        process = self._running_processes[execution_id]
+        
+        # Update status
+        if execution_id in self.executions:
+            self.executions[execution_id].status = ExecutionStatus.CANCELLED
+        
+        try:
+            # Try graceful termination first
+            process.terminate()
+            return True
+        except Exception:
+            try:
+                # Force kill if terminate fails
+                process.kill()
+                return True
+            except Exception:
+                return False
+    
+    def get_running_executions(self) -> List[str]:
+        """Get list of currently running execution IDs."""
+        return list(self._running_processes.keys())
+
     def execute_sync(
         self,
         playbook_name: str,

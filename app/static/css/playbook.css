@@ -1,0 +1,383 @@
+/**
+ * Playbook Page Styles
+ * Styles specific to the playbook execution interface
+ */
+
+/* ============================================================================
+   Toggle Switch
+   ============================================================================ */
+.toggle-switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+}
+.toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ccc;
+    transition: 0.3s;
+    border-radius: 24px;
+}
+.toggle-slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background-color: white;
+    transition: 0.3s;
+    border-radius: 50%;
+}
+input:checked + .toggle-slider {
+    background-color: var(--bs-primary);
+}
+input:checked + .toggle-slider:before {
+    transform: translateX(20px);
+}
+
+/* ============================================================================
+   Inventory Indicator
+   ============================================================================ */
+.inventory-indicator {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.inventory-indicator.local {
+    background-color: #198754;
+}
+.inventory-indicator.master {
+    background-color: #0d6efd;
+}
+
+/* ============================================================================
+   Selected Targets Preview
+   ============================================================================ */
+.targets-preview {
+    background: var(--bs-gray-100);
+    border-radius: 8px;
+    padding: 10px 12px;
+    min-height: 40px;
+}
+.target-tag {
+    display: inline-flex;
+    align-items: center;
+    background: white;
+    border: 1px solid var(--bs-gray-300);
+    border-radius: 20px;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    margin: 2px;
+}
+.target-tag.group-tag {
+    background: var(--bs-primary);
+    color: white;
+    border-color: var(--bs-primary);
+}
+.target-tag .remove-tag {
+    margin-left: 6px;
+    cursor: pointer;
+    opacity: 0.7;
+}
+.target-tag .remove-tag:hover {
+    opacity: 1;
+}
+
+/* ============================================================================
+   Variables Grid
+   ============================================================================ */
+.variables-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+}
+@media (max-width: 992px) {
+    .variables-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.variable-field-card {
+    background: var(--bs-gray-50);
+    border: 1px solid var(--bs-gray-200);
+    border-radius: 8px;
+    padding: 12px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.variable-field-card:focus-within {
+    border-color: var(--bs-primary);
+    box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.1);
+}
+.variable-field-card label {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--bs-gray-700);
+}
+
+/* ============================================================================
+   Section Cards
+   ============================================================================ */
+.section-card {
+    background: white;
+    border: 1px solid var(--bs-gray-200);
+    border-radius: 12px;
+    margin-bottom: 1rem;
+    transition: all 0.3s ease;
+    position: relative;
+}
+#options-section {
+    overflow: visible !important;
+    z-index: 100;
+    position: relative;
+}
+#options-section .btn-group {
+    position: static;
+}
+#options-section .dropdown-menu {
+    z-index: 9999 !important;
+    position: absolute !important;
+}
+.section-card.collapsed .section-body {
+    display: none;
+}
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    background: var(--bs-gray-50);
+    border-bottom: 1px solid var(--bs-gray-200);
+    cursor: pointer;
+}
+.section-header h6 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.section-header .section-toggle {
+    transition: transform 0.3s;
+}
+.section-card.collapsed .section-toggle {
+    transform: rotate(-90deg);
+}
+.section-body {
+    padding: 18px;
+}
+
+/* ============================================================================
+   Console Section
+   ============================================================================ */
+.console-section {
+    background: #1e1e1e;
+    border-radius: 12px;
+    overflow: hidden;
+    transition: all 0.3s ease;
+    margin-top: 1rem;
+    position: relative;
+    z-index: 1;
+}
+.console-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    background: #2d2d2d;
+    border-bottom: 1px solid #3d3d3d;
+}
+.console-header h6 {
+    margin: 0;
+    color: #e0e0e0;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.console-body {
+    min-height: 200px;
+    max-height: 500px;
+    overflow-y: auto;
+    transition: max-height 0.3s ease;
+}
+.console-body.expanded {
+    max-height: calc(100vh - 300px);
+    min-height: 400px;
+}
+.console-content {
+    padding: 16px;
+    font-family: 'Fira Code', 'Consolas', 'Monaco', monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: #d4d4d4;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    margin: 0;
+}
+.console-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+    color: #666;
+}
+.console-placeholder i {
+    font-size: 2.5rem;
+    margin-bottom: 12px;
+    opacity: 0.5;
+}
+
+/* ============================================================================
+   Status Footer
+   ============================================================================ */
+.console-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    background: #252525;
+    border-top: 1px solid #3d3d3d;
+}
+.status-indicator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #666;
+}
+.status-dot.running {
+    background: #ffc107;
+    animation: pulse 1s infinite;
+}
+.status-dot.success {
+    background: #28a745;
+}
+.status-dot.failed {
+    background: #dc3545;
+}
+.status-dot.cancelled {
+    background: #fd7e14;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+/* ============================================================================
+   Execute Button
+   ============================================================================ */
+.execute-btn {
+    padding: 12px 28px;
+    font-size: 1rem;
+    font-weight: 500;
+    border-radius: 8px;
+    transition: all 0.2s;
+}
+.execute-btn:not(:disabled):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(13, 110, 253, 0.3);
+}
+
+/* ============================================================================
+   Focus Mode (Execution Mode)
+   ============================================================================ */
+body.execution-mode .section-card:not(.console-section) {
+    opacity: 0.7;
+}
+body.execution-mode .section-card:not(.console-section):hover {
+    opacity: 1;
+}
+
+/* ============================================================================
+   Smooth Transitions
+   ============================================================================ */
+.fade-transition {
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+/* ============================================================================
+   Options Row
+   ============================================================================ */
+.options-row {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+}
+.option-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ============================================================================
+   Tooltip Styling
+   ============================================================================ */
+[data-tooltip] {
+    position: relative;
+    cursor: help;
+}
+[data-tooltip]:hover::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 10px;
+    background: #333;
+    color: white;
+    font-size: 0.75rem;
+    border-radius: 4px;
+    white-space: nowrap;
+    z-index: 100;
+    margin-bottom: 5px;
+}
+
+/* ============================================================================
+   Verbosity Select
+   ============================================================================ */
+#verbose {
+    min-width: 100px;
+    padding-right: 30px;
+}
+
+/* ============================================================================
+   Host List Preview
+   ============================================================================ */
+.hosts-list-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+}
+.host-pill {
+    display: inline-flex;
+    align-items: center;
+    background: white;
+    border: 1px solid var(--bs-gray-300);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 0.75rem;
+    color: var(--bs-gray-700);
+}
+.host-pill i {
+    font-size: 0.65rem;
+    margin-right: 4px;
+    color: var(--bs-gray-500);
+}

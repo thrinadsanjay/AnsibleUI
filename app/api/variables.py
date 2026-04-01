@@ -233,13 +233,15 @@ async def get_playbook_inventory_info(
     if not playbook_dir.exists():
         raise HTTPException(status_code=404, detail=f"Playbook '{playbook_name}' not found")
     
-    # Check for playbook-level inventory
+    # Check for playbook-level inventory (same paths as inventory_manager.py)
     local_inventory = None
     for inv_path in [
-        playbook_dir / "inventory" / "inventory.ini",
         playbook_dir / "inventory.ini",
+        playbook_dir / "inventory.yml",
+        playbook_dir / "inventory.yaml",
+        playbook_dir / "hosts",
+        playbook_dir / "inventory" / "inventory.ini",
         playbook_dir / "inventory" / "hosts",
-        playbook_dir / "hosts"
     ]:
         if inv_path.exists():
             local_inventory = str(inv_path)

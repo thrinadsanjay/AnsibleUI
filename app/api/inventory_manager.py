@@ -124,7 +124,7 @@ def get_master_inventory_path() -> Path:
 def get_playbook_inventory_path(playbook_name: str) -> Optional[Path]:
     """Get playbook-level inventory path if exists."""
     settings = get_settings()
-    playbook_dir = settings.playbooks_dir / playbook_name
+    playbook_dir = settings.playbooks_path / playbook_name
     
     candidates = [
         playbook_dir / "inventory.ini",
@@ -397,10 +397,10 @@ async def list_playbook_inventories(user: str = Depends(get_current_user)):
     settings = get_settings()
     inventories = []
     
-    if not settings.playbooks_dir.exists():
+    if not settings.playbooks_path.exists():
         return []
     
-    for playbook_dir in settings.playbooks_dir.iterdir():
+    for playbook_dir in settings.playbooks_path.iterdir():
         if not playbook_dir.is_dir():
             continue
         
@@ -427,7 +427,7 @@ async def get_playbook_inventory(
 ):
     """Get a playbook's local inventory."""
     settings = get_settings()
-    playbook_dir = settings.playbooks_dir / playbook_name
+    playbook_dir = settings.playbooks_path / playbook_name
     
     if not playbook_dir.exists():
         raise HTTPException(status_code=404, detail=f"Playbook '{playbook_name}' not found")
@@ -485,7 +485,7 @@ async def save_playbook_inventory(
 ):
     """Save a playbook's local inventory."""
     settings = get_settings()
-    playbook_dir = settings.playbooks_dir / playbook_name
+    playbook_dir = settings.playbooks_path / playbook_name
     
     if not playbook_dir.exists():
         raise HTTPException(status_code=404, detail=f"Playbook '{playbook_name}' not found")

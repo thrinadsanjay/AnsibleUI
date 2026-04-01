@@ -100,6 +100,39 @@ async def execute_playbook(
         )
 
 
+@router.post("/cancel/{execution_id}")
+async def cancel_execution(
+    execution_id: str,
+    user: str = Depends(require_non_guest)
+):
+    """
+    Cancel a running playbook execution.
+    """
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    
+    success = executor.cancel_execution(execution_id)
+    
+    if success:
+        return {"status": "cancelled", "execution_id": execution_id, "message": "Execution cancelled"}
+    else:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Execution '{execution_id}' not found or already completed"
+        )
+
+
+@router.get("/running")
+async def get_running_executions(user: str = Depends(get_current_user)):
+    """
+    Get list of currently running executions.
+    """
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    
+    return {"running": executor.get_running_executions()}
+
+
 @router.get("/history", response_model=List[ExecutionSummary])
 async def get_execution_history(
     limit: int = 50,

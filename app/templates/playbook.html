@@ -2,272 +2,285 @@
 
 {% block title %}{{ playbook.name }} - Ansible Playbook Manager{% endblock %}
 
-{% block page_title %}
-<i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
+{% block page_header %}
+<div class="d-flex align-items-center justify-content-between">
+    <div>
+        <h4 class="mb-1">
+            <i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
+        </h4>
+        {% if playbook.description %}
+        <p class="text-muted mb-0 small">{{ playbook.description }}</p>
+        {% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span id="execution-indicator" class="d-none">
+            <span class="spinner-border spinner-border-sm text-primary me-1"></span>
+            <span class="text-muted small">Executing...</span>
+        </span>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/playbook.css') }}">
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4">
-    <div class="row">
-        <!-- Playbook Form -->
-        <div class="col-lg-6 mb-4">
-            <div class="card">
-                <div class="card-header bg-white">
-                    <h5 class="card-title mb-0">
-                        <i class="bi bi-gear me-2"></i>Configuration
-                    </h5>
-                    {% if playbook.description %}
-                    <small class="text-muted">{{ playbook.description }}</small>
-                    {% endif %}
+<div class="container-fluid py-3">
+    <form id="playbook-form" onsubmit="executePlaybook(event)">
+        <!-- Inventory Section -->
+        <div class="section-card" id="inventory-section">
+            <div class="section-header" onclick="toggleSection('inventory-section')">
+                <h6>
+                    <i class="bi bi-server"></i>
+                    <span>Inventory</span>
+                    <span class="inventory-indicator local" id="inventory-dot" 
+                          data-tooltip="Using Playbook Inventory"></span>
+                </h6>
+                <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center gap-2" onclick="event.stopPropagation()">
+                        <span class="small text-muted">Master</span>
+                        <label class="toggle-switch mb-0">
+                            <input type="checkbox" id="use-master-inventory" onchange="toggleInventorySource()">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <i class="bi bi-chevron-down section-toggle"></i>
                 </div>
-                <div class="card-body">
-                    <form id="playbook-form" onsubmit="executePlaybook(event)">
-                        <!-- Inventory Selection -->
-                        <div class="mb-4">
-                            <h6 class="border-bottom pb-2">
-                                <i class="bi bi-server me-2"></i>Inventory Source
-                            </h6>
-                            
-                            <div class="inventory-info alert alert-info py-2 mb-3" id="inventory-status">
-                                <i class="bi bi-info-circle me-2"></i>
-                                <span id="inventory-status-text">Checking inventory...</span>
-                            </div>
-                            
-                            <div class="form-check mb-2">
-                                <input type="checkbox" class="form-check-input" id="use-master-inventory" 
-                                       onchange="toggleInventorySource()">
-                                <label class="form-check-label" for="use-master-inventory">
-                                    <strong>Use Master Inventory</strong>
-                                    <br><small class="text-muted">Override playbook inventory with global inventory</small>
-                                </label>
-                            </div>
+            </div>
+            <div class="section-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-medium">Target Type</label>
+                        <select class="form-select" id="target-type" onchange="toggleTargetSelection()">
+                            <option value="all">All Hosts</option>
+                            <option value="group">Host Group</option>
+                            <option value="hosts">Specific Hosts</option>
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-4" id="group-select-container" style="display: none;">
+                        <label class="form-label small fw-medium">Select Group</label>
+                        <select class="form-select" id="target-group" onchange="updateTargetsPreview()">
+                            <option value="">Choose group...</option>
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-8" id="hosts-select-container" style="display: none;">
+                        <label class="form-label small fw-medium">Select Hosts</label>
+                        <div id="hosts-checkboxes" class="border rounded p-2" 
+                             style="max-height: 150px; overflow-y: auto; background: var(--bs-gray-50);">
+                            <span class="text-muted small">Loading hosts...</span>
                         </div>
-                        
-                        <!-- Target Selection -->
-                        <div class="mb-4">
-                            <h6 class="border-bottom pb-2">
-                                <i class="bi bi-bullseye me-2"></i>Target Selection
-                            </h6>
-                            
-                            <div class="row">
-                                <div class="col-md-6 mb-3">
-                                    <label class="form-label">Target Type</label>
-                                    <select class="form-select" id="target-type" onchange="toggleTargetSelection()">
-                                        <option value="all">All Hosts</option>
-                                        <option value="group">Host Group</option>
-                                        <option value="hosts">Specific Hosts</option>
-                                    </select>
-                                </div>
-                                
-                                <div class="col-md-6 mb-3" id="group-select-container" style="display: none;">
-                                    <label class="form-label">Select Group</label>
-                                    <select class="form-select" id="target-group">
-                                        <option value="">Loading groups...</option>
-                                    </select>
-                                </div>
-                                
-                                <div class="col-12 mb-3" id="hosts-select-container" style="display: none;">
-                                    <label class="form-label">Select Hosts</label>
-                                    <div id="hosts-checkboxes" class="hosts-checkbox-list border rounded p-3" style="max-height: 200px; overflow-y: auto;">
-                                        <p class="text-muted mb-0">Loading hosts...</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Dynamic Variables -->
-                        <div class="mb-4" id="variables-section">
-                            <h6 class="border-bottom pb-2 d-flex justify-content-between align-items-center">
-                                <span><i class="bi bi-sliders me-2"></i>Variables</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetVariablesToDefaults()">
-                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reset to Defaults
-                                </button>
-                            </h6>
-                            
-                            <!-- Variable Sources Legend -->
-                            <div class="mb-3 small">
-                                <span class="badge bg-secondary me-2"><i class="bi bi-globe me-1"></i>Global</span>
-                                <span class="badge bg-primary me-2"><i class="bi bi-journal me-1"></i>Playbook Default</span>
-                                <span class="badge bg-success"><i class="bi bi-pencil me-1"></i>User Input</span>
-                            </div>
-                            
-                            <div id="variables-form">
-                                {% if playbook.fields %}
-                                    {% for field in playbook.fields %}
-                                    <div class="mb-3 variable-field" data-var-name="{{ field.name }}">
-                                        <label class="form-label" for="var-{{ field.name }}">
-                                            {{ field.label or field.name }}
-                                            {% if field.required %}<span class="text-danger">*</span>{% endif %}
-                                            <span class="var-source-badge ms-2"></span>
-                                        </label>
-                                        
-                                        {% if field.type == 'select' %}
-                                        <select class="form-select" 
-                                                id="var-{{ field.name }}" 
-                                                name="{{ field.name }}"
-                                                {% if field.required %}required{% endif %}>
-                                            <option value="">Select...</option>
-                                            {% for option in field.options %}
-                                            <option value="{{ option }}" {% if field.default == option %}selected{% endif %}>
-                                                {{ option }}
-                                            </option>
-                                            {% endfor %}
-                                        </select>
-                                        
-                                        {% elif field.type == 'number' %}
-                                        <input type="number" 
-                                               class="form-control" 
-                                               id="var-{{ field.name }}" 
-                                               name="{{ field.name }}"
-                                               value="{{ field.default or '' }}"
-                                               placeholder="{{ field.placeholder or '' }}"
-                                               {% if field.required %}required{% endif %}>
-                                        
-                                        {% elif field.type == 'checkbox' %}
-                                        <div class="form-check">
-                                            <input type="checkbox" 
-                                                   class="form-check-input" 
-                                                   id="var-{{ field.name }}" 
-                                                   name="{{ field.name }}"
-                                                   {% if field.default %}checked{% endif %}>
-                                            <label class="form-check-label" for="var-{{ field.name }}">
-                                                Enable
-                                            </label>
-                                        </div>
-                                        
-                                        {% elif field.type == 'textarea' %}
-                                        <textarea class="form-control" 
-                                                  id="var-{{ field.name }}" 
-                                                  name="{{ field.name }}"
-                                                  rows="3"
-                                                  placeholder="{{ field.placeholder or '' }}"
-                                                  {% if field.required %}required{% endif %}>{{ field.default or '' }}</textarea>
-                                        
-                                        {% else %}
-                                        <input type="text" 
-                                               class="form-control" 
-                                               id="var-{{ field.name }}" 
-                                               name="{{ field.name }}"
-                                               value="{{ field.default or '' }}"
-                                               placeholder="{{ field.placeholder or '' }}"
-                                               {% if field.required %}required{% endif %}>
-                                        {% endif %}
-                                        
-                                        {% if field.description %}
-                                        <small class="form-text text-muted">{{ field.description }}</small>
-                                        {% endif %}
-                                    </div>
-                                    {% endfor %}
-                                {% else %}
-                                <p class="text-muted">
-                                    <i class="bi bi-info-circle me-1"></i>
-                                    No custom variables defined for this playbook. 
-                                    Add a <code>ui_schema.yml</code> file to define form fields.
-                                </p>
-                                {% endif %}
-                            </div>
-                        </div>
-                        
-                        <!-- Execution Options -->
-                        <div class="mb-4">
-                            <h6 class="border-bottom pb-2">
-                                <i class="bi bi-toggles me-2"></i>Options
-                            </h6>
-                            
-                            <div class="row">
-                                <div class="col-md-6">
-                                    <div class="form-check mb-2">
-                                        <input type="checkbox" class="form-check-input" id="check-mode" name="check_mode">
-                                        <label class="form-check-label" for="check-mode">
-                                            Dry Run (Check Mode)
-                                        </label>
-                                    </div>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Verbosity</label>
-                                    <select class="form-select form-select-sm" id="verbose" name="verbose">
-                                        <option value="0">Normal</option>
-                                        <option value="1">Verbose (-v)</option>
-                                        <option value="2">More Verbose (-vv)</option>
-                                        <option value="3">Debug (-vvv)</option>
-                                        <option value="4">Connection Debug (-vvvv)</option>
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Submit Buttons -->
-                        <div class="d-flex gap-2 flex-wrap">
-                            {% if user == 'guest' %}
-                            <button type="button" class="btn btn-secondary" disabled title="Guest users cannot execute playbooks">
-                                <i class="bi bi-lock me-1"></i>Execute (Read-Only Mode)
-                            </button>
-                            <div class="alert alert-warning py-2 px-3 mb-0 ms-2 d-flex align-items-center">
-                                <i class="bi bi-info-circle me-2"></i>
-                                <small>Guest users can view but not execute playbooks</small>
-                            </div>
-                            {% else %}
-                            <button type="submit" class="btn btn-primary">
-                                <i class="bi bi-play-fill me-1"></i>Execute Playbook
-                            </button>
-                            
-                            {% if playbook.actions %}
-                            <div class="btn-group">
-                                <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
-                                    <i class="bi bi-lightning me-1"></i>Quick Actions
-                                </button>
-                                <ul class="dropdown-menu">
-                                    {% for action in playbook.actions %}
-                                    <li>
-                                        <a class="dropdown-item" href="#" onclick="executeAction('{{ action.name }}', '{{ action.playbook_file }}', {{ 'true' if action.confirm else 'false' }}, '{{ action.confirm_message or '' }}')">
-                                            {% if action.icon %}<i class="bi bi-{{ action.icon }} me-2"></i>{% endif %}
-                                            {{ action.label }}
-                                        </a>
-                                    </li>
-                                    {% endfor %}
-                                </ul>
-                            </div>
-                            {% endif %}
-                            {% endif %}
-                        </div>
-                    </form>
+                    </div>
+                </div>
+                
+                <!-- Selected Targets Preview -->
+                <div class="mt-3" id="targets-preview-container">
+                    <label class="form-label small fw-medium text-muted">
+                        <i class="bi bi-bullseye me-1"></i>Selected Targets
+                    </label>
+                    <div class="targets-preview" id="targets-preview">
+                        <span class="text-muted small">All hosts will be targeted</span>
+                    </div>
                 </div>
             </div>
         </div>
-        
-        <!-- Execution Output -->
-        <div class="col-lg-6 mb-4">
-            <div class="card h-100">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0">
-                        <i class="bi bi-terminal me-2"></i>Execution Output
-                    </h5>
-                    <div>
-                        <button class="btn btn-sm btn-outline-secondary me-1" onclick="clearOutput()" title="Clear">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                        <button class="btn btn-sm btn-outline-secondary" onclick="downloadOutput()" title="Download">
-                            <i class="bi bi-download"></i>
-                        </button>
-                    </div>
+
+        <!-- Variables Section -->
+        <div class="section-card" id="variables-section">
+            <div class="section-header" onclick="toggleSection('variables-section')">
+                <h6>
+                    <i class="bi bi-sliders2"></i>
+                    <span>Variables</span>
+                    {% if playbook.fields %}
+                    <span class="badge bg-secondary rounded-pill">{{ playbook.fields|length }}</span>
+                    {% endif %}
+                </h6>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" 
+                            onclick="event.stopPropagation(); resetVariablesToDefaults()">
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                    </button>
+                    <i class="bi bi-chevron-down section-toggle"></i>
                 </div>
-                <div class="card-body p-0">
-                    <div id="output-container" class="output-container">
-                        <div id="output-placeholder" class="text-center text-muted p-5">
-                            <i class="bi bi-terminal fs-1 d-block mb-3"></i>
-                            <p>Execute a playbook to see output here</p>
+            </div>
+            <div class="section-body">
+                {% if playbook.fields %}
+                <div class="variables-grid" id="variables-form">
+                    {% for field in playbook.fields %}
+                    <div class="variable-field-card variable-field" data-var-name="{{ field.name }}">
+                        <label class="form-label mb-2" for="var-{{ field.name }}">
+                            {{ field.label or field.name }}
+                            {% if field.required %}<span class="text-danger">*</span>{% endif %}
+                            <span class="var-source-badge ms-1"></span>
+                        </label>
+                        
+                        {% if field.type == 'select' %}
+                        <select class="form-select form-select-sm" 
+                                id="var-{{ field.name }}" 
+                                name="{{ field.name }}"
+                                {% if field.required %}required{% endif %}>
+                            <option value="">Select...</option>
+                            {% for option in field.options %}
+                            <option value="{{ option }}" {% if field.default == option %}selected{% endif %}>
+                                {{ option }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        
+                        {% elif field.type == 'number' %}
+                        <input type="number" 
+                               class="form-control form-control-sm" 
+                               id="var-{{ field.name }}" 
+                               name="{{ field.name }}"
+                               value="{{ field.default or '' }}"
+                               placeholder="{{ field.placeholder or '' }}"
+                               {% if field.required %}required{% endif %}>
+                        
+                        {% elif field.type == 'checkbox' %}
+                        <div class="form-check">
+                            <input type="checkbox" 
+                                   class="form-check-input" 
+                                   id="var-{{ field.name }}" 
+                                   name="{{ field.name }}"
+                                   {% if field.default %}checked{% endif %}>
+                            <label class="form-check-label small" for="var-{{ field.name }}">
+                                Enable
+                            </label>
                         </div>
-                        <pre id="output-content" class="output-content" style="display: none;"></pre>
+                        
+                        {% elif field.type == 'textarea' %}
+                        <textarea class="form-control form-control-sm" 
+                                  id="var-{{ field.name }}" 
+                                  name="{{ field.name }}"
+                                  rows="2"
+                                  placeholder="{{ field.placeholder or '' }}"
+                                  {% if field.required %}required{% endif %}>{{ field.default or '' }}</textarea>
+                        
+                        {% else %}
+                        <input type="text" 
+                               class="form-control form-control-sm" 
+                               id="var-{{ field.name }}" 
+                               name="{{ field.name }}"
+                               value="{{ field.default or '' }}"
+                               placeholder="{{ field.placeholder or '' }}"
+                               {% if field.required %}required{% endif %}>
+                        {% endif %}
+                        
+                        {% if field.description %}
+                        <small class="form-text text-muted mt-1 d-block">{{ field.description }}</small>
+                        {% endif %}
                     </div>
+                    {% endfor %}
                 </div>
-                <div class="card-footer bg-white" id="execution-status" style="display: none;">
-                    <div class="d-flex align-items-center">
-                        <span id="status-badge" class="badge me-2">-</span>
-                        <span id="status-text">-</span>
-                        <span id="status-duration" class="ms-auto text-muted"></span>
+                {% else %}
+                <div class="text-center text-muted py-4">
+                    <i class="bi bi-info-circle me-1"></i>
+                    No custom variables defined. Add a <code>ui_schema.yml</code> to define form fields.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Options & Execute Section -->
+        <div class="section-card" id="options-section">
+            <div class="section-body py-3">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                    <div class="options-row">
+                        <div class="option-item">
+                            <input type="checkbox" class="form-check-input" id="check-mode" name="check_mode">
+                            <label class="form-check-label small" for="check-mode">
+                                <i class="bi bi-shield-check me-1"></i>Dry Run
+                            </label>
+                        </div>
+                        <div class="option-item">
+                            <label class="small text-muted me-2">Verbosity:</label>
+                            <select class="form-select form-select-sm" id="verbose" name="verbose" style="width: auto;">
+                                <option value="0">Normal</option>
+                                <option value="1">-v</option>
+                                <option value="2">-vv</option>
+                                <option value="3">-vvv</option>
+                                <option value="4">-vvvv</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="d-flex gap-2">
+                        {% if user == 'guest' %}
+                        <button type="button" class="btn btn-secondary execute-btn" disabled>
+                            <i class="bi bi-lock me-2"></i>Read-Only Mode
+                        </button>
+                        {% else %}
+                        {% if playbook.actions %}
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown">
+                                <i class="bi bi-lightning me-1"></i>Actions
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                {% for action in playbook.actions %}
+                                <li>
+                                    <a class="dropdown-item" href="#" 
+                                       onclick="executeAction('{{ action.name }}', '{{ action.playbook_file }}', {{ 'true' if action.confirm else 'false' }}, '{{ action.confirm_message or '' }}')">
+                                        {% if action.icon %}<i class="bi bi-{{ action.icon }} me-2"></i>{% endif %}
+                                        {{ action.label }}
+                                    </a>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+                        <button type="submit" class="btn btn-primary execute-btn" id="execute-btn">
+                            <i class="bi bi-play-fill me-2"></i>Execute Playbook
+                        </button>
+                        {% endif %}
                     </div>
                 </div>
             </div>
+        </div>
+    </form>
+
+    <!-- Console Section -->
+    <div class="console-section" id="console-section">
+        <div class="console-header">
+            <h6>
+                <i class="bi bi-terminal"></i>
+                <span>Console Output</span>
+            </h6>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-danger" onclick="stopExecution()" 
+                        id="stop-btn" style="display: none;" title="Stop Execution">
+                    <i class="bi bi-stop-fill me-1"></i>Stop
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleFormVisibility()" 
+                        id="toggle-form-btn" style="display: none;">
+                    <i class="bi bi-pencil-square me-1"></i>Edit Inputs
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearOutput()" title="Clear">
+                    <i class="bi bi-trash"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="downloadOutput()" title="Download">
+                    <i class="bi bi-download"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleConsoleExpand()" 
+                        title="Expand" id="expand-console-btn">
+                    <i class="bi bi-arrows-fullscreen"></i>
+                </button>
+            </div>
+        </div>
+        <div class="console-body" id="console-body">
+            <div class="console-placeholder" id="console-placeholder">
+                <i class="bi bi-terminal"></i>
+                <span>Execute a playbook to see output here</span>
+            </div>
+            <pre class="console-content" id="console-content" style="display: none;"></pre>
+        </div>
+        <div class="console-footer" id="console-footer" style="display: none;">
+            <div class="status-indicator">
+                <span class="status-dot" id="status-dot"></span>
+                <span class="small text-light" id="status-text">Ready</span>
+            </div>
+            <span class="small text-muted" id="status-duration"></span>
         </div>
     </div>
 </div>
@@ -276,331 +289,9 @@
 <script>
     const PLAYBOOK_NAME = "{{ playbook.name }}";
     const PLAYBOOK_MAIN_FILE = "{{ playbook.main_file }}";
-    let inventoryInfo = null;
-    let mergedVariables = null;
-    let variableDefaults = {};
 </script>
 {% endblock %}
 
 {% block extra_js %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    loadInventoryInfo();
-    loadMergedVariables();
-    loadInventorySelectors();
-});
-
-async function loadInventoryInfo() {
-    try {
-        const response = await fetch(`/api/variables/playbook/${PLAYBOOK_NAME}/inventory`);
-        inventoryInfo = await response.json();
-        
-        const statusEl = document.getElementById('inventory-status');
-        const statusText = document.getElementById('inventory-status-text');
-        
-        if (inventoryInfo.has_local_inventory) {
-            statusEl.className = 'inventory-info alert alert-success py-2 mb-3';
-            statusText.innerHTML = `<strong>Using: Playbook Inventory</strong><br><small>${inventoryInfo.local_inventory_path}</small>`;
-        } else {
-            statusEl.className = 'inventory-info alert alert-info py-2 mb-3';
-            statusText.innerHTML = `<strong>Using: Master Inventory</strong><br><small>${inventoryInfo.master_inventory_path}</small>`;
-            document.getElementById('use-master-inventory').checked = true;
-            document.getElementById('use-master-inventory').disabled = true;
-        }
-        
-    } catch (error) {
-        console.error('Error loading inventory info:', error);
-    }
-}
-
-function toggleInventorySource() {
-    const useMaster = document.getElementById('use-master-inventory').checked;
-    const statusEl = document.getElementById('inventory-status');
-    const statusText = document.getElementById('inventory-status-text');
-    
-    if (useMaster) {
-        statusEl.className = 'inventory-info alert alert-warning py-2 mb-3';
-        statusText.innerHTML = `<strong>Using: Master Inventory (Override)</strong><br><small>${inventoryInfo?.master_inventory_path || 'inventory/inventory.ini'}</small>`;
-    } else if (inventoryInfo?.has_local_inventory) {
-        statusEl.className = 'inventory-info alert alert-success py-2 mb-3';
-        statusText.innerHTML = `<strong>Using: Playbook Inventory</strong><br><small>${inventoryInfo.local_inventory_path}</small>`;
-    }
-    
-    // Reload inventory selectors based on source
-    loadInventorySelectors();
-}
-
-async function loadMergedVariables() {
-    try {
-        const response = await fetch(`/api/variables/merged/${PLAYBOOK_NAME}`);
-        mergedVariables = await response.json();
-        
-        // Pre-fill form fields with merged values
-        for (const [varName, value] of Object.entries(mergedVariables.merged)) {
-            const input = document.querySelector(`[name="${varName}"]`);
-            if (input) {
-                variableDefaults[varName] = value;
-                
-                if (input.type === 'checkbox') {
-                    input.checked = Boolean(value);
-                } else {
-                    input.value = value;
-                }
-                
-                // Show source badge
-                const source = mergedVariables.sources[varName];
-                const fieldEl = input.closest('.variable-field');
-                if (fieldEl) {
-                    const badge = fieldEl.querySelector('.var-source-badge');
-                    if (badge) {
-                        if (source === 'playbook') {
-                            badge.innerHTML = '<span class="badge bg-primary"><i class="bi bi-journal me-1"></i>Playbook</span>';
-                        } else if (source?.startsWith('global:')) {
-                            badge.innerHTML = '<span class="badge bg-secondary"><i class="bi bi-globe me-1"></i>Global</span>';
-                        }
-                    }
-                }
-            }
-        }
-        
-    } catch (error) {
-        console.error('Error loading merged variables:', error);
-    }
-}
-
-function resetVariablesToDefaults() {
-    for (const [varName, value] of Object.entries(variableDefaults)) {
-        const input = document.querySelector(`[name="${varName}"]`);
-        if (input) {
-            if (input.type === 'checkbox') {
-                input.checked = Boolean(value);
-            } else {
-                input.value = value;
-            }
-        }
-    }
-    showToast('Variables reset to defaults', 'info');
-}
-
-async function loadInventorySelectors() {
-    try {
-        const inventory = await fetch('/api/inventory').then(r => r.json());
-        
-        // Populate groups dropdown
-        const groupSelect = document.getElementById('target-group');
-        groupSelect.innerHTML = '<option value="">Select a group...</option>' +
-            inventory.groups.map(g => `<option value="${g.name}">${g.name} (${g.host_count} hosts)</option>`).join('');
-        
-        // Populate hosts checkboxes
-        const hostsContainer = document.getElementById('hosts-checkboxes');
-        hostsContainer.innerHTML = inventory.hosts.map(h => `
-            <div class="form-check">
-                <input class="form-check-input host-checkbox" type="checkbox" value="${h.name}" id="host-${h.name}">
-                <label class="form-check-label" for="host-${h.name}">${h.name}</label>
-            </div>
-        `).join('');
-        
-    } catch (error) {
-        console.error('Error loading inventory:', error);
-        showToast('Error loading inventory', 'error');
-    }
-}
-
-function toggleTargetSelection() {
-    const targetType = document.getElementById('target-type').value;
-    const groupContainer = document.getElementById('group-select-container');
-    const hostsContainer = document.getElementById('hosts-select-container');
-    
-    groupContainer.style.display = targetType === 'group' ? 'block' : 'none';
-    hostsContainer.style.display = targetType === 'hosts' ? 'block' : 'none';
-}
-
-function getFormVariables() {
-    const variables = {};
-    const form = document.getElementById('playbook-form');
-    const inputs = form.querySelectorAll('input[name], select[name], textarea[name]');
-    
-    inputs.forEach(input => {
-        // Skip non-variable fields
-        if (['check_mode', 'verbose'].includes(input.name)) return;
-        
-        if (input.type === 'checkbox') {
-            variables[input.name] = input.checked;
-        } else if (input.value) {
-            variables[input.name] = input.type === 'number' ? Number(input.value) : input.value;
-        }
-    });
-    
-    return variables;
-}
-
-function getTargetSelection() {
-    const targetType = document.getElementById('target-type').value;
-    
-    if (targetType === 'group') {
-        const group = document.getElementById('target-group').value;
-        return { group: group || null, hosts: null };
-    } else if (targetType === 'hosts') {
-        const hosts = Array.from(document.querySelectorAll('.host-checkbox:checked'))
-            .map(cb => cb.value);
-        return { group: null, hosts: hosts.length > 0 ? hosts : null };
-    }
-    
-    return { group: null, hosts: null };
-}
-
-async function executePlaybook(event) {
-    event.preventDefault();
-    
-    const targets = getTargetSelection();
-    const variables = getFormVariables();
-    const checkMode = document.getElementById('check-mode').checked;
-    const verbose = parseInt(document.getElementById('verbose').value);
-    const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
-    
-    await runExecution(PLAYBOOK_NAME, PLAYBOOK_MAIN_FILE, targets, variables, checkMode, verbose, useMasterInventory);
-}
-
-async function executeAction(actionName, playbookFile, confirm, confirmMessage) {
-    if (confirm) {
-        const message = confirmMessage || `Are you sure you want to execute ${actionName}?`;
-        if (!window.confirm(message)) {
-            return;
-        }
-    }
-    
-    const targets = getTargetSelection();
-    const variables = getFormVariables();
-    const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
-    
-    await runExecution(PLAYBOOK_NAME, playbookFile, targets, variables, false, 0, useMasterInventory);
-}
-
-async function runExecution(playbookName, playbookFile, targets, variables, checkMode, verbose, useMasterInventory = false) {
-    showLoading('Executing playbook...');
-    clearOutput();
-    showOutput();
-    
-    const statusSection = document.getElementById('execution-status');
-    statusSection.style.display = 'block';
-    updateStatus('running', 'Executing...');
-    
-    const startTime = Date.now();
-    
-    try {
-        const response = await fetch('/api/execute', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                playbook_name: playbookName,
-                playbook_file: playbookFile,
-                hosts: targets.hosts,
-                group: targets.group,
-                extra_vars: variables,
-                check_mode: checkMode,
-                verbose: verbose,
-                use_master_inventory: useMasterInventory
-            })
-        });
-        
-        const result = await response.json();
-        
-        if (!response.ok) {
-            throw new Error(result.detail || 'Execution failed');
-        }
-        
-        // Display output
-        let output = '';
-        if (result.stdout) {
-            output += result.stdout;
-        }
-        if (result.stderr) {
-            output += '\n\n--- STDERR ---\n' + result.stderr;
-        }
-        
-        appendOutput(output || 'No output');
-        
-        // Update status
-        const duration = result.duration ? result.duration.toFixed(1) + 's' : 
-            ((Date.now() - startTime) / 1000).toFixed(1) + 's';
-        
-        updateStatus(result.status, `Execution ${result.status}`, duration);
-        
-        if (result.status === 'success') {
-            showToast('Playbook executed successfully', 'success');
-        } else {
-            showToast('Playbook execution failed', 'error');
-        }
-        
-    } catch (error) {
-        console.error('Execution error:', error);
-        appendOutput('Error: ' + error.message);
-        updateStatus('failed', 'Execution failed');
-        showToast('Execution error: ' + error.message, 'error');
-    } finally {
-        hideLoading();
-    }
-}
-
-function showOutput() {
-    document.getElementById('output-placeholder').style.display = 'none';
-    document.getElementById('output-content').style.display = 'block';
-}
-
-function clearOutput() {
-    document.getElementById('output-content').textContent = '';
-    document.getElementById('output-placeholder').style.display = 'block';
-    document.getElementById('output-content').style.display = 'none';
-    document.getElementById('execution-status').style.display = 'none';
-}
-
-function appendOutput(text) {
-    const outputContent = document.getElementById('output-content');
-    outputContent.textContent += text;
-    outputContent.scrollTop = outputContent.scrollHeight;
-}
-
-function updateStatus(status, text, duration = null) {
-    const badge = document.getElementById('status-badge');
-    const statusText = document.getElementById('status-text');
-    const durationSpan = document.getElementById('status-duration');
-    
-    badge.className = 'badge ' + getStatusBadgeClass(status);
-    badge.textContent = status.toUpperCase();
-    statusText.textContent = text;
-    
-    if (duration) {
-        durationSpan.textContent = 'Duration: ' + duration;
-    }
-}
-
-function getStatusBadgeClass(status) {
-    switch (status) {
-        case 'success': return 'bg-success';
-        case 'failed': return 'bg-danger';
-        case 'running': return 'bg-warning';
-        default: return 'bg-secondary';
-    }
-}
-
-function downloadOutput() {
-    const output = document.getElementById('output-content').textContent;
-    if (!output) {
-        showToast('No output to download', 'warning');
-        return;
-    }
-    
-    const blob = new Blob([output], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${PLAYBOOK_NAME}-output-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-}
-</script>
+<script src="{{ url_for('static', path='js/playbook.js') }}"></script>
 {% endblock %}
