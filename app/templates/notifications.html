@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-bell me-2"></i>Notifications & Alerts
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="row">
+        <!-- SMTP Config -->
+        <div class="col-lg-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0"><i class="bi bi-envelope me-2"></i>Email (SMTP)</h5>
+                </div>
+                <div class="card-body">
+                    <div id="smtp-alert" class="alert d-none"></div>
+                    <form id="notification-settings-form">
+                        <div class="mb-3">
+                            <label class="form-label">SMTP Server</label>
+                            <input type="text" class="form-control" id="smtp_server" placeholder="smtp.example.com">
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-6">
+                                <label class="form-label">Port</label>
+                                <input type="number" class="form-control" id="smtp_port" value="587">
+                            </div>
+                            <div class="col-6 d-flex align-items-end pb-1">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="smtp_tls" checked>
+                                    <label class="form-check-label" for="smtp_tls">TLS/STARTTLS</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Username</label>
+                            <input type="text" class="form-control" id="smtp_user" placeholder="user@example.com">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Password</label>
+                            <input type="password" class="form-control" id="smtp_password" placeholder="••••••••">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">From Address</label>
+                            <input type="email" class="form-control" id="email_from" placeholder="ansible@example.com">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Default To Address</label>
+                            <input type="email" class="form-control" id="email_to" placeholder="admin@example.com">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-medium">Notify On</label>
+                            <div class="d-flex gap-3 flex-wrap">
+                                <div class="form-check"><input class="form-check-input" type="checkbox" id="notify_on_success" checked><label class="form-check-label" for="notify_on_success">Success</label></div>
+                                <div class="form-check"><input class="form-check-input" type="checkbox" id="notify_on_failure" checked><label class="form-check-label" for="notify_on_failure">Failure</label></div>
+                                <div class="form-check"><input class="form-check-input" type="checkbox" id="notify_on_start"><label class="form-check-label" for="notify_on_start">Start</label></div>
+                            </div>
+                        </div>
+                        <div class="mb-3 form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="notifications_enabled" checked>
+                            <label class="form-check-label" for="notifications_enabled">Enable Notifications</label>
+                        </div>
+                    </form>
+                    <div class="d-flex gap-2 mt-3">
+                        <button class="btn btn-primary" onclick="saveNotificationSettings()">
+                            <i class="bi bi-save me-1"></i>Save Settings
+                        </button>
+                        <button class="btn btn-outline-secondary" onclick="testEmailNotification()">
+                            <i class="bi bi-send me-1"></i>Send Test Email
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Teams Config -->
+        <div class="col-lg-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header bg-white">
+                    <h5 class="card-title mb-0"><i class="bi bi-microsoft-teams me-2"></i>Microsoft Teams</h5>
+                </div>
+                <div class="card-body">
+                    <div id="teams-alert" class="alert d-none"></div>
+                    <div class="mb-3">
+                        <label class="form-label">Incoming Webhook URL</label>
+                        <input type="url" class="form-control" id="teams_webhook"
+                               placeholder="https://outlook.office.com/webhook/...">
+                        <div class="form-text">Create an Incoming Webhook connector in your Teams channel.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Notify On</label>
+                        <div class="d-flex gap-3 flex-wrap">
+                            <div class="form-check"><input class="form-check-input" type="checkbox" id="teams_on_success" checked><label class="form-check-label" for="teams_on_success">Success</label></div>
+                            <div class="form-check"><input class="form-check-input" type="checkbox" id="teams_on_failure" checked><label class="form-check-label" for="teams_on_failure">Failure</label></div>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 mt-3">
+                        <button class="btn btn-primary" onclick="saveNotificationSettings()">
+                            <i class="bi bi-save me-1"></i>Save Settings
+                        </button>
+                        <button class="btn btn-outline-secondary" onclick="testTeamsNotification()">
+                            <i class="bi bi-send me-1"></i>Send Test Message
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Playbook Backups / Restore -->
+    <div class="row">
+        <div class="col-12 mb-4">
+            <div class="card">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Playbook Backups (Soft Deleted)</h5>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                    </button>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Backup Name</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="backups-table-body">
+                                <tr><td colspan="2" class="text-center py-3 text-muted">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadNotificationSettings();
+    loadBackups();
+});
+
+async function loadNotificationSettings() {
+    try {
+        const cfg = await fetch('/api/notifications/settings').then(r => r.json());
+        if (cfg.smtp_server) document.getElementById('smtp_server').value = cfg.smtp_server || '';
+        if (cfg.smtp_port)   document.getElementById('smtp_port').value = cfg.smtp_port || 587;
+        if (cfg.smtp_user)   document.getElementById('smtp_user').value = cfg.smtp_user || '';
+        if (cfg.email_from)  document.getElementById('email_from').value = cfg.email_from || '';
+        if (cfg.email_to)    document.getElementById('email_to').value = cfg.email_to || '';
+        if (cfg.teams_webhook) document.getElementById('teams_webhook').value = cfg.teams_webhook || '';
+        document.getElementById('notifications_enabled').checked = cfg.enabled !== false;
+        if (cfg.notify_on_success !== undefined) document.getElementById('notify_on_success').checked = cfg.notify_on_success;
+        if (cfg.notify_on_failure !== undefined) document.getElementById('notify_on_failure').checked = cfg.notify_on_failure;
+        if (cfg.notify_on_start !== undefined)   document.getElementById('notify_on_start').checked = cfg.notify_on_start;
+        if (cfg.teams_on_success !== undefined)  document.getElementById('teams_on_success').checked = cfg.teams_on_success;
+        if (cfg.teams_on_failure !== undefined)  document.getElementById('teams_on_failure').checked = cfg.teams_on_failure;
+    } catch (e) {
+        showAlert('smtp-alert', 'Could not load settings: ' + e.message, 'warning');
+    }
+}
+
+async function saveNotificationSettings() {
+    const payload = {
+        smtp_server:       document.getElementById('smtp_server').value,
+        smtp_port:         parseInt(document.getElementById('smtp_port').value) || 587,
+        smtp_user:         document.getElementById('smtp_user').value,
+        smtp_password:     document.getElementById('smtp_password').value || undefined,
+        email_from:        document.getElementById('email_from').value,
+        email_to:          document.getElementById('email_to').value,
+        teams_webhook:     document.getElementById('teams_webhook').value,
+        enabled:           document.getElementById('notifications_enabled').checked,
+        notify_on_success: document.getElementById('notify_on_success').checked,
+        notify_on_failure: document.getElementById('notify_on_failure').checked,
+        notify_on_start:   document.getElementById('notify_on_start').checked,
+        teams_on_success:  document.getElementById('teams_on_success').checked,
+        teams_on_failure:  document.getElementById('teams_on_failure').checked,
+    };
+    // Remove undefined password so it doesn't overwrite stored value
+    if (!payload.smtp_password) delete payload.smtp_password;
+    try {
+        const r = await fetch('/api/notifications/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (r.ok) {
+            showToast('Notification settings saved', 'success');
+        } else {
+            const err = await r.json();
+            showAlert('smtp-alert', 'Save failed: ' + (err.detail || JSON.stringify(err)), 'danger');
+        }
+    } catch (e) {
+        showAlert('smtp-alert', 'Error: ' + e.message, 'danger');
+    }
+}
+
+async function testEmailNotification() {
+    const to = document.getElementById('email_to').value;
+    try {
+        const r = await fetch('/api/notifications/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subject: '[AnsibleUI] Test Email',
+                body: 'This is a test notification from Ansible UI.',
+                to: to || undefined,
+                channel: 'email'
+            })
+        });
+        if (r.ok) {
+            showAlert('smtp-alert', 'Test email sent successfully!', 'success');
+        } else {
+            const err = await r.json();
+            showAlert('smtp-alert', 'Failed: ' + (err.detail || JSON.stringify(err)), 'danger');
+        }
+    } catch (e) {
+        showAlert('smtp-alert', 'Error: ' + e.message, 'danger');
+    }
+}
+
+async function testTeamsNotification() {
+    try {
+        const r = await fetch('/api/notifications/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subject: '[AnsibleUI] Test Teams Message',
+                body: 'This is a test notification from Ansible UI.',
+                channel: 'teams'
+            })
+        });
+        if (r.ok) {
+            showAlert('teams-alert', 'Test message sent to Teams!', 'success');
+        } else {
+            const err = await r.json();
+            showAlert('teams-alert', 'Failed: ' + (err.detail || JSON.stringify(err)), 'danger');
+        }
+    } catch (e) {
+        showAlert('teams-alert', 'Error: ' + e.message, 'danger');
+    }
+}
+
+async function loadBackups() {
+    const tbody = document.getElementById('backups-table-body');
+    tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">Loading...</td></tr>';
+    try {
+        const backups = await fetch('/api/playbooks/backups').then(r => r.json());
+        if (!backups.length) {
+            tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">No backups found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = backups.map(b => `
+            <tr>
+                <td><i class="bi bi-archive me-2 text-muted"></i>${escHtml(b)}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-success" onclick="restoreBackup('${escHtml(b)}')">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="2" class="text-danger py-3">Error loading backups: ' + e.message + '</td></tr>';
+    }
+}
+
+async function restoreBackup(name) {
+    if (!confirm(`Restore backup "${name}"?`)) return;
+    try {
+        const r = await fetch(`/api/playbooks/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
+        if (r.ok) {
+            showToast('Playbook restored successfully', 'success');
+            loadBackups();
+        } else {
+            const err = await r.json();
+            showToast('Restore failed: ' + (err.detail || 'Unknown error'), 'error');
+        }
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+    }
+}
+
+function showAlert(id, message, type) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.className = `alert alert-${type}`;
+    el.textContent = message;
+    el.classList.remove('d-none');
+    setTimeout(() => el.classList.add('d-none'), 6000);
+}
+
+function escHtml(str) {
+    if (str == null) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+{% endblock %}

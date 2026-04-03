@@ -188,6 +188,10 @@ input:checked + .toggle-slider:before {
     margin-top: 1rem;
     position: relative;
     z-index: 1;
+    /* Prevent the pre from pushing the section wider than the available
+       viewport minus the sidebar (wide=240px / compact=64px via CSS vars) */
+    min-width: 0;
+    max-width: 100%;
 }
 .console-header {
     display: flex;
@@ -209,6 +213,7 @@ input:checked + .toggle-slider:before {
     min-height: 200px;
     max-height: 500px;
     overflow-y: auto;
+    overflow-x: auto;
     transition: max-height 0.3s ease;
 }
 .console-body.expanded {
@@ -223,6 +228,8 @@ input:checked + .toggle-slider:before {
     color: #d4d4d4;
     white-space: pre-wrap;
     word-wrap: break-word;
+    overflow-wrap: anywhere;   /* breaks base64 / long paths that have no spaces */
+    word-break: break-word;
     margin: 0;
 }
 .console-placeholder {

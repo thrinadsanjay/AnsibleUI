@@ -5,6 +5,8 @@ Handles safe execution of Ansible playbooks using subprocess.
 
 import asyncio
 import json
+import os
+import shutil
 import subprocess
 import shlex
 import uuid
@@ -13,6 +15,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, field
 from enum import Enum
+from .logging_utils import (
+    app_logger, error_logger,
+    get_execution_log_path, get_execution_files_dir,
+    write_status_entry, parse_play_recap,
+)
 
 
 class ExecutionStatus(str, Enum):
@@ -37,7 +44,17 @@ class ExecutionResult:
     return_code: Optional[int] = None
     hosts: List[str] = field(default_factory=list)
     extra_vars: Dict[str, Any] = field(default_factory=dict)
-    
+    # List of {name, original_path, size} dicts for files generated during the run
+    generated_files: List[Dict] = field(default_factory=list)
+    # Run-parameter fields — stored so callers can replay the exact same execution
+    playbook_file: str = "main.yml"
+    check_mode: bool = False
+    verbose: int = 0
+    use_master_inventory: bool = False
+    group: Optional[str] = None
+    tags: List[str] = field(default_factory=list)
+    skip_tags: List[str] = field(default_factory=list)
+
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
         return {
@@ -51,14 +68,141 @@ class ExecutionResult:
             "return_code": self.return_code,
             "hosts": self.hosts,
             "extra_vars": self.extra_vars,
-            "duration": self._calculate_duration()
+            "duration": self._calculate_duration(),
+            "generated_files": self.generated_files,
+            # run-replay fields
+            "playbook_file": self.playbook_file,
+            "check_mode": self.check_mode,
+            "verbose": self.verbose,
+            "use_master_inventory": self.use_master_inventory,
+            "group": self.group,
+            "tags": self.tags,
+            "skip_tags": self.skip_tags,
         }
-    
+
     def _calculate_duration(self) -> Optional[float]:
         """Calculate execution duration in seconds."""
         if self.finished_at and self.started_at:
             return (self.finished_at - self.started_at).total_seconds()
         return None
+
+
+# ---------------------------------------------------------------------------
+# File-change detection helpers
+# ---------------------------------------------------------------------------
+
+# Extensions that belong to Ansible source / config — never collected
+_SKIP_EXTS: frozenset = frozenset({
+    '.yml', '.yaml', '.j2', '.py', '.sh', '.bash',
+    '.cfg', '.ini', '.md', '.rst', '.gitignore',
+})
+# Filenames that belong to Ansible source / config — never collected
+_SKIP_NAMES: frozenset = frozenset({
+    'inventory', 'hosts', '.gitignore', '.gitkeep',
+    'requirements.txt', 'readme.md', 'ansible.cfg',
+})
+# Maximum size of a single captured file (100 MB)
+_MAX_FILE_BYTES: int = 100 * 1024 * 1024
+
+
+def _snapshot_dir(directory: Path) -> Dict[str, tuple]:
+    """
+    Return ``{relative_path_str: (size, mtime)}`` for every file under *directory*.
+    Hidden directories and ``.git`` are skipped.
+    """
+    snapshot: Dict[str, tuple] = {}
+    try:
+        for p in directory.rglob('*'):
+            if not p.is_file():
+                continue
+            parts = p.parts
+            if any(part.startswith('.') for part in parts[len(directory.parts):]):
+                continue  # skip hidden paths
+            try:
+                st = p.stat()
+                rel = str(p.relative_to(directory))
+                snapshot[rel] = (st.st_size, st.st_mtime)
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return snapshot
+
+
+def _collect_generated_files(
+    playbook_dir: Path,
+    snapshot_before: Dict[str, tuple],
+    execution_id: str,
+    playbook_name: str,
+) -> List[Dict]:
+    """
+    Compare current state of *playbook_dir* against *snapshot_before*.
+    New or changed non-source files are copied to the per-execution files directory.
+    Returns a list of ``{"name", "original_path", "size"}`` dicts.
+    """
+    collected: List[Dict] = []
+    files_dir: Optional[Path] = None
+
+    try:
+        for p in playbook_dir.rglob('*'):
+            if not p.is_file():
+                continue
+            # Skip hidden paths
+            parts = p.parts
+            if any(part.startswith('.') for part in parts[len(playbook_dir.parts):]):
+                continue
+
+            rel = str(p.relative_to(playbook_dir))
+            ext  = p.suffix.lower()
+            name = p.name.lower()
+
+            # Never collect source / config files
+            if ext in _SKIP_EXTS:
+                continue
+            if name in _SKIP_NAMES:
+                continue
+
+            # Size guard
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            if size > _MAX_FILE_BYTES:
+                continue
+
+            # Determine if new or modified
+            before_info = snapshot_before.get(rel)
+            if before_info is not None:
+                before_size, before_mtime = before_info
+                try:
+                    st = p.stat()
+                    if st.st_mtime == before_mtime and st.st_size == before_size:
+                        continue  # unchanged
+                except OSError:
+                    continue
+
+            # Create the per-execution files directory on first match
+            if files_dir is None:
+                files_dir = Path(get_execution_files_dir(playbook_name, execution_id))
+                files_dir.mkdir(parents=True, exist_ok=True)
+
+            # Flatten relative path into a single filename (slashes → __)
+            dest_name = rel.replace('/', '__').replace('\\', '__')
+            dest = files_dir / dest_name
+            try:
+                shutil.copy2(str(p), str(dest))
+                collected.append({
+                    "name":          dest_name,
+                    "original_path": rel,
+                    "size":          size,
+                })
+            except Exception:
+                pass
+
+    except Exception as exc:
+        error_logger.warning("File collection error for execution %s: %s", execution_id, exc)
+
+    return collected
 
 
 class PlaybookExecutor:
@@ -92,39 +236,50 @@ class PlaybookExecutor:
         extra_vars: Optional[Dict[str, Any]] = None,
         check_mode: bool = False,
         verbose: int = 0,
-        inventory_override: Optional[Path] = None
+        inventory_override: Optional[Path] = None,
+        tags: Optional[List[str]] = None,
+        skip_tags: Optional[List[str]] = None,
+        ssh_key_file: Optional[str] = None,
     ) -> List[str]:
         """Build the ansible-playbook command."""
-        # Use inventory override if provided, otherwise use default
         inventory_to_use = inventory_override if inventory_override else self.inventory_path
-        
+
         cmd = [
             "ansible-playbook",
             "-i", str(inventory_to_use),
             str(playbook_path)
         ]
-        
-        # Add limit for specific hosts or group
+        app_logger.info(f"Building ansible-playbook command: {' '.join(cmd)}")
+
         if hosts:
             cmd.extend(["--limit", ",".join(hosts)])
         elif group:
             cmd.extend(["--limit", group])
-        
-        # Add extra vars as JSON
+
         if extra_vars:
-            # Filter out empty values
-            filtered_vars = {k: v for k, v in extra_vars.items() if v is not None and v != ""}
+            # Strip internal markers before passing to ansible
+            filtered_vars = {
+                k: v for k, v in extra_vars.items()
+                if v is not None and v != "" and not k.startswith("__")
+            }
             if filtered_vars:
                 cmd.extend(["--extra-vars", json.dumps(filtered_vars)])
-        
-        # Add check mode (dry-run)
+
         if check_mode:
             cmd.append("--check")
-        
-        # Add verbosity
+
         if verbose > 0:
             cmd.append("-" + "v" * min(verbose, 4))
-        
+
+        if tags:
+            cmd.extend(["--tags", ",".join(tags)])
+
+        if skip_tags:
+            cmd.extend(["--skip-tags", ",".join(skip_tags)])
+
+        if ssh_key_file:
+            cmd.extend(["--private-key", ssh_key_file])
+
         return cmd
     
     async def execute(
@@ -136,7 +291,10 @@ class PlaybookExecutor:
         extra_vars: Optional[Dict[str, Any]] = None,
         check_mode: bool = False,
         verbose: int = 0,
-        use_master_inventory: bool = False
+        use_master_inventory: bool = False,
+        user: str = None,
+        tags: Optional[List[str]] = None,
+        skip_tags: Optional[List[str]] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook asynchronously.
@@ -155,17 +313,19 @@ class PlaybookExecutor:
             ExecutionResult with execution details
         """
         execution_id = str(uuid.uuid4())[:8]
-        
-        # Validate playbook path
-        playbook_dir = self.playbooks_dir / playbook_name
+        exec_start    = datetime.now()
+        exec_log_path = get_execution_log_path(playbook_name, exec_start)
+
+        # ── Validate playbook path ────────────────────────────────────────────
+        playbook_dir  = self.playbooks_dir / playbook_name
         playbook_path = playbook_dir / playbook_file
-        
+
         if not playbook_path.exists():
             result = ExecutionResult(
                 execution_id=execution_id,
                 playbook_name=playbook_name,
                 status=ExecutionStatus.FAILED,
-                started_at=datetime.now(),
+                started_at=exec_start,
                 finished_at=datetime.now(),
                 stderr=f"Playbook file not found: {playbook_path}",
                 return_code=-1,
@@ -173,25 +333,56 @@ class PlaybookExecutor:
                 extra_vars=extra_vars or {}
             )
             self.executions[execution_id] = result
+            msg = f"Playbook not found: {playbook_path}"
+            error_logger.error(msg)
+            with open(exec_log_path, 'w', encoding='utf-8') as lf:
+                lf.write(f"[{exec_start.isoformat()}] ERROR: {msg}\n")
+            write_status_entry({
+                "execution_id": execution_id,
+                "playbook":     playbook_name,
+                "user":         user,
+                "started_at":   exec_start.isoformat(),
+                "finished_at":  result.finished_at.isoformat(),
+                "status":       result.status.value,
+                "return_code":  result.return_code,
+                "duration":     0,
+                "hosts":        hosts or [],
+                "extra_vars":   extra_vars or {},
+                "recap":        {},
+                "log_file":     exec_log_path,
+            })
             return result
-        
-        # Determine inventory to use
+
+        # ── Determine inventory ───────────────────────────────────────────────
         inventory_override = None
         if not use_master_inventory:
-            # Check for playbook-local inventory files
-            local_inventory_candidates = [
+            for inv_candidate in [
                 playbook_dir / "inventory.ini",
                 playbook_dir / "inventory.yml",
                 playbook_dir / "inventory.yaml",
                 playbook_dir / "hosts",
-                playbook_dir / "inventory"
-            ]
-            for inv_path in local_inventory_candidates:
-                if inv_path.exists():
-                    inventory_override = inv_path
+                playbook_dir / "inventory",
+            ]:
+                if inv_candidate.exists():
+                    inventory_override = inv_candidate
                     break
-        
-        # Build command
+
+        # ── SSH private key injection ─────────────────────────────────────────
+        # If the caller passed __ssh_private_key_content, write it to a temp
+        # file (chmod 600), pass --private-key to ansible, and clean up after.
+        _ssh_key_tmp: Optional[str] = None
+        ssh_key_content = (extra_vars or {}).get("__ssh_private_key_content")
+        if ssh_key_content:
+            import tempfile, stat as _stat
+            fd, _ssh_key_tmp = tempfile.mkstemp(prefix="ansible_key_", suffix=".pem")
+            try:
+                os.write(fd, ssh_key_content.encode("utf-8"))
+            finally:
+                os.close(fd)
+            os.chmod(_ssh_key_tmp, _stat.S_IRUSR | _stat.S_IWUSR)   # 0600
+            app_logger.info("SSH private key written to temp file for execution %s", execution_id)
+
+        # ── Build command ─────────────────────────────────────────────────────
         cmd = self._build_command(
             playbook_path=playbook_path,
             hosts=hosts,
@@ -199,69 +390,170 @@ class PlaybookExecutor:
             extra_vars=extra_vars,
             check_mode=check_mode,
             verbose=verbose,
-            inventory_override=inventory_override
+            inventory_override=inventory_override,
+            tags=tags,
+            skip_tags=skip_tags,
+            ssh_key_file=_ssh_key_tmp,
         )
-        
-        # Create execution result
+
+        # ── Create execution result placeholder ───────────────────────────────
         result = ExecutionResult(
             execution_id=execution_id,
             playbook_name=playbook_name,
             status=ExecutionStatus.RUNNING,
-            started_at=datetime.now(),
+            started_at=exec_start,
             hosts=hosts or ([group] if group else []),
-            extra_vars=extra_vars or {}
+            extra_vars=extra_vars or {},
+            # Store run params for replay
+            playbook_file=playbook_file,
+            check_mode=check_mode,
+            verbose=verbose,
+            use_master_inventory=use_master_inventory,
+            group=group,
+            tags=tags or [],
+            skip_tags=skip_tags or [],
         )
         self.executions[execution_id] = result
-        
+
+        # ── Snapshot the playbook directory BEFORE execution ──────────────────
+        # Used to detect files generated by the playbook.
+        _before_snapshot = _snapshot_dir(playbook_dir)
+
+        header_msg = (
+            f"[{exec_start.isoformat()}] START  playbook={playbook_name}"
+            f"  user={user}  id={execution_id}\n"
+            f"Command: {' '.join(cmd)}\n"
+            f"{'=' * 72}\n"
+        )
+        app_logger.info(
+            f"Executing playbook: {playbook_name} by user: {user} | id: {execution_id}"
+        )
+
         try:
-            # Run the command
+            with open(exec_log_path, 'w', encoding='utf-8') as lf:
+                lf.write(header_msg)
+
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                cwd=str(playbook_dir)
+                cwd=str(playbook_dir),
             )
-            
-            # Track the running process
             self._running_processes[execution_id] = process
-            
+
             try:
-                stdout, stderr = await asyncio.wait_for(
+                stdout_bytes, stderr_bytes = await asyncio.wait_for(
                     process.communicate(),
-                    timeout=self.timeout
+                    timeout=self.timeout,
                 )
-                
-                result.stdout = stdout.decode("utf-8", errors="replace")
-                result.stderr = stderr.decode("utf-8", errors="replace")
+                result.stdout    = stdout_bytes.decode("utf-8", errors="replace")
+                result.stderr    = stderr_bytes.decode("utf-8", errors="replace")
                 result.return_code = process.returncode
-                
-                # Check if it was cancelled
+
+                # Write full output to per-execution log file
+                with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                    lf.write(result.stdout)
+                    if result.stderr:
+                        lf.write(f"\n{'─' * 72}\nSTDERR\n{'─' * 72}\n{result.stderr}")
+
                 if result.status == ExecutionStatus.CANCELLED:
                     result.stderr += "\n\n*** Execution cancelled by user ***"
                 else:
                     result.status = (
-                        ExecutionStatus.SUCCESS if process.returncode == 0 
+                        ExecutionStatus.SUCCESS if process.returncode == 0
                         else ExecutionStatus.FAILED
                     )
-                
+
             except asyncio.TimeoutError:
                 process.kill()
                 await process.communicate()
-                result.status = ExecutionStatus.FAILED
-                result.stderr = f"Execution timed out after {self.timeout} seconds"
+                result.status     = ExecutionStatus.FAILED
+                result.stderr     = f"Execution timed out after {self.timeout} seconds"
                 result.return_code = -1
-                
-        except Exception as e:
-            result.status = ExecutionStatus.FAILED
-            result.stderr = f"Execution error: {str(e)}"
+                error_logger.error(
+                    f"Timeout executing {playbook_name} (user={user}, id={execution_id})"
+                )
+                with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                    lf.write(f"\n[TIMEOUT] Exceeded {self.timeout}s limit\n")
+
+        except Exception as exc:
+            result.status     = ExecutionStatus.FAILED
+            result.stderr     = f"Execution error: {exc}"
             result.return_code = -1
-        
+            error_logger.error(
+                f"Execution error for {playbook_name} (user={user}, id={execution_id}): {exc}"
+            )
+            with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                lf.write(f"\n[EXCEPTION] {exc}\n")
+
         finally:
             result.finished_at = datetime.now()
-            # Clean up running process tracking
             if execution_id in self._running_processes:
                 del self._running_processes[execution_id]
-        
+
+            # ── Clean up SSH temp key file ────────────────────────────────────
+            if _ssh_key_tmp:
+                try:
+                    Path(_ssh_key_tmp).unlink(missing_ok=True)
+                    app_logger.info("SSH temp key file deleted for execution %s", execution_id)
+                except Exception as _kex:
+                    error_logger.warning("Could not delete SSH temp key: %s", _kex)
+
+            duration = (result.finished_at - exec_start).total_seconds()
+            recap    = parse_play_recap(result.stdout)
+
+            # ── Collect files generated by the playbook ───────────────────────
+            result.generated_files = _collect_generated_files(
+                playbook_dir, _before_snapshot, execution_id, playbook_name
+            )
+
+            # Append summary footer to per-execution log
+            with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                lf.write(
+                    f"\n{'=' * 72}\n"
+                    f"[{result.finished_at.isoformat()}] END  "
+                    f"status={result.status.value}  rc={result.return_code}  "
+                    f"duration={duration:.1f}s\n"
+                    f"RECAP totals: {recap.get('_totals', {})}\n"
+                )
+                if result.generated_files:
+                    lf.write(
+                        f"Generated files ({len(result.generated_files)}): "
+                        + ", ".join(f["original_path"] for f in result.generated_files)
+                        + "\n"
+                    )
+
+            # Write one JSON line to playbook_status.log
+            write_status_entry({
+                "execution_id": execution_id,
+                "playbook":     playbook_name,
+                "user":         user,
+                "started_at":   exec_start.isoformat(),
+                "finished_at":  result.finished_at.isoformat(),
+                "status":       result.status.value,
+                "return_code":  result.return_code,
+                "duration":     round(duration, 2),
+                "hosts":        result.hosts,
+                "extra_vars":   extra_vars or {},
+                "tags":         tags or [],
+                "skip_tags":    skip_tags or [],
+                "recap":        recap,
+                "log_file":     exec_log_path,
+                "generated_files": result.generated_files,
+                # run-replay fields
+                "playbook_file":        playbook_file,
+                "check_mode":           check_mode,
+                "verbose":              verbose,
+                "use_master_inventory": use_master_inventory,
+                "group":                group,
+            })
+
+            app_logger.info(
+                f"Finished {playbook_name} (user={user}, id={execution_id}): "
+                f"status={result.status.value}  rc={result.return_code}  {duration:.1f}s"
+                + (f"  files={len(result.generated_files)}" if result.generated_files else "")
+            )
+
         return result
     
     def cancel_execution(self, execution_id: str) -> bool:

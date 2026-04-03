@@ -27,10 +27,10 @@ cd "$APP_DIR"
 find "$APP_DIR" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null
 find "$APP_DIR" -type f -name "*.pyc" -delete 2>/dev/null
 
-echo "Starting application..."
+echo "Starting application (auto-reload enabled)..."
 echo "Logs: $LOG_FILE"
 echo "Press Ctrl+C to stop"
 echo ""
 
-# Run the application
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload 2>&1 | tee -a "$LOG_FILE"
+# All uvicorn config (port 8888, reload, log level) lives in app/main.py
+exec python -m app.main 2>&1 | tee -a "$LOG_FILE"

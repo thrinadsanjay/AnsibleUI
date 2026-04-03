@@ -1,0 +1,10 @@
+{
+  "smtp_server": "smtp.example.com",
+  "smtp_port": 587,
+  "smtp_user": "user@example.com",
+  "smtp_password": "changeme",
+  "email_from": "ansible@example.com",
+  "email_to": "admin@example.com",
+  "teams_webhook": "https://outlook.office.com/webhook/your-webhook-url",
+  "enabled": true
+}

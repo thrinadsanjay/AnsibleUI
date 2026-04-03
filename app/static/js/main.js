@@ -167,12 +167,9 @@ function openSecondaryPanel(panelType, collapseMainSidebar = true) {
     panel.setAttribute('data-visible', 'true');
     AppState.secondaryPanel.visible = true;
     AppState.secondaryPanel.activePanel = panelType;
-    
-    // Collapse main sidebar for more space
-    if (collapseMainSidebar && AppState.sidebar.state === 'wide') {
-        setSidebarState('compact', true);
-    }
-    
+
+    // Do NOT auto-collapse the sidebar — user controls it manually
+
     // Load data if needed
     if (panelType === 'playbooks' && AppState.data.playbooks.length === 0) {
         loadPlaybooks();
@@ -204,11 +201,7 @@ function closeSecondaryPanel() {
 function closePanelsAndNavigate(event, url) {
     // Don't prevent default - let the link work normally
     closeSecondaryPanel();
-    
-    // Expand sidebar when going to main pages
-    if (url === '/' || url === '/history' || url === '/settings' || url === '/users') {
-        setSidebarState('wide', true);
-    }
+    // Sidebar state is preserved — user controls it manually
 }
 
 /**

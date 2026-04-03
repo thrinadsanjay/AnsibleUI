@@ -262,6 +262,7 @@ body {
 .sidebar-toggle-btn {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
     width: 100%;
     padding: 10px 12px;
@@ -496,10 +497,15 @@ body {
     display: flex;
     flex-direction: column;
     transition: margin-left var(--transition-slow);
+    overflow-x: hidden;
+    min-width: 0;
+    /* Clamp width so it never exceeds the viewport minus the sidebar */
+    max-width: calc(100vw - var(--sidebar-width-wide));
 }
 
 .primary-sidebar[data-state="compact"] ~ .main-content {
     margin-left: var(--sidebar-width-compact);
+    max-width: calc(100vw - var(--sidebar-width-compact));
 }
 
 .secondary-panel[data-visible="true"] ~ .main-content {
@@ -619,6 +625,9 @@ body {
 .page-content {
     flex: 1;
     padding: 24px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
 }
 
 /* ============================================================

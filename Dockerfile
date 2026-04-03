@@ -1,9 +1,9 @@
-# Ansible Playbook Manager - Dockerfile
-# Multi-stage build for optimized image size
+# ============================================================
+# Ansible UI — Multi-stage Docker Build
+# ============================================================
+# Stage 1: compile Python wheels
+FROM python:3.11-slim AS builder
 
-FROM python:3.11-slim as builder
-
-# Set build-time variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -11,41 +11,49 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /build
 
-# Install build dependencies
+# Build-time deps (gcc needed by cryptography, paramiko, bcrypt)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libffi-dev \
+    libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy and install Python dependencies
 COPY requirements.txt .
-RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt --trusted-host files.pythonhosted.org --trusted-host pypi.org --trusted-host pypi.python.org
+RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 
 
-# Final stage
+# ============================================================
+# Stage 2: production image
+# ============================================================
 FROM python:3.11-slim
 
 LABEL maintainer="AnsibleUI" \
       description="Web-based Ansible Playbook Manager" \
-      version="1.0.0"
+      version="2.0.0"
 
-# Set environment variables
+# ── Environment defaults ─────────────────────────────────────
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    # PYTHONPATH lets  uvicorn app.main:app  resolve correctly
     PYTHONPATH=/app \
-    # Application defaults
+    # Application defaults (all overridable via docker-compose env:)
     APP_NAME="Ansible Playbook Manager" \
     DEBUG=false \
+    SECRET_KEY="change-this-in-production" \
     BASE_PATH=/ansible_data \
     PLAYBOOKS_DIR=playbooks \
+    ROLES_DIR=roles \
     INVENTORY_FILE=inventory/inventory.ini \
     GROUP_VARS_FILE=vars/group_vars.yml \
     SESSION_EXPIRE_MINUTES=60 \
-    ANSIBLE_TIMEOUT=300
+    ANSIBLE_TIMEOUT=300 \
+    ANSIBLE_HOST_KEY_CHECKING=False \
+    # SQLite database directory
+    DB_DIR=/app/data
 
 WORKDIR /app
 
-# Install runtime dependencies including Ansible
+# ── Runtime system packages + Ansible ───────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-client \
     sshpass \
@@ -53,28 +61,45 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && pip install --no-cache-dir ansible ansible-core \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /ansible_data/playbooks /ansible_data/inventory /ansible_data/vars \
-    && mkdir -p /root/.ssh \
-    && chmod 700 /root/.ssh
+    && rm -rf /var/lib/apt/lists/*
 
-# Copy wheels from builder and install
+# ── Install Python dependencies from builder wheels ─────────
 COPY --from=builder /build/wheels /wheels
 RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 
-# Copy application code
+# ── Create persistent-data directories ──────────────────────
+# /ansible_data  — playbooks, inventory, vars, roles, vaults
+# /app/data      — SQLite database
+# /app/config    — license file (license.json), notification config
+# /root/.ssh     — SSH keys for Ansible remote execution
+RUN mkdir -p \
+    /ansible_data/playbooks \
+    /ansible_data/inventory \
+    /ansible_data/vars \
+    /ansible_data/roles \
+    /ansible_data/vaults \
+    /app/data \
+    /app/config \
+    /root/.ssh \
+    && chmod 700 /root/.ssh
+
+# ── Copy application code ────────────────────────────────────
 COPY app/ /app/app/
 
-# Create non-root user (optional - comment out if running Ansible requires root)
-# RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /ansible_data
-# USER appuser
+# ── Expose port ──────────────────────────────────────────────
+EXPOSE 8888
 
-# Expose port
-EXPOSE 8000
+# ── Health check ─────────────────────────────────────────────
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD curl -f http://localhost:8888/health || exit 1
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
-
-# Run the application
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# ── Entrypoint ───────────────────────────────────────────────
+# Use uvicorn directly (no --reload in production).
+# Workers=1 ensures a single shared in-memory state (vault sessions,
+# scheduler, inventory cache) — scale horizontally via multiple containers.
+CMD ["uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8888", \
+     "--workers", "1", \
+     "--proxy-headers", \
+     "--forwarded-allow-ips", "*"]

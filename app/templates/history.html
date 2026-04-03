@@ -8,250 +8,818 @@
 
 {% block content %}
 <div class="container-fluid py-4">
-    <div class="card">
+
+  <!-- Tabs ------------------------------------------------------------------>
+  <ul class="nav nav-tabs mb-3" id="historyTabs">
+    <li class="nav-item">
+      <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-persistent">
+        <i class="bi bi-archive me-1"></i>Persistent Log
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-live">
+        <i class="bi bi-memory me-1"></i>In-Memory (live)
+      </button>
+    </li>
+  </ul>
+
+  <div class="tab-content">
+
+    <!-- ── Persistent tab ─────────────────────────────────────────────────-->
+    <div class="tab-pane fade show active" id="tab-persistent">
+
+      <!-- Filter Bar -->
+      <div class="card mb-3">
+        <div class="card-body py-2">
+          <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+              <label class="form-label form-label-sm mb-1">Playbook</label>
+              <input type="text" class="form-control form-control-sm" id="filter-playbook"
+                     placeholder="Filter by name…" oninput="applyFilters()">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label form-label-sm mb-1">Status</label>
+              <select class="form-select form-select-sm" id="filter-status" onchange="applyFilters()">
+                <option value="">All</option>
+                <option value="success">Success</option>
+                <option value="failed">Failed</option>
+                <option value="running">Running</option>
+                <option value="pending_approval">Pending Approval</option>
+              </select>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label form-label-sm mb-1">User</label>
+              <input type="text" class="form-control form-control-sm" id="filter-user"
+                     placeholder="Filter by user…" oninput="applyFilters()">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label form-label-sm mb-1">From Date</label>
+              <input type="date" class="form-control form-control-sm" id="filter-from" onchange="applyFilters()">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label form-label-sm mb-1">To Date</label>
+              <input type="date" class="form-control form-control-sm" id="filter-to" onchange="applyFilters()">
+            </div>
+            <div class="col-md-1 d-flex gap-1">
+              <button class="btn btn-sm btn-outline-secondary w-100" onclick="clearFilters()" title="Clear filters">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="mt-1">
+            <small class="text-muted" id="filter-summary"></small>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <div>
-                <h5 class="card-title mb-0">Recent Executions</h5>
-            </div>
-            <div>
-                <button class="btn btn-sm btn-outline-secondary me-2" onclick="refreshHistory()">
-                    <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-                </button>
-                <button class="btn btn-sm btn-outline-danger" onclick="clearHistory()">
-                    <i class="bi bi-trash me-1"></i>Clear All
-                </button>
-            </div>
+          <div>
+            <h5 class="card-title mb-0">File-backed execution log</h5>
+            <small class="text-muted">Survives server restarts • sourced from
+              <code>logs/playbook_status.log</code></small>
+          </div>
+          <button class="btn btn-sm btn-outline-secondary" onclick="loadPersistent()">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+          </button>
         </div>
         <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>ID</th>
-                            <th>Playbook</th>
-                            <th>Status</th>
-                            <th>Hosts</th>
-                            <th>Started</th>
-                            <th>Duration</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="history-table-body">
-                        <tr>
-                            <td colspan="7" class="text-center py-4 text-muted">
-                                <i class="bi bi-hourglass-split me-2"></i>Loading...
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+          <div class="table-responsive">
+            <table class="table table-hover mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>ID</th>
+                  <th>Playbook</th>
+                  <th>User</th>
+                  <th>Status</th>
+                  <th>PLAY RECAP</th>
+                  <th>Started</th>
+                  <th>Duration</th>
+                  <th>Files</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="persistent-table-body">
+                <tr>
+                  <td colspan="9" class="text-center py-4 text-muted">
+                    <i class="bi bi-hourglass-split me-2"></i>Loading…
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-    </div>
+      </div>
+    </div><!-- /tab-persistent -->
+
+    <!-- ── Live / in-memory tab ───────────────────────────────────────────-->
+    <div class="tab-pane fade" id="tab-live">
+      <div class="card">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+          <div>
+            <h5 class="card-title mb-0">In-memory executions</h5>
+            <small class="text-muted">Current server session only</small>
+          </div>
+          <div>
+            <button class="btn btn-sm btn-outline-secondary me-2" onclick="loadLive()">
+              <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+            <button class="btn btn-sm btn-outline-danger" onclick="clearHistory()">
+              <i class="bi bi-trash me-1"></i>Clear All
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-hover mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>ID</th>
+                  <th>Playbook</th>
+                  <th>Status</th>
+                  <th>Hosts</th>
+                  <th>Started</th>
+                  <th>Duration</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="live-table-body">
+                <tr>
+                  <td colspan="7" class="text-center py-4 text-muted">
+                    <i class="bi bi-hourglass-split me-2"></i>Loading…
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div><!-- /tab-live -->
+
+  </div><!-- /tab-content -->
 </div>
 
-<!-- Execution Detail Modal -->
+<!-- ── Execution detail modal (live) ──────────────────────────────────────-->
 <div class="modal fade" id="executionModal" tabindex="-1">
-    <div class="modal-dialog modal-xl">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">
-                    <i class="bi bi-terminal me-2"></i>Execution Details
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="row mb-3">
-                    <div class="col-md-3">
-                        <strong>Playbook:</strong>
-                        <span id="modal-playbook">-</span>
-                    </div>
-                    <div class="col-md-3">
-                        <strong>Status:</strong>
-                        <span id="modal-status">-</span>
-                    </div>
-                    <div class="col-md-3">
-                        <strong>Duration:</strong>
-                        <span id="modal-duration">-</span>
-                    </div>
-                    <div class="col-md-3">
-                        <strong>Return Code:</strong>
-                        <span id="modal-return-code">-</span>
-                    </div>
-                </div>
-                
-                <div class="mb-3">
-                    <strong>Hosts:</strong>
-                    <span id="modal-hosts">-</span>
-                </div>
-                
-                <div class="mb-3">
-                    <strong>Extra Variables:</strong>
-                    <pre id="modal-vars" class="bg-light p-2 rounded" style="max-height: 100px; overflow-y: auto;">-</pre>
-                </div>
-                
-                <div class="mb-3">
-                    <strong>Output:</strong>
-                    <div class="d-flex justify-content-end mb-2">
-                        <button class="btn btn-sm btn-outline-secondary" onclick="downloadModalOutput()">
-                            <i class="bi bi-download me-1"></i>Download
-                        </button>
-                    </div>
-                    <pre id="modal-output" class="bg-dark text-light p-3 rounded" style="max-height: 400px; overflow-y: auto;">-</pre>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-            </div>
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-terminal me-2"></i>Execution Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row mb-3">
+          <div class="col-md-3"><strong>Playbook:</strong><br><span id="modal-playbook">-</span></div>
+          <div class="col-md-3"><strong>Status:</strong><br><span id="modal-status">-</span></div>
+          <div class="col-md-3"><strong>Duration:</strong><br><span id="modal-duration">-</span></div>
+          <div class="col-md-3"><strong>Return Code:</strong><br><span id="modal-return-code">-</span></div>
         </div>
+        <div class="mb-3">
+          <strong>Hosts:</strong> <span id="modal-hosts">-</span>
+        </div>
+        <div class="mb-3">
+          <strong>Extra Variables:</strong>
+          <pre id="modal-vars" class="bg-light p-2 rounded" style="max-height:100px;overflow-y:auto;">-</pre>
+        </div>
+        <div class="mb-3">
+          <strong>Output:</strong>
+          <div class="d-flex justify-content-end mb-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="downloadModalOutput()">
+              <i class="bi bi-download me-1"></i>Download
+            </button>
+          </div>
+          <pre id="modal-output" class="bg-dark text-light p-3 rounded"
+               style="max-height:400px;overflow-y:auto;">-</pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-success"
+                id="modal-rerun-btn" onclick="rerunFromModal()">
+          <i class="bi bi-arrow-repeat me-1"></i>Rerun
+        </button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
     </div>
+  </div>
 </div>
+
+<!-- ── Log viewer modal (persistent) ───────────────────────────────────────────────-->
+<!-- ── Rerun Output modal ─────────────────────────────────────────────────────-->
+<div class="modal fade" id="rerunModal" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">
+          <i class="bi bi-arrow-repeat me-2"></i>Rerun
+          <small class="text-muted fw-normal ms-2" id="rerun-modal-title"></small>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <!-- Status bar -->
+        <div id="rerun-status-bar" class="alert alert-secondary py-2 small mb-3 d-flex align-items-center gap-2">
+          <span class="spinner-border spinner-border-sm" id="rerun-spinner"></span>
+          <span id="rerun-status-text">Running…</span>
+          <span class="ms-auto text-muted" id="rerun-duration"></span>
+        </div>
+        <!-- Run params summary -->
+        <div id="rerun-params" class="mb-2 d-flex flex-wrap gap-2 small"></div>
+        <!-- Output -->
+        <pre id="rerun-output" class="bg-dark text-light p-3 rounded"
+             style="max-height:55vh;overflow-y:auto;font-size:0.8rem;">Running…</pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-outline-secondary" onclick="downloadRerunOutput()">
+          <i class="bi bi-download me-1"></i>Download
+        </button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- ── Generated Files modal ──────────────────────────────────────────────-->
+<div class="modal fade" id="genFilesModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">
+          <i class="bi bi-files me-2"></i>Generated Files
+          <small class="text-muted fw-normal ms-2" id="gfm-subtitle"></small>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="gfm-loading" class="text-center py-4 text-muted">
+          <span class="spinner-border spinner-border-sm me-2"></span>Loading…
+        </div>
+        <div id="gfm-empty" class="text-center py-4 text-muted d-none">
+          <i class="bi bi-inbox fs-2"></i><br>
+          <span class="small">No generated files found for this run.</span>
+        </div>
+        <div id="gfm-content" class="d-none">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>File</th>
+                <th>Original path</th>
+                <th class="text-end">Size</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="gfm-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="gfm-download-all" class="btn btn-sm btn-outline-primary d-none"
+                onclick="downloadAllFiles()">
+          <i class="bi bi-download me-1"></i>Download All
+        </button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="logViewerModal" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-file-text me-2"></i>Execution Log</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0">
+        <pre id="log-viewer-content" class="bg-dark text-light p-3 m-0 rounded-bottom"
+             style="max-height:65vh;overflow-y:auto;font-size:0.8rem;">Loading…</pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-outline-secondary" id="log-download-btn">
+          <i class="bi bi-download me-1"></i>Download
+        </button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 {% endblock %}
 
 {% block extra_js %}
 <script>
-let currentExecution = null;
+let currentExecution = null;    // live
+let currentLogMeta   = null;    // persistent viewer
+let _allEntries      = [];      // full persistent dataset for filtering
 
-document.addEventListener('DOMContentLoaded', function() {
-    loadHistory();
+document.addEventListener('DOMContentLoaded', function () {
+  loadPersistent();
+  loadLive();
 });
 
-async function loadHistory() {
-    try {
-        const history = await fetch('/api/execute/history?limit=100').then(r => r.json());
-        const tbody = document.getElementById('history-table-body');
-        
-        if (history.length === 0) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="7" class="text-center py-4 text-muted">
-                        <i class="bi bi-inbox me-2"></i>No executions yet
-                    </td>
-                </tr>
-            `;
-            return;
-        }
-        
-        tbody.innerHTML = history.map(ex => `
-            <tr>
-                <td><code>${ex.execution_id}</code></td>
-                <td>
-                    <a href="/playbook/${ex.playbook_name}" class="text-decoration-none">
-                        ${ex.playbook_name}
-                    </a>
-                </td>
-                <td>
-                    <span class="badge ${getStatusBadgeClass(ex.status)}">${ex.status}</span>
-                </td>
-                <td>
-                    ${ex.hosts.length > 0 ? ex.hosts.slice(0, 3).join(', ') + (ex.hosts.length > 3 ? '...' : '') : 'All hosts'}
-                </td>
-                <td>${formatDate(ex.started_at)}</td>
-                <td>${ex.duration ? ex.duration.toFixed(1) + 's' : '-'}</td>
-                <td>
-                    <button class="btn btn-sm btn-outline-primary" onclick="viewExecution('${ex.execution_id}')">
-                        <i class="bi bi-eye"></i>
-                    </button>
-                </td>
-            </tr>
-        `).join('');
-        
-    } catch (error) {
-        console.error('Error loading history:', error);
-        document.getElementById('history-table-body').innerHTML = `
-            <tr>
-                <td colspan="7" class="text-center py-4 text-danger">
-                    <i class="bi bi-exclamation-triangle me-2"></i>Error loading history
-                </td>
-            </tr>
-        `;
-    }
+// ── Persistent tab ──────────────────────────────────────────────────────────
+
+async function loadPersistent() {
+  try {
+    const entries = await fetch('/api/logs/status?limit=200').then(r => r.json());
+    _allEntries = entries;
+    applyFilters();
+  } catch (err) {
+    console.error('loadPersistent error:', err);
+    document.getElementById('persistent-table-body').innerHTML = `
+      <tr><td colspan="8" class="text-center py-4 text-danger">
+        <i class="bi bi-exclamation-triangle me-2"></i>Error loading persistent log
+      </td></tr>`;
+  }
 }
 
-async function viewExecution(executionId) {
-    try {
-        const execution = await fetch(`/api/execute/history/${executionId}`).then(r => r.json());
-        currentExecution = execution;
-        
-        document.getElementById('modal-playbook').textContent = execution.playbook_name;
-        document.getElementById('modal-status').innerHTML = `<span class="badge ${getStatusBadgeClass(execution.status)}">${execution.status}</span>`;
-        document.getElementById('modal-duration').textContent = execution.duration ? execution.duration.toFixed(1) + 's' : '-';
-        document.getElementById('modal-return-code').textContent = execution.return_code !== null ? execution.return_code : '-';
-        document.getElementById('modal-hosts').textContent = execution.hosts.length > 0 ? execution.hosts.join(', ') : 'All hosts';
-        document.getElementById('modal-vars').textContent = JSON.stringify(execution.extra_vars, null, 2) || '{}';
-        
-        let output = '';
-        if (execution.stdout) {
-            output += execution.stdout;
-        }
-        if (execution.stderr) {
-            output += '\n\n--- STDERR ---\n' + execution.stderr;
-        }
-        document.getElementById('modal-output').textContent = output || 'No output';
-        
-        const modal = new bootstrap.Modal(document.getElementById('executionModal'));
-        modal.show();
-        
-    } catch (error) {
-        console.error('Error loading execution:', error);
-        showToast('Error loading execution details', 'error');
+function applyFilters() {
+  const playbookFilter = (document.getElementById('filter-playbook')?.value || '').toLowerCase().trim();
+  const statusFilter   = (document.getElementById('filter-status')?.value || '').toLowerCase().trim();
+  const userFilter     = (document.getElementById('filter-user')?.value || '').toLowerCase().trim();
+  const fromFilter     = document.getElementById('filter-from')?.value || '';
+  const toFilter       = document.getElementById('filter-to')?.value   || '';
+
+  const filtered = _allEntries.filter(e => {
+    if (playbookFilter && !(e.playbook || '').toLowerCase().includes(playbookFilter)) return false;
+    if (statusFilter   && (e.status || '').toLowerCase() !== statusFilter)           return false;
+    if (userFilter     && !(e.user  || '').toLowerCase().includes(userFilter))       return false;
+    if (fromFilter) {
+      const d = new Date(e.started_at);
+      if (isNaN(d) || d < new Date(fromFilter)) return false;
     }
+    if (toFilter) {
+      const d = new Date(e.started_at);
+      const to = new Date(toFilter); to.setDate(to.getDate() + 1); // inclusive
+      if (isNaN(d) || d >= to) return false;
+    }
+    return true;
+  });
+
+  const summary = document.getElementById('filter-summary');
+  if (summary) {
+    summary.textContent = filtered.length === _allEntries.length
+      ? `${_allEntries.length} entries`
+      : `Showing ${filtered.length} of ${_allEntries.length} entries`;
+  }
+
+  renderPersistentTable(filtered);
+}
+
+function clearFilters() {
+  ['filter-playbook','filter-status','filter-user','filter-from','filter-to'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  applyFilters();
+}
+
+function renderPersistentTable(entries) {
+  const tbody = document.getElementById('persistent-table-body');
+
+  if (!entries.length) {
+    tbody.innerHTML = `
+      <tr><td colspan="9" class="text-center py-4 text-muted">
+        <i class="bi bi-inbox me-2"></i>No matching entries
+      </td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = entries.map(e => {
+    const recap   = (e.recap && e.recap._totals) ? e.recap._totals : null;
+    const recapHtml = recap
+      ? `<span class="badge bg-success me-1" title="ok">✔ ${recap.ok}</span>
+         <span class="badge bg-warning text-dark me-1" title="changed">± ${recap.changed}</span>
+         <span class="badge bg-danger me-1" title="failed">✖ ${recap.failed}</span>
+         ${recap.unreachable ? `<span class="badge bg-secondary me-1" title="unreachable">⚡ ${recap.unreachable}</span>` : ''}`
+      : '<span class="text-muted small">—</span>';
+
+    const logFilename = e.log_file ? e.log_file.split(/[\\/]/).pop() : null;
+    const viewBtn = logFilename
+      ? `<button class="btn btn-sm btn-outline-info me-1"
+                 onclick="viewLog('${e.playbook}','${logFilename}')"
+                 title="View log">
+           <i class="bi bi-eye"></i>
+         </button>
+         <a class="btn btn-sm btn-outline-secondary"
+            href="/api/logs/playbook/${encodeURIComponent(e.playbook)}/${encodeURIComponent(logFilename)}/download"
+            download="${logFilename}" title="Download log">
+           <i class="bi bi-download"></i>
+         </a>`
+      : '<span class="text-muted small">no file</span>';
+
+    const files      = e.generated_files || [];
+    const filesBtn   = files.length
+      ? `<button class="btn btn-sm btn-outline-success"
+                 onclick="openGenFilesModal('${_esc(e.playbook)}','${_esc(e.execution_id)}',${JSON.stringify(files).replace(/'/g, '&#39;')})"
+                 title="${files.length} file(s) generated">
+           <i class="bi bi-files me-1"></i>${files.length}
+         </button>`
+      : '<span class="text-muted small">—</span>';
+
+    const rerunBtn = `<button class="btn btn-sm btn-outline-success me-1"
+                 onclick="rerunFromHistory(${JSON.stringify(e).replace(/'/g, '&#39;')})"
+                 title="Rerun with same variables">
+           <i class="bi bi-arrow-repeat"></i>
+         </button>`;
+
+    return `
+      <tr>
+        <td><code>${e.execution_id || '—'}</code></td>
+        <td>${e.playbook || '—'}</td>
+        <td>${e.user || '—'}</td>
+        <td><span class="badge ${statusBadge(e.status)}">${e.status}</span></td>
+        <td>${recapHtml}</td>
+        <td>${e.started_at ? formatDate(e.started_at) : '—'}</td>
+        <td>${e.duration != null ? e.duration.toFixed(1) + 's' : '—'}</td>
+        <td class="text-nowrap">${filesBtn}</td>
+        <td class="text-nowrap">${rerunBtn}${viewBtn}</td>
+      </tr>`;
+  }).join('');
+}
+
+async function viewLog(playbook, filename) {
+  currentLogMeta = { playbook, filename };
+  const preEl = document.getElementById('log-viewer-content');
+  preEl.textContent = 'Loading…';
+
+  const dlBtn = document.getElementById('log-download-btn');
+  dlBtn.onclick = () => {
+    window.location.href =
+      `/api/logs/playbook/${encodeURIComponent(playbook)}/${encodeURIComponent(filename)}/download`;
+  };
+
+  new bootstrap.Modal(document.getElementById('logViewerModal')).show();
+
+  try {
+    const text = await fetch(
+      `/api/logs/playbook/${encodeURIComponent(playbook)}/${encodeURIComponent(filename)}`
+    ).then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.text();
+    });
+    preEl.textContent = text;
+  } catch (err) {
+    preEl.textContent = `Error loading log: ${err.message}`;
+  }
+}
+
+// ── Live / in-memory tab ────────────────────────────────────────────────────
+
+async function loadLive() {
+  try {
+    const history = await fetch('/api/execute/history?limit=100').then(r => r.json());
+    const tbody = document.getElementById('live-table-body');
+
+    if (!history.length) {
+      tbody.innerHTML = `
+        <tr><td colspan="7" class="text-center py-4 text-muted">
+          <i class="bi bi-inbox me-2"></i>No executions yet
+        </td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = history.map(ex => `
+      <tr>
+        <td><code>${ex.execution_id}</code></td>
+        <td><a href="/playbook/${ex.playbook_name}" class="text-decoration-none">${ex.playbook_name}</a></td>
+        <td><span class="badge ${statusBadge(ex.status)}">${ex.status}</span></td>
+        <td>${ex.hosts.length > 0 ? ex.hosts.slice(0,3).join(', ') + (ex.hosts.length > 3 ? '…' : '') : 'All hosts'}</td>
+        <td>${formatDate(ex.started_at)}</td>
+        <td>${ex.duration != null ? ex.duration.toFixed(1) + 's' : '—'}</td>
+        <td>
+          <button class="btn btn-sm btn-outline-success me-1"
+                  onclick="rerunFromHistory(${JSON.stringify(ex).replace(/'/g, '&#39;')})"
+                  title="Rerun with same variables">
+            <i class="bi bi-arrow-repeat"></i>
+          </button>
+          <button class="btn btn-sm btn-outline-primary"
+                  onclick="viewLiveExecution('${ex.execution_id}')" title="View details">
+            <i class="bi bi-eye"></i>
+          </button>
+        </td>
+      </tr>`).join('');
+
+  } catch (err) {
+    console.error('loadLive error:', err);
+    document.getElementById('live-table-body').innerHTML = `
+      <tr><td colspan="7" class="text-center py-4 text-danger">
+        <i class="bi bi-exclamation-triangle me-2"></i>Error loading live history
+      </td></tr>`;
+  }
+}
+
+async function viewLiveExecution(executionId) {
+  try {
+    const ex = await fetch(`/api/execute/history/${executionId}`).then(r => r.json());
+    currentExecution = ex;
+
+    document.getElementById('modal-playbook').textContent      = ex.playbook_name;
+    document.getElementById('modal-status').innerHTML          =
+      `<span class="badge ${statusBadge(ex.status)}">${ex.status}</span>`;
+    document.getElementById('modal-duration').textContent      =
+      ex.duration != null ? ex.duration.toFixed(1) + 's' : '—';
+    document.getElementById('modal-return-code').textContent   =
+      ex.return_code !== null ? ex.return_code : '—';
+    document.getElementById('modal-hosts').textContent         =
+      ex.hosts.length > 0 ? ex.hosts.join(', ') : 'All hosts';
+    document.getElementById('modal-vars').textContent          =
+      JSON.stringify(ex.extra_vars, null, 2) || '{}';
+
+    let output = ex.stdout || '';
+    if (ex.stderr) output += '\n\n── STDERR ──\n' + ex.stderr;
+    document.getElementById('modal-output').textContent = output || 'No output';
+
+    new bootstrap.Modal(document.getElementById('executionModal')).show();
+  } catch (err) {
+    console.error('viewLiveExecution error:', err);
+    showToast('Error loading execution details', 'error');
+  }
 }
 
 async function refreshHistory() {
-    showToast('Refreshing history...', 'info');
-    await loadHistory();
-    showToast('History refreshed', 'success');
+  await Promise.all([loadPersistent(), loadLive()]);
+  showToast('History refreshed', 'success');
 }
 
 async function clearHistory() {
-    if (!confirm('Are you sure you want to clear all execution history?')) {
-        return;
-    }
-    
-    try {
-        await fetch('/api/execute/history', { method: 'DELETE' });
-        await loadHistory();
-        showToast('History cleared', 'success');
-    } catch (error) {
-        console.error('Error clearing history:', error);
-        showToast('Error clearing history', 'error');
-    }
+  if (!confirm('Clear all in-memory execution history?')) return;
+  try {
+    await fetch('/api/execute/history', { method: 'DELETE' });
+    await loadLive();
+    showToast('History cleared', 'success');
+  } catch (err) {
+    showToast('Error clearing history', 'error');
+  }
 }
 
 function downloadModalOutput() {
-    if (!currentExecution) return;
-    
-    let output = '';
-    if (currentExecution.stdout) {
-        output += currentExecution.stdout;
-    }
-    if (currentExecution.stderr) {
-        output += '\n\n--- STDERR ---\n' + currentExecution.stderr;
-    }
-    
-    const blob = new Blob([output], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${currentExecution.playbook_name}-${currentExecution.execution_id}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  if (!currentExecution) return;
+  let output = currentExecution.stdout || '';
+  if (currentExecution.stderr) output += '\n\n── STDERR ──\n' + currentExecution.stderr;
+  const blob = new Blob([output], { type: 'text/plain' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), {
+    href: url,
+    download: `${currentExecution.playbook_name}-${currentExecution.execution_id}.txt`
+  });
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+// ── Rerun ──────────────────────────────────────────────────────────────────────────
+let _rerunResult = null;
+
+/**
+ * Rerun from a persistent-log row entry object.
+ * entry shape: { playbook, hosts, extra_vars, tags, skip_tags,
+ *                playbook_file, check_mode, verbose, use_master_inventory, group }
+ */
+function rerunFromHistory(entry) {
+  _doRerun({
+    playbook_name:        entry.playbook,
+    playbook_file:        entry.playbook_file   || 'main.yml',
+    hosts:                (entry.hosts && entry.hosts.length) ? entry.hosts : null,
+    group:                entry.group           || null,
+    extra_vars:           entry.extra_vars      || {},
+    check_mode:           entry.check_mode      || false,
+    verbose:              entry.verbose         || 0,
+    use_master_inventory: entry.use_master_inventory || false,
+    tags:                 (entry.tags && entry.tags.length)      ? entry.tags      : null,
+    skip_tags:            (entry.skip_tags && entry.skip_tags.length) ? entry.skip_tags : null,
+  });
 }
 
-function getStatusBadgeClass(status) {
-    switch (status) {
-        case 'success': return 'bg-success';
-        case 'failed': return 'bg-danger';
-        case 'running': return 'bg-warning';
-        default: return 'bg-secondary';
-    }
+/** Rerun from the live-execution detail modal. */
+function rerunFromModal() {
+  if (!currentExecution) return;
+  const ex = currentExecution;
+  bootstrap.Modal.getInstance(document.getElementById('executionModal'))?.hide();
+  _doRerun({
+    playbook_name:        ex.playbook_name,
+    playbook_file:        ex.playbook_file   || 'main.yml',
+    hosts:                (ex.hosts && ex.hosts.length) ? ex.hosts : null,
+    group:                ex.group           || null,
+    extra_vars:           ex.extra_vars      || {},
+    check_mode:           ex.check_mode      || false,
+    verbose:              ex.verbose         || 0,
+    use_master_inventory: ex.use_master_inventory || false,
+    tags:                 (ex.tags && ex.tags.length)      ? ex.tags      : null,
+    skip_tags:            (ex.skip_tags && ex.skip_tags.length) ? ex.skip_tags : null,
+  });
 }
 
-function formatDate(isoString) {
-    const date = new Date(isoString);
-    return date.toLocaleString();
+/**
+ * POST to /api/execute and show the result in the Rerun Output modal.
+ * @param {Object} req  — matches ExecuteRequest schema
+ */
+async function _doRerun(req) {
+  _rerunResult = null;
+  const title = `${req.playbook_name} / ${req.playbook_file}`;
+  document.getElementById('rerun-modal-title').textContent = title;
+  document.getElementById('rerun-output').textContent = 'Running…';
+  document.getElementById('rerun-spinner').classList.remove('d-none');
+  document.getElementById('rerun-status-text').textContent = 'Running…';
+  document.getElementById('rerun-status-bar').className =
+    'alert alert-secondary py-2 small mb-3 d-flex align-items-center gap-2';
+  document.getElementById('rerun-duration').textContent = '';
+
+  // Params summary pills
+  const params = [];
+  if (req.hosts && req.hosts.length)    params.push(`<span class="badge bg-primary">hosts: ${req.hosts.join(', ')}</span>`);
+  else if (req.group)                   params.push(`<span class="badge bg-primary">group: ${_escHtml(req.group)}</span>`);
+  else                                  params.push(`<span class="badge bg-secondary">all hosts</span>`);
+  if (req.check_mode)                   params.push(`<span class="badge bg-warning text-dark">check mode</span>`);
+  if (req.verbose)                      params.push(`<span class="badge bg-info text-dark">verbose -${'v'.repeat(req.verbose)}</span>`);
+  if (req.tags && req.tags.length)      params.push(`<span class="badge bg-success">tags: ${req.tags.join(', ')}</span>`);
+  if (req.skip_tags && req.skip_tags.length) params.push(`<span class="badge bg-danger">skip: ${req.skip_tags.join(', ')}</span>`);
+  if (Object.keys(req.extra_vars || {}).length)
+    params.push(`<span class="badge bg-light text-dark border">vars: ${Object.keys(req.extra_vars).join(', ')}</span>`);
+  document.getElementById('rerun-params').innerHTML = params.join('');
+
+  new bootstrap.Modal(document.getElementById('rerunModal')).show();
+
+  const start = Date.now();
+  try {
+    const resp = await fetch('/api/execute', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(req),
+    });
+    const result = await resp.json();
+    if (!resp.ok) throw new Error(result.detail || `HTTP ${resp.status}`);
+
+    _rerunResult = result;
+    const dur = result.duration ? result.duration.toFixed(1) + 's'
+                                : ((Date.now() - start) / 1000).toFixed(1) + 's';
+
+    document.getElementById('rerun-duration').textContent = dur;
+    document.getElementById('rerun-spinner').classList.add('d-none');
+
+    let output = result.stdout || '';
+    if (result.stderr) output += '\n\n─── STDERR ───\n' + result.stderr;
+    document.getElementById('rerun-output').textContent = output || 'No output';
+
+    const isOk = result.status === 'success';
+    document.getElementById('rerun-status-text').textContent =
+      isOk ? '✅ Completed successfully' : `❌ ${result.status}`;
+    document.getElementById('rerun-status-bar').className =
+      `alert ${isOk ? 'alert-success' : 'alert-danger'} py-2 small mb-3 d-flex align-items-center gap-2`;
+
+    // Refresh both tabs so new run appears
+    loadPersistent();
+    loadLive();
+
+  } catch (err) {
+    document.getElementById('rerun-spinner').classList.add('d-none');
+    document.getElementById('rerun-status-text').textContent = `❌ Error: ${err.message}`;
+    document.getElementById('rerun-status-bar').className =
+      'alert alert-danger py-2 small mb-3 d-flex align-items-center gap-2';
+    document.getElementById('rerun-output').textContent = err.message;
+  }
+}
+
+function downloadRerunOutput() {
+  if (!_rerunResult) return;
+  let txt = _rerunResult.stdout || '';
+  if (_rerunResult.stderr) txt += '\n\n─── STDERR ───\n' + _rerunResult.stderr;
+  const blob = new Blob([txt], { type: 'text/plain' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), {
+    href:     url,
+    download: `${_rerunResult.playbook_name}-rerun-${_rerunResult.execution_id}.txt`,
+  });
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+// ── Generated Files modal ──────────────────────────────────────────────────
+
+let _gfmPlaybook    = '';
+let _gfmExecutionId = '';
+let _gfmFiles       = [];
+
+/**
+ * Open the Generated Files modal.
+ * @param {string} playbook
+ * @param {string} executionId
+ * @param {Array}  files - already embedded in the page from the status log entry
+ */
+async function openGenFilesModal(playbook, executionId, files) {
+  _gfmPlaybook    = playbook;
+  _gfmExecutionId = executionId;
+
+  document.getElementById('gfm-subtitle').textContent = `— ${playbook} / run ${executionId}`;
+  document.getElementById('gfm-loading').classList.remove('d-none');
+  document.getElementById('gfm-empty').classList.add('d-none');
+  document.getElementById('gfm-content').classList.add('d-none');
+  document.getElementById('gfm-download-all').classList.add('d-none');
+
+  new bootstrap.Modal(document.getElementById('genFilesModal')).show();
+
+  // If the caller already has file metadata (from status log), use it;
+  // otherwise refresh from the API (handles history entries created before this feature).
+  let fileList = (files && files.length) ? files : null;
+  if (!fileList) {
+    try {
+      fileList = await fetch(
+        `/api/logs/files/${encodeURIComponent(playbook)}/${encodeURIComponent(executionId)}`
+      ).then(r => r.ok ? r.json() : []);
+    } catch (e) {
+      fileList = [];
+    }
+  }
+
+  _gfmFiles = fileList || [];
+  _renderGenFiles(_gfmFiles);
+}
+
+function _renderGenFiles(files) {
+  document.getElementById('gfm-loading').classList.add('d-none');
+
+  if (!files || !files.length) {
+    document.getElementById('gfm-empty').classList.remove('d-none');
+    return;
+  }
+
+  const tbody = document.getElementById('gfm-tbody');
+  tbody.innerHTML = files.map(f => {
+    const base   = `/api/logs/files/${encodeURIComponent(_gfmPlaybook)}` +
+                   `/${encodeURIComponent(_gfmExecutionId)}/${encodeURIComponent(f.name)}`;
+    const dlUrl  = base + '/download';
+    const isText = (f.content_type || '').startsWith('text/') ||
+                   /\.(txt|csv|json|xml|html|log|ini|cfg|md|rst)$/i.test(f.name);
+    const orig   = f.original_path || f.name;
+
+    return `<tr>
+      <td><i class="bi ${_fileIcon(f.name)} me-1 text-muted"></i><strong>${_escHtml(f.name)}</strong></td>
+      <td><code class="small text-muted">${_escHtml(orig)}</code></td>
+      <td class="text-end text-muted small">${_humanSize(f.size || 0)}</td>
+      <td class="text-nowrap">
+        ${isText ? `<a href="${base}" target="_blank"
+             class="btn btn-sm btn-outline-info me-1" title="Preview">
+             <i class="bi bi-eye"></i></a>` : ''}
+        <a href="${dlUrl}" class="btn btn-sm btn-outline-primary" title="Download">
+          <i class="bi bi-download"></i></a>
+      </td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('gfm-content').classList.remove('d-none');
+  if (files.length > 1) document.getElementById('gfm-download-all').classList.remove('d-none');
+}
+
+/** Trigger individual downloads for all files (staggered so browser doesn't block). */
+function downloadAllFiles() {
+  _gfmFiles.forEach((f, i) => {
+    setTimeout(() => {
+      const a = Object.assign(document.createElement('a'), {
+        href:     `/api/logs/files/${encodeURIComponent(_gfmPlaybook)}/` +
+                  `${encodeURIComponent(_gfmExecutionId)}/${encodeURIComponent(f.name)}/download`,
+        download: f.name,
+      });
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }, i * 300);
+  });
+}
+
+function _humanSize(bytes) {
+  if (bytes < 1024)        return bytes + ' B';
+  if (bytes < 1048576)     return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+function _fileIcon(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  return ({
+    txt: 'bi-file-text',    csv: 'bi-filetype-csv',   json: 'bi-filetype-json',
+    xml: 'bi-filetype-xml', html: 'bi-filetype-html',  pdf: 'bi-filetype-pdf',
+    zip: 'bi-file-zip',     gz:  'bi-file-zip',        tar:  'bi-file-zip',
+    pem: 'bi-file-lock',    crt: 'bi-file-lock',       key:  'bi-file-lock',
+    log: 'bi-journal-text',
+  })[ext] || 'bi-file-earmark';
+}
+
+function _escHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Alias used in table-row templates
+const _esc = _escHtml;
+
+// ── Shared helpers ──────────────────────────────────────────────────────────
+
+function statusBadge(status) {
+  return { success: 'bg-success', failed: 'bg-danger', running: 'bg-warning text-dark' }[status] || 'bg-secondary';
+}
+
+function formatDate(iso) {
+  return iso ? new Date(iso).toLocaleString() : '—';
 }
 </script>
 {% endblock %}
+

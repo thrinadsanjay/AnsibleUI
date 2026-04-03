@@ -6,8 +6,21 @@ through a user-friendly web interface.
 """
 
 import os
+import sys
 from pathlib import Path
 from contextlib import asynccontextmanager
+
+# ---------------------------------------------------------------------------
+# Package-path fix: allow running as  python app/main.py  (adds project root
+# to sys.path so relative imports resolve correctly without -m).  When run
+# via  python -m app.main  this block is a no-op because the package is
+# already on the path.
+# ---------------------------------------------------------------------------
+_file   = Path(__file__).resolve()
+_appdir = _file.parent          # …/AnsibleUI/app
+_root   = _appdir.parent        # …/AnsibleUI
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 
 from fastapi import FastAPI, Request, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -23,13 +36,21 @@ from .auth.routes import router as auth_router, set_templates
 from .auth.keycloak_routes import router as keycloak_router
 from .auth.models import init_db
 from .api import playbooks_router, inventory_router, executor_router, settings_router
+from .api.schedules import router as schedules_router
+from .api.notification import router as notification_router
 from .api.users import router as users_router
 from .api.roles import router as roles_router, set_scanner as set_role_scanner
 from .api.variables import router as variables_router
 from .api.inventory_manager import router as inventory_manager_router
+from .api.logs import router as logs_router
+from .api.insights import router as insights_router
+from .api.approvals import router as approvals_router
+from .api.license import router as license_router
+from .api.vault import router as vault_router
 from .api.playbooks import set_scanner
 from .api.inventory import set_parser
 from .api.executor import set_executor
+from .core.licensing import LicenseManager, FEATURE_LABELS, NORMAL_FEATURES, PRO_FEATURES
 
 
 # Get the application directory
@@ -48,7 +69,13 @@ async def lifespan(app: FastAPI):
     global scanner, role_scanner, parser, executor
     
     settings = get_settings()
-    
+
+    # ── License validation ────────────────────────────────────────────────────
+    lm = LicenseManager.get()
+    lm.load()
+    app.state.license_manager = lm
+    print(f"License: {lm.status.message}")
+
     # Initialize database
     print("Initializing database...")
     init_db()
@@ -122,6 +149,11 @@ async def lifespan(app: FastAPI):
         )
     
     set_executor(executor)
+    # Also inject into schedules so scheduled jobs can call the executor
+    from .api.schedules import set_executor as set_schedule_executor
+    set_schedule_executor(executor)
+    from .api.approvals import set_executor as set_approvals_executor
+    set_approvals_executor(executor)
     print("Executor initialized")
     
     print("Application startup complete!")
@@ -144,6 +176,41 @@ app = FastAPI(
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 set_templates(templates)
 
+# Expose license info + demo_mode as Jinja2 globals so every template can use them
+_demo_mode      = os.environ.get("DEMO_MODE",       "false").lower() in ("1", "true", "yes")
+_show_pro_tools = os.environ.get("SHOW_PRO_TOOLS",  "false").lower() in ("1", "true", "yes")
+
+def _license_globals() -> dict:
+    """Return fresh license globals on every render (reloads are reflected immediately)."""
+    lm = LicenseManager.get()
+    return {
+        "license_type":    lm.license_type,
+        "license_is_pro":  lm.is_pro,
+        "license_status":  lm.status.to_dict(),
+        "is_feature":      lm.is_feature_enabled,   # callable: {{ is_feature('scheduling') }}
+        "demo_mode":       _demo_mode,
+        "show_pro_tools":  _show_pro_tools,          # show Pro tabs/UI even in Normal mode (locked)
+        "NORMAL_FEATURES": NORMAL_FEATURES,
+        "PRO_FEATURES":    PRO_FEATURES,
+        "FEATURE_LABELS":  FEATURE_LABELS,
+    }
+
+# Patch templates to auto-inject license globals on every render
+_original_response = templates.TemplateResponse.__func__ if hasattr(templates.TemplateResponse, '__func__') else None
+
+class _LicenseTemplates(templates.__class__):
+    def TemplateResponse(self, *args, **kwargs):  # type: ignore[override]
+        # args[1] is the context dict when called positionally
+        if args and isinstance(args[-1], dict):
+            lst = list(args)
+            lst[-1] = {**_license_globals(), **lst[-1]}
+            args = tuple(lst)
+        elif "context" in kwargs:
+            kwargs["context"] = {**_license_globals(), **kwargs["context"]}
+        return super().TemplateResponse(*args, **kwargs)
+
+templates.__class__ = _LicenseTemplates
+
 # Mount static files
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 
@@ -160,10 +227,18 @@ app.include_router(playbooks_router)
 app.include_router(inventory_router)
 app.include_router(executor_router)
 app.include_router(settings_router)
+
 app.include_router(users_router)
 app.include_router(roles_router)
 app.include_router(variables_router)
 app.include_router(inventory_manager_router)
+app.include_router(schedules_router)
+app.include_router(notification_router)
+app.include_router(logs_router)
+app.include_router(insights_router)
+app.include_router(approvals_router)
+app.include_router(license_router)
+app.include_router(vault_router)
 
 
 # ============================================================================
@@ -302,6 +377,42 @@ async def inventory_page(request: Request, user: str = Depends(get_current_user)
     )
 
 
+@app.get("/schedules", response_class=HTMLResponse)
+async def schedules_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the schedules page."""
+    return templates.TemplateResponse(
+        "schedules.html",
+        {"request": request, "user": user, "active_page": "schedules"}
+    )
+
+
+@app.get("/notifications", response_class=HTMLResponse)
+async def notifications_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the notifications settings page."""
+    return templates.TemplateResponse(
+        "notifications.html",
+        {"request": request, "user": user, "active_page": "notifications"}
+    )
+
+
+@app.get("/approvals", response_class=HTMLResponse)
+async def approvals_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the approvals management page."""
+    return templates.TemplateResponse(
+        "approvals.html",
+        {"request": request, "user": user, "active_page": "approvals"}
+    )
+
+
+@app.get("/vault", response_class=HTMLResponse)
+async def vault_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the vault management page."""
+    return templates.TemplateResponse(
+        "vault.html",
+        {"request": request, "user": user, "active_page": "vault"}
+    )
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
@@ -345,21 +456,28 @@ async def server_error_handler(request: Request, exc):
 
 
 # ============================================================================
-# Development Server
+# Entry Point
 # ============================================================================
 
 def main():
-    """Run the development server."""
+    """Start the application.
+
+    Run directly:  python app/main.py
+    Uvicorn auto-reloads whenever any file inside app/ changes.
+    All server configuration lives here — nothing in the service file or
+    startup scripts needs to change when you adjust port / log level.
+    """
     import uvicorn
-    
+
     settings = get_settings()
-    
+
     uvicorn.run(
         "app.main:app",
         host="0.0.0.0",
-        port=8000,
-        reload=settings.debug,
-        log_level="debug" if settings.debug else "info"
+        port=8888,
+        reload=True,
+        reload_dirs=[str(APP_DIR)],   # watch only app/ — ignores venv/logs/etc.
+        log_level="debug" if settings.debug else "info",
     )
 
 

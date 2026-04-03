@@ -76,6 +76,38 @@
                             <span class="nav-text">History</span>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        {% if is_feature('scheduling') %}
+                        <a href="/schedules" class="nav-link {% if active_page == 'schedules' %}active{% endif %}"
+                           data-tooltip="Schedules" onclick="closePanelsAndNavigate(event, '/schedules')">
+                            <i class="bi bi-calendar-event"></i>
+                            <span class="nav-text">Schedules</span>
+                        </a>
+                        {% else %}
+                        <a href="/settings" class="nav-link nav-link-locked"
+                           data-tooltip="Schedules (Pro)" onclick="proFeatureClick(event, 'Schedules')">
+                            <i class="bi bi-calendar-event"></i>
+                            <span class="nav-text">Schedules <i class="bi bi-lock-fill ms-1 small text-warning"></i></span>
+                        </a>
+                        {% endif %}
+                    </li>
+                    <li class="nav-item">
+                        {% if is_feature('approvals') %}
+                        <a href="/approvals" class="nav-link {% if active_page == 'approvals' %}active{% endif %}"
+                           data-tooltip="Approvals" onclick="closePanelsAndNavigate(event, '/approvals')">
+                            <i class="bi bi-shield-check"></i>
+                            <span class="nav-text">Approvals
+                              <span id="nav-approval-badge" class="badge bg-warning text-dark ms-1" style="display:none">0</span>
+                            </span>
+                        </a>
+                        {% else %}
+                        <a href="/settings" class="nav-link nav-link-locked"
+                           data-tooltip="Approvals (Pro)" onclick="proFeatureClick(event, 'Approvals')">
+                            <i class="bi bi-shield-check"></i>
+                            <span class="nav-text">Approvals <i class="bi bi-lock-fill ms-1 small text-warning"></i></span>
+                        </a>
+                        {% endif %}
+                    </li>
                 </ul>
                 
                 <!-- Divider -->
@@ -83,6 +115,13 @@
                 
                 <!-- Secondary Navigation -->
                 <ul class="nav-list">
+                    <li class="nav-item">
+                        <a href="/vault" class="nav-link {% if active_page == 'vault' %}active{% endif %}"
+                           data-tooltip="Vault" onclick="closePanelsAndNavigate(event, '/vault')">
+                            <i class="bi bi-safe2"></i>
+                            <span class="nav-text">Vault</span>
+                        </a>
+                    </li>
                     <li class="nav-item">
                         <a href="/users" class="nav-link {% if active_page == 'users' %}active{% endif %}" 
                            data-tooltip="Users" onclick="closePanelsAndNavigate(event, '/users')">
@@ -104,7 +143,6 @@
             <div class="sidebar-footer">
                 <button class="sidebar-toggle-btn" onclick="togglePrimarySidebar()" data-tooltip="Toggle Sidebar">
                     <i class="bi bi-chevron-double-left toggle-icon"></i>
-                    <span class="nav-text">Collapse</span>
                 </button>
             </div>
         </nav>
@@ -220,6 +258,16 @@
             
             <!-- Page Content -->
             <main class="page-content">
+                {% if not license_is_pro and not demo_mode %}
+                <div id="upgrade-banner-global" class="alert alert-warning alert-dismissible fade show mx-3 mt-3 mb-0 py-2 d-flex align-items-center gap-2" role="alert" style="font-size:0.875rem">
+                    <i class="bi bi-star-fill text-warning"></i>
+                    <span>You are running in <strong>Normal</strong> mode. Scheduling, Approvals, Insights and more are available in <strong>Pro</strong>.</span>
+                    <a href="/settings" class="btn btn-sm btn-warning ms-2 py-0" onclick="closePanelsAndNavigate(event, '/settings')">
+                        Upgrade to Pro
+                    </a>
+                    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+                {% endif %}
                 {% block content %}{% endblock %}
             </main>
         </div>
@@ -249,12 +297,50 @@
             <div class="toast-body" id="toast-body"></div>
         </div>
     </div>
+    <!-- ── Global Vault Unlock Modal (used by all pages) ────────────────── -->
+    <div class="modal fade" id="globalVaultUnlockModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width:420px">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-0 pb-1">
+                    <div class="d-flex align-items-center gap-3">
+                        <div style="width:42px;height:42px;background:linear-gradient(135deg,#667eea,#764ba2);border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                            <i class="bi bi-lock-fill text-white" style="font-size:1.1rem"></i>
+                        </div>
+                        <div>
+                            <h6 class="mb-0">Unlock Vault</h6>
+                            <div class="small text-muted">
+                                <i class="bi bi-safe2 me-1"></i><span id="gvu-vault-name" class="fw-semibold text-dark"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cancel"></button>
+                </div>
+                <div class="modal-body py-3">
+                    <p class="text-muted small mb-3">Enter the password to decrypt and access this vault's secrets.</p>
+                    <div class="input-group">
+                        <input type="password" class="form-control" id="gvu-password"
+                               placeholder="Vault password" autocomplete="off" spellcheck="false">
+                        <button class="btn btn-outline-secondary" type="button" id="gvu-eye-btn" title="Show / hide">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                    <div id="gvu-error" class="alert alert-danger py-2 px-3 small mt-2 mb-0 d-none"></div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="gvu-unlock-btn">
+                        <i class="bi bi-unlock me-1"></i>Unlock
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
     {% endblock %}
-    
-    <!-- Bootstrap JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <!-- Custom JS -->
     <script src="/static/js/main.js"></script>
+    <!-- Vault Session Manager (global unlock modal — must load after Bootstrap) -->
+    <script src="/static/js/vault-session.js"></script>
     
     <!-- Initialize navigation state -->
     <script>
@@ -263,6 +349,38 @@
         });
     </script>
     
+    <!-- Approval badge polling -->
+    <script>
+    (function pollApprovalBadge() {
+        async function refresh() {
+            try {
+                const { pending } = await fetch('/api/approvals/count').then(r => r.json());
+                const badge = document.getElementById('nav-approval-badge');
+                if (!badge) return;
+                if (pending > 0) { badge.textContent = pending; badge.style.display = ''; }
+                else badge.style.display = 'none';
+            } catch(_) {}
+        }
+        refresh();
+        setInterval(refresh, 30000);
+    })();
+
+    function proFeatureClick(event, featureName) {
+        event.preventDefault();
+        const name = featureName || 'This feature';
+        if (typeof showToast === 'function') {
+            showToast(`🔒 ${name} is a Pro feature. Upgrade your license in Settings.`, 'warning');
+        } else {
+            alert(`🔒 ${name} is a Pro feature. Upgrade your license in Settings → License.`);
+        }
+    }
+    </script>
+
+    <style>
+    .nav-link-locked { opacity: 0.6; cursor: not-allowed; }
+    .nav-link-locked:hover { opacity: 0.75; }
+    </style>
+
     {% block extra_js %}{% endblock %}
     {% block scripts %}{% endblock %}
 </body>

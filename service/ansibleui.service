@@ -15,8 +15,8 @@ ExecStartPre=/home/svcansadmin/Application/AnsibleUI/.venv/bin/pip install -q -r
 # Clean cache before starting
 ExecStartPre=/bin/bash -c 'find /home/svcansadmin/Application/AnsibleUI -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true'
 
-# Start the application
-ExecStart=/home/svcansadmin/Application/AnsibleUI/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+# All uvicorn config (port, reload, log level) lives in app/main.py
+ExecStart=/home/svcansadmin/Application/AnsibleUI/.venv/bin/python -m app.main
 
 # Restart on failure
 Restart=on-failure

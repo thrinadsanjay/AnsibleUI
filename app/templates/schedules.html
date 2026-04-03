@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+
+{% block title %}Schedules - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-calendar-event me-2"></i>Scheduled Jobs
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="card">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0">Scheduled Playbook Runs</h5>
+            <button class="btn btn-sm btn-outline-secondary" onclick="loadSchedules()">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Playbook</th>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>Recurrence</th>
+                            <th>Next Run</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="schedules-table-body">
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">
+                                <i class="bi bi-hourglass-split me-2"></i>Loading...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Confirm Delete Modal -->
+<div class="modal fade" id="deleteScheduleModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Delete Schedule</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                Are you sure you want to delete the schedule for <strong id="delete-schedule-playbook-name"></strong>?
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirm-delete-schedule-btn">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Schedule Modal -->
+<div class="modal fade" id="editScheduleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-pencil me-2"></i>Edit Schedule</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="edit-schedule-alert" class="alert d-none"></div>
+                <input type="hidden" id="edit-job-id">
+
+                <!-- Timing -->
+                <div class="card mb-3">
+                    <div class="card-header bg-light py-2"><strong>Timing</strong></div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Date</label>
+                                <input type="date" class="form-control" id="edit-schedule-date">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Time</label>
+                                <input type="time" class="form-control" id="edit-schedule-time">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Label (optional)</label>
+                                <input type="text" class="form-control" id="edit-schedule-label" placeholder="My schedule">
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-4">
+                                <label class="form-label">Recurrence</label>
+                                <select class="form-select" id="edit-schedule-recurrence" onchange="toggleEditCron()">
+                                    <option value="once">Once</option>
+                                    <option value="hourly">Hourly</option>
+                                    <option value="daily">Daily</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="monthly">Monthly</option>
+                                    <option value="cron">Custom Cron</option>
+                                </select>
+                            </div>
+                            <div class="col-md-8" id="edit-cron-field" style="display:none">
+                                <label class="form-label">Cron Expression</label>
+                                <input type="text" class="form-control font-monospace" id="edit-schedule-cron" placeholder="*/5 * * * *">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Execution -->
+                <div class="card mb-3">
+                    <div class="card-header bg-light py-2"><strong>Execution</strong></div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Target Hosts</label>
+                                <input type="text" class="form-control" id="edit-schedule-hosts" placeholder="all">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Limit Group</label>
+                                <input type="text" class="form-control" id="edit-schedule-group" placeholder="webservers">
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <label class="form-label">Extra Variables (YAML)</label>
+                            <textarea class="form-control font-monospace" id="edit-schedule-extra-vars" rows="3"
+                                      placeholder="key: value"></textarea>
+                        </div>
+                        <div class="d-flex gap-4 mt-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="edit-schedule-check-mode">
+                                <label class="form-check-label" for="edit-schedule-check-mode">Check Mode</label>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="edit-schedule-verbose">
+                                <label class="form-check-label" for="edit-schedule-verbose">Verbose</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="saveEditSchedule()">
+                    <i class="bi bi-save me-1"></i>Save Changes
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let deleteScheduleId = null;
+
+document.addEventListener('DOMContentLoaded', loadSchedules);
+
+async function loadSchedules() {
+    const tbody = document.getElementById('schedules-table-body');
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted"><i class="bi bi-hourglass-split me-2"></i>Loading...</td></tr>';
+    try {
+        const schedules = await fetch('/api/schedules').then(r => r.json());
+        if (!schedules.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">No scheduled jobs found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = schedules.map(s => `
+            <tr>
+                <td><strong>${escHtml(s.playbook)}</strong></td>
+                <td>${escHtml(s.date)}</td>
+                <td>${escHtml(s.time)}</td>
+                <td><span class="badge bg-secondary">${escHtml(s.recurrence)}</span>${s.cron ? ' <code>' + escHtml(s.cron) + '</code>' : ''}</td>
+                <td><small class="text-muted">${escHtml(s.next_run || '-')}</small></td>
+                <td><span class="badge ${s.status === 'scheduled' ? 'bg-success' : 'bg-secondary'}">${escHtml(s.status || 'scheduled')}</span></td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary me-1" title="Run Now" onclick="runNow('${escHtml(s.id)}', '${escHtml(s.playbook)}')">
+                        <i class="bi bi-play-fill"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary me-1" title="Edit" onclick="openEditModal(${JSON.stringify(s).replace(/</g,'\\u003c')})">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="openDeleteScheduleModal('${escHtml(s.id)}', '${escHtml(s.playbook)}')">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-danger py-3 text-center">Error loading schedules: ' + e.message + '</td></tr>';
+    }
+}
+
+async function runNow(id, name) {
+    if (!confirm(`Run playbook "${name}" now?`)) return;
+    try {
+        const r = await fetch(`/api/schedules/${id}/run`, { method: 'POST' });
+        if (r.ok) {
+            showToast(`Triggered: ${name}`, 'success');
+        } else {
+            showToast('Failed to trigger job', 'error');
+        }
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+    }
+}
+
+function openDeleteScheduleModal(id, name) {
+    deleteScheduleId = id;
+    document.getElementById('delete-schedule-playbook-name').textContent = name;
+    new bootstrap.Modal(document.getElementById('deleteScheduleModal')).show();
+}
+
+document.getElementById('confirm-delete-schedule-btn').onclick = async function() {
+    if (!deleteScheduleId) return;
+    try {
+        const r = await fetch(`/api/schedules/${deleteScheduleId}`, { method: 'DELETE' });
+        bootstrap.Modal.getInstance(document.getElementById('deleteScheduleModal')).hide();
+        if (r.ok) {
+            showToast('Schedule deleted', 'success');
+            loadSchedules();
+        } else {
+            showToast('Failed to delete schedule', 'error');
+        }
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+    }
+};
+
+function escHtml(str) {
+    if (str == null) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Edit Modal ────────────────────────────────────────────────────────────────
+function openEditModal(s) {
+    document.getElementById('edit-job-id').value     = s.id || '';
+    document.getElementById('edit-schedule-date').value      = s.date  || '';
+    document.getElementById('edit-schedule-time').value      = s.time  || '';
+    document.getElementById('edit-schedule-label').value     = s.label || '';
+    document.getElementById('edit-schedule-recurrence').value= s.recurrence || 'once';
+    document.getElementById('edit-schedule-cron').value      = s.cron  || '';
+    document.getElementById('edit-schedule-hosts').value     = s.hosts || '';
+    document.getElementById('edit-schedule-group').value     = s.group || '';
+    document.getElementById('edit-schedule-extra-vars').value= s.extra_vars || '';
+    document.getElementById('edit-schedule-check-mode').checked = !!s.check_mode;
+    document.getElementById('edit-schedule-verbose').checked    = !!s.verbose;
+    document.getElementById('edit-schedule-alert').classList.add('d-none');
+    toggleEditCron();
+    new bootstrap.Modal(document.getElementById('editScheduleModal')).show();
+}
+
+function toggleEditCron() {
+    const rec  = document.getElementById('edit-schedule-recurrence').value;
+    document.getElementById('edit-cron-field').style.display = rec === 'cron' ? 'flex' : 'none';
+}
+
+async function saveEditSchedule() {
+    const g  = id => document.getElementById(id)?.value;
+    const c  = id => document.getElementById(id)?.checked;
+    const id = g('edit-job-id');
+    if (!id) return;
+    const alertEl = document.getElementById('edit-schedule-alert');
+    alertEl.classList.add('d-none');
+
+    const payload = {
+        date:        g('edit-schedule-date'),
+        time:        g('edit-schedule-time'),
+        label:       g('edit-schedule-label'),
+        recurrence:  g('edit-schedule-recurrence'),
+        cron:        g('edit-schedule-cron'),
+        hosts:       g('edit-schedule-hosts'),
+        group:       g('edit-schedule-group'),
+        extra_vars:  g('edit-schedule-extra-vars'),
+        check_mode:  c('edit-schedule-check-mode'),
+        verbose:     c('edit-schedule-verbose'),
+    };
+    try {
+        const r = await fetch(`/api/schedules/${encodeURIComponent(id)}`, {
+            method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+        });
+        if (r.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('editScheduleModal')).hide();
+            showToast('Schedule updated', 'success');
+            loadSchedules();
+        } else {
+            const err = await r.json();
+            alertEl.className = 'alert alert-danger';
+            alertEl.textContent = 'Error: ' + (err.detail || 'Save failed');
+            alertEl.classList.remove('d-none');
+        }
+    } catch(e) {
+        alertEl.className = 'alert alert-danger';
+        alertEl.textContent = e.message;
+        alertEl.classList.remove('d-none');
+    }
+}
+</script>
+{% endblock %}

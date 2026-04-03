@@ -47,6 +47,10 @@ htmlcov/
 .env
 .env.local
 .env.*.local
+config/.env
+config/ansible_ui.conf
+config/license*.json
+config/license_public.pem
 
 # Logs
 *.log

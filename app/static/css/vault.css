@@ -1,0 +1,291 @@
+/* ============================================================================
+   Vault Manager Styles
+   ============================================================================ */
+
+/* Two-column split layout */
+.vault-layout {
+    display: flex;
+    gap: 0;
+    height: calc(100vh - 120px);
+    min-height: 500px;
+    overflow: hidden;
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────────────────── */
+.vault-sidebar {
+    width: 260px;
+    min-width: 220px;
+    background: #fff;
+    border-right: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.vault-sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+
+.vault-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 0;
+}
+
+.vault-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+    transition: background 0.15s, border-color 0.15s;
+    position: relative;
+}
+
+.vault-item:hover {
+    background: #f1f5f9;
+}
+
+.vault-item.active {
+    background: #eff6ff;
+    border-left-color: #3b82f6;
+}
+
+.vault-item-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow: hidden;
+}
+
+.vault-item-icon {
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.vault-item-name {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #1e293b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vault-item-meta {
+    font-size: 0.72rem;
+    color: #94a3b8;
+}
+
+.vault-item-menu {
+    opacity: 0;
+    transition: opacity 0.15s;
+    flex-shrink: 0;
+}
+
+.vault-item:hover .vault-item-menu {
+    opacity: 1;
+}
+
+/* ── Editor Panel ─────────────────────────────────────────────────────────── */
+.vault-editor {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: #f8fafc;
+    position: relative;
+}
+
+/* Welcome screen */
+.vault-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #64748b;
+}
+
+/* Unlock card */
+.vault-unlock {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 24px;
+}
+
+.vault-unlock.d-none {
+    display: none !important;
+}
+
+.vault-unlock:not(.d-none) {
+    display: flex;
+}
+
+.unlock-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 32px;
+    width: 100%;
+    max-width: 380px;
+    text-align: center;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.06);
+}
+
+.unlock-icon {
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: #fff;
+    margin: 0 auto 16px;
+}
+
+/* Secrets editor */
+.vault-secrets {
+    display: none;
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px;
+}
+
+.vault-secrets.d-none {
+    display: none !important;
+}
+
+.vault-secrets:not(.d-none) {
+    display: block;
+}
+
+.secrets-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #e2e8f0;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Secrets table */
+.secrets-table {
+    background: #fff;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+}
+
+.secrets-table th {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+}
+
+.secrets-table td {
+    vertical-align: middle;
+    padding: 8px 10px;
+}
+
+.secret-value-cell {
+    position: relative;
+}
+
+.secret-value-display {
+    font-family: 'Fira Code', 'Consolas', monospace;
+    font-size: 0.82rem;
+    color: #475569;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.secret-value-display.masked .secret-text {
+    letter-spacing: 0.18em;
+    color: #94a3b8;
+    user-select: none;
+}
+
+.secret-text {
+    word-break: break-all;
+    flex: 1;
+    white-space: pre-wrap;
+}
+
+.btn-toggle-vis {
+    flex-shrink: 0;
+    border: none;
+    background: none;
+    color: #94a3b8;
+    padding: 0 2px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+}
+
+.btn-toggle-vis:hover {
+    color: #475569;
+}
+
+/* Type badge */
+.type-badge {
+    font-size: 0.7rem;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.type-badge.password  { background: #fef2f2; color: #dc2626; }
+.type-badge.text      { background: #f0f9ff; color: #0284c7; }
+.type-badge.token     { background: #fefce8; color: #ca8a04; }
+.type-badge.json      { background: #f0fdf4; color: #16a34a; }
+.type-badge.key       { background: #faf5ff; color: #7c3aed; }
+
+/* Inline edit row */
+.entry-edit-row td {
+    background: #f8fafc;
+    padding: 10px !important;
+}
+
+.entry-edit-row .form-control,
+.entry-edit-row .form-select {
+    font-size: 0.82rem;
+}
+
+/* ── Responsive ───────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+    .vault-layout {
+        flex-direction: column;
+        height: auto;
+    }
+    .vault-sidebar {
+        width: 100%;
+        max-height: 220px;
+        border-right: none;
+        border-bottom: 1px solid #e2e8f0;
+    }
+}

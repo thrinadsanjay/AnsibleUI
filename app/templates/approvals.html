@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+
+{% block title %}Approvals - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-shield-check me-2"></i>Execution Approvals
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+
+  <!-- Filter bar -->
+  <div class="d-flex gap-2 mb-3 flex-wrap align-items-center">
+    <div class="btn-group">
+      <button class="btn btn-sm btn-outline-secondary active" id="filter-all"     onclick="setFilter('all')">All</button>
+      <button class="btn btn-sm btn-outline-warning"          id="filter-pending" onclick="setFilter('pending')">
+        Pending <span class="badge bg-warning text-dark ms-1" id="pending-badge">0</span>
+      </button>
+      <button class="btn btn-sm btn-outline-success"          id="filter-approved" onclick="setFilter('approved')">Approved</button>
+      <button class="btn btn-sm btn-outline-danger"           id="filter-rejected" onclick="setFilter('rejected')">Rejected</button>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="loadApprovals()">
+      <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+    </button>
+  </div>
+
+  <div class="card">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>ID</th>
+              <th>Playbook</th>
+              <th>Requested By</th>
+              <th>Target</th>
+              <th>Submitted</th>
+              <th>Status</th>
+              <th>Reviewed By</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="approvals-tbody">
+            <tr><td colspan="8" class="text-center py-4 text-muted">
+              <i class="bi bi-hourglass-split me-2"></i>Loading…
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Detail / Approve modal -->
+<div class="modal fade" id="approvalModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-shield-check me-2"></i>Approval Request</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3 mb-3">
+          <div class="col-sm-4"><strong>Playbook</strong><br><span id="am-playbook" class="font-monospace">—</span></div>
+          <div class="col-sm-4"><strong>Requested by</strong><br><span id="am-user">—</span></div>
+          <div class="col-sm-4"><strong>Submitted</strong><br><small id="am-submitted" class="text-muted">—</small></div>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-sm-4"><strong>Target</strong><br><span id="am-target">—</span></div>
+          <div class="col-sm-4"><strong>Options</strong><br><span id="am-options">—</span></div>
+          <div class="col-sm-4"><strong>Tags</strong><br><span id="am-tags">—</span></div>
+        </div>
+        <div id="am-vars-row" class="mb-3" style="display:none">
+          <strong>Variables</strong>
+          <pre id="am-vars" class="bg-light p-2 rounded mt-1" style="font-size:0.8rem;max-height:120px;overflow-y:auto;"></pre>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Reason / Comment (optional)</label>
+          <textarea class="form-control form-control-sm" id="am-reason" rows="2"
+                    placeholder="Add a note for the requester…"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" id="am-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _currentFilter = 'all';
+let _currentReqId  = null;
+
+document.addEventListener('DOMContentLoaded', loadApprovals);
+
+function setFilter(f) {
+  _currentFilter = f;
+  ['all','pending','approved','rejected'].forEach(x => {
+    document.getElementById('filter-' + x)?.classList.toggle('active', x === f);
+  });
+  loadApprovals();
+}
+
+async function loadApprovals() {
+  const tbody = document.getElementById('approvals-tbody');
+  tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><i class="bi bi-hourglass-split me-2"></i>Loading…</td></tr>';
+  try {
+    const qs  = _currentFilter !== 'all' ? '?status=' + _currentFilter : '';
+    const data = await fetch('/api/approvals' + qs).then(r => r.json());
+
+    // Update pending badge
+    const cnt = await fetch('/api/approvals/count').then(r => r.json());
+    const badge = document.getElementById('pending-badge');
+    if (badge) badge.textContent = cnt.pending || 0;
+
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><i class="bi bi-inbox me-2"></i>No requests found</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = data.map(r => {
+      const statusBadge = {
+        pending:  'bg-warning text-dark',
+        approved: 'bg-success',
+        rejected: 'bg-danger',
+      }[r.status] || 'bg-secondary';
+
+      const target = r.group ? 'Group: ' + esc(r.group)
+                   : (r.hosts?.length ? esc(r.hosts.slice(0,3).join(', ')) : 'All hosts');
+
+      const actions = r.status === 'pending'
+        ? `<button class="btn btn-sm btn-success me-1" onclick="openApproval('${r.id}', 'approve')">
+             <i class="bi bi-check-lg"></i> Approve
+           </button>
+           <button class="btn btn-sm btn-danger" onclick="openApproval('${r.id}', 'reject')">
+             <i class="bi bi-x-lg"></i> Reject
+           </button>`
+        : `<button class="btn btn-sm btn-outline-secondary" onclick="openApproval('${r.id}', 'view')">
+             <i class="bi bi-eye"></i>
+           </button>
+           <button class="btn btn-sm btn-outline-danger ms-1" onclick="deleteApproval('${r.id}')">
+             <i class="bi bi-trash"></i>
+           </button>`;
+
+      return `<tr>
+        <td><code>${esc(r.id)}</code></td>
+        <td>${esc(r.playbook)}</td>
+        <td>${esc(r.user)}</td>
+        <td>${target}</td>
+        <td><small class="text-muted">${r.submitted_at ? new Date(r.submitted_at).toLocaleString() : '—'}</small></td>
+        <td><span class="badge ${statusBadge}">${esc(r.status)}</span></td>
+        <td>${r.reviewed_by ? esc(r.reviewed_by) : '—'}</td>
+        <td class="text-nowrap">${actions}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-danger py-3 text-center">Error: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+let _allRequests = [];
+
+async function openApproval(id, mode) {
+  _currentReqId = id;
+
+  // Fetch full list to find item (could cache but list is small)
+  if (!_allRequests.length || mode === 'view') {
+    _allRequests = await fetch('/api/approvals').then(r => r.json());
+  }
+  const req = _allRequests.find(r => r.id === id);
+  if (!req) { showToast('Request not found', 'error'); return; }
+
+  document.getElementById('am-playbook').textContent   = req.playbook;
+  document.getElementById('am-user').textContent       = req.user;
+  document.getElementById('am-submitted').textContent  = req.submitted_at ? new Date(req.submitted_at).toLocaleString() : '—';
+  document.getElementById('am-target').textContent     = req.group ? 'Group: ' + req.group
+                                                        : (req.hosts?.length ? req.hosts.join(', ') : 'All hosts');
+  const opts = [];
+  if (req.check_mode) opts.push('Dry Run');
+  if (req.verbose)    opts.push('-' + 'v'.repeat(req.verbose));
+  document.getElementById('am-options').textContent   = opts.join(', ') || 'Default';
+  document.getElementById('am-tags').textContent      = [
+    ...(req.tags?.length ? ['tags: ' + req.tags.join(',')] : []),
+    ...(req.skip_tags?.length ? ['skip: ' + req.skip_tags.join(',')] : []),
+  ].join(' | ') || '—';
+
+  const hasVars = req.extra_vars && Object.keys(req.extra_vars).length;
+  document.getElementById('am-vars-row').style.display = hasVars ? 'block' : 'none';
+  if (hasVars) document.getElementById('am-vars').textContent = JSON.stringify(req.extra_vars, null, 2);
+
+  document.getElementById('am-reason').value = req.reason || '';
+
+  // Footer buttons
+  const footer = document.getElementById('am-footer');
+  if (mode === 'approve') {
+    footer.innerHTML = `
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-danger"   onclick="doReview('reject')"><i class="bi bi-x-lg me-1"></i>Reject</button>
+      <button class="btn btn-success"  onclick="doReview('approve')"><i class="bi bi-check-lg me-1"></i>Approve & Execute</button>`;
+  } else if (mode === 'reject') {
+    footer.innerHTML = `
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-danger"   onclick="doReview('reject')"><i class="bi bi-x-lg me-1"></i>Confirm Reject</button>`;
+  } else {
+    footer.innerHTML = `<button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>`;
+  }
+
+  new bootstrap.Modal(document.getElementById('approvalModal')).show();
+}
+
+async function doReview(action) {
+  const reason = document.getElementById('am-reason').value;
+  try {
+    const r = await fetch(`/api/approvals/${_currentReqId}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    });
+    const data = await r.json();
+    if (r.ok) {
+      bootstrap.Modal.getInstance(document.getElementById('approvalModal'))?.hide();
+      showToast(data.message || `Request ${action}d`, action === 'approve' ? 'success' : 'warning');
+      _allRequests = [];
+      loadApprovals();
+    } else {
+      showToast((data.detail || 'Error') , 'error');
+    }
+  } catch (e) {
+    showToast('Network error: ' + e.message, 'error');
+  }
+}
+
+async function deleteApproval(id) {
+  if (!confirm('Delete this approval record?')) return;
+  await fetch('/api/approvals/' + id, { method: 'DELETE' });
+  _allRequests = [];
+  loadApprovals();
+}
+
+function esc(s) {
+  return s == null ? '' : String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+{% endblock %}

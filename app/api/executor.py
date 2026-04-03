@@ -4,10 +4,11 @@ Handles playbook execution and history retrieval.
 """
 
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_user, require_non_guest
+from ..core.licensing import require_feature, is_feature_enabled
 
 router = APIRouter(prefix="/api/execute", tags=["executor"])
 
@@ -31,6 +32,8 @@ class ExecuteRequest(BaseModel):
     check_mode: bool = Field(default=False, description="Run in check/dry-run mode")
     verbose: int = Field(default=0, ge=0, le=4, description="Verbosity level (0-4)")
     use_master_inventory: bool = Field(default=False, description="Override playbook inventory with master")
+    tags: Optional[List[str]] = Field(default=None, description="Only run tasks with these tags")
+    skip_tags: Optional[List[str]] = Field(default=None, description="Skip tasks with these tags")
 
 
 class ExecutionSummary(BaseModel):
@@ -57,6 +60,15 @@ class ExecutionResult(BaseModel):
     hosts: List[str] = []
     extra_vars: Dict[str, Any] = {}
     duration: Optional[float] = None
+    generated_files: List[Dict[str, Any]] = []
+    # run-replay fields
+    playbook_file: str = "main.yml"
+    check_mode: bool = False
+    verbose: int = 0
+    use_master_inventory: bool = False
+    group: Optional[str] = None
+    tags: List[str] = []
+    skip_tags: List[str] = []
 
 
 @router.post("", response_model=ExecutionResult)
@@ -73,12 +85,52 @@ async def execute_playbook(
     """
     if executor is None:
         raise HTTPException(status_code=500, detail="Executor not initialized")
-    
-    # Validate that either hosts or group is specified
-    if not request.hosts and not request.group:
-        # Allow running against all hosts
-        pass
-    
+
+    # ── License feature guards ────────────────────────────────────────────────
+    if request.tags or request.skip_tags:
+        if not is_feature_enabled("tag_execution"):
+            raise HTTPException(
+                status_code=403,
+                detail="Tag-based execution is a Pro feature. Upgrade your license."
+            )
+
+    # ── Approval check ────────────────────────────────────────────────────────
+    try:
+        from ..api.insights import get_insights
+        insights = await get_insights(request.playbook_name, user)
+        if insights.get("require_approval"):
+            from ..api.approvals import submit_approval_request, ApprovalRequest as AR
+            approval = AR(
+                playbook=request.playbook_name,
+                playbook_file=request.playbook_file,
+                user=user,
+                hosts=request.hosts,
+                group=request.group,
+                extra_vars=request.extra_vars,
+                check_mode=request.check_mode,
+                verbose=request.verbose,
+                use_master_inventory=request.use_master_inventory,
+                tags=request.tags,
+                skip_tags=request.skip_tags,
+            )
+            saved = await submit_approval_request(approval, user)
+            # Return a synthetic "pending" result so the UI knows
+            return {
+                "execution_id":  saved.id,
+                "playbook_name": request.playbook_name,
+                "status":        "pending_approval",
+                "started_at":    saved.submitted_at,
+                "finished_at":   None,
+                "stdout":        f"Execution queued for approval (request id: {saved.id}).\nAn admin must approve before this playbook will run.",
+                "stderr":        "",
+                "return_code":   None,
+                "hosts":         request.hosts or [],
+                "extra_vars":    request.extra_vars,
+                "duration":      None,
+            }
+    except Exception:
+        pass  # If insights fails, proceed with normal execution
+
     try:
         result = await executor.execute(
             playbook_name=request.playbook_name,
@@ -88,11 +140,27 @@ async def execute_playbook(
             extra_vars=request.extra_vars,
             check_mode=request.check_mode,
             verbose=request.verbose,
-            use_master_inventory=request.use_master_inventory
+            use_master_inventory=request.use_master_inventory,
+            tags=request.tags,
+            skip_tags=request.skip_tags,
+            user=user,
         )
-        
+
+        # --- Notification logic ---
+        try:
+            from ..api.notification import send_notification, NotificationMessage
+            status = result.status
+            subject = f"[AnsibleUI] Playbook '{request.playbook_name}' {status.capitalize()}"
+            body = f"Playbook: {request.playbook_name}\nStatus: {status}\nStarted: {result.started_at}\nFinished: {result.finished_at}\nReturn code: {result.return_code}\n\nStdout:\n{result.stdout[:500]}\n\nStderr:\n{result.stderr[:500]}"
+            # Email notification
+            msg = NotificationMessage(subject=subject, body=body)
+            await send_notification(msg)
+        except Exception as notify_exc:
+            # Log but do not block execution result
+            print(f"[WARN] Notification failed: {notify_exc}")
+
         return result.to_dict()
-        
+
     except Exception as e:
         raise HTTPException(
             status_code=500,
@@ -222,3 +290,65 @@ async def get_executor_status(user: str = Depends(get_current_user)):
         status["inventory_path"] = str(executor.inventory_path)
     
     return status
+
+# ── SSH Test Connection ────────────────────────────────────────────────────────
+
+class SshTestRequest(BaseModel):
+    ansible_user: Optional[str] = None
+    ansible_password: Optional[str] = None
+    ansible_become_password: Optional[str] = None
+    # Private key passed as content (executor writes to temp file)
+    __ssh_private_key_content: Optional[str] = None
+    # Target host used for the test — uses first inventory host if omitted
+    target_host: Optional[str] = None
+
+
+@router.post("/test-ssh")
+async def test_ssh_connection(req: SshTestRequest, user: str = Depends(require_non_guest)):
+    """
+    Run a quick SSH connectivity test using the provided credentials.
+    Uses ansible -m ping against the target host (or 'localhost' as fallback).
+    Credentials are NEVER logged.
+    """
+    import subprocess, tempfile, os, stat as _stat
+
+    target = req.target_host or "localhost"
+    extra: dict = {}
+    if req.ansible_user:     extra["ansible_user"]             = req.ansible_user
+    if req.ansible_password: extra["ansible_password"]         = req.ansible_password
+    if req.ansible_become_password:
+        extra["ansible_become_password"] = req.ansible_become_password
+
+    key_tmp = None
+    cmd = ["ansible", target, "-m", "ping"]
+
+    key_content = getattr(req, "__ssh_private_key_content", None)
+    if key_content:
+        fd, key_tmp = tempfile.mkstemp(prefix="ansible_sshtest_", suffix=".pem")
+        try:
+            os.write(fd, key_content.encode())
+        finally:
+            os.close(fd)
+        os.chmod(key_tmp, _stat.S_IRUSR | _stat.S_IWUSR)
+        cmd.extend(["--private-key", key_tmp])
+
+    if extra:
+        import json
+        cmd.extend(["--extra-vars", json.dumps(extra)])
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, timeout=15)
+        ok = result.returncode == 0
+        return {"status": "ok" if ok else "failed",
+                "detail": result.stdout.decode(errors="replace") if ok
+                          else result.stderr.decode(errors="replace")}
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "detail": "Connection timed out"}
+    except Exception as e:
+        return {"status": "failed", "detail": str(e)}
+    finally:
+        if key_tmp:
+            try:
+                os.unlink(key_tmp)
+            except OSError:
+                pass

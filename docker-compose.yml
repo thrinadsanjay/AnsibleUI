@@ -1,72 +1,78 @@
-# Ansible Playbook Manager - Docker Compose
-# Usage: docker-compose up -d
+# ============================================================
+# Ansible UI — Docker Compose
+#
+# Build the image first:
+#   docker build -t ansibleui:latest .
+#
+# Then start:
+#   docker compose up -d
+# ============================================================
 
 services:
   ansible-ui:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ansible-playbook-manager:latest
+    image: ansibleui:latest
     container_name: ansible-ui
     restart: unless-stopped
-    
+
     ports:
-      - "8000:8000"
-    
+      - "8888:8888"
+
+    env_file:
+      # Copy .env.docker → .env.docker and fill in secrets before first run
+      - path: .env.docker
+        required: false
+
     environment:
-      # Application Settings
+      # ── Application ──────────────────────────────────────────
       - APP_NAME=Ansible Playbook Manager
       - DEBUG=false
       - SECRET_KEY=${SECRET_KEY:-change-this-secret-key-in-production}
-      
-      # Path Configuration
+
+      # ── Paths (must match the volume mounts below) ────────────
       - BASE_PATH=/ansible_data
       - PLAYBOOKS_DIR=playbooks
+      - ROLES_DIR=roles
       - INVENTORY_FILE=inventory/inventory.ini
       - GROUP_VARS_FILE=vars/group_vars.yml
-      
-      # Authentication
+
+      # ── Authentication ────────────────────────────────────────
       - SESSION_EXPIRE_MINUTES=60
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
       - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
-      
-      # Ansible Settings
+
+      # ── Ansible ───────────────────────────────────────────────
       - ANSIBLE_TIMEOUT=300
       - ANSIBLE_HOST_KEY_CHECKING=False
-      
-      # Database location
+
+      # ── Database ──────────────────────────────────────────────
       - DB_DIR=/app/data
-    
+
     volumes:
-      # Mount ansible data directory
-      - ./ansible_data:/ansible_data:z
-      - ./app:/app/app:z
-      
-      # Mount config file for persistent settings
-      - ./ansible_ui.conf:/app/ansible_ui.conf:z
-      
-      # Mount SQLite database for persistence
-      - ./data:/app/data:z
-      
-      # Mount SSH keys for Ansible connections (optional)
+      # Ansible data — playbooks, inventory, vars, roles, vaults
+      # Bind-mount so files are accessible on the host
+      - ./ansible_data:/ansible_data
+
+      # SQLite database (users, execution history, schedules)
+      - app_data:/app/data
+
+      # License file and notification config
+      - app_config:/app/config
+
+      # SSH keys for Ansible remote execution (optional)
+      # Uncomment and point to your key directory:
       # - ~/.ssh:/root/.ssh:ro
-      
-      # Alternative: mount specific key file
-      # - ./ssh_keys/id_rsa:/root/.ssh/id_rsa:ro
-    
-    # Optional: Add to a network
-    # networks:
-    #   - ansible-network
-    
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8888/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 20s
 
-# Optional: Define network
-# networks:
-#   ansible-network:
-#     driver: bridge
+# Named volumes for internal persistence
+volumes:
+  app_data:
+    driver: local
+  app_config:
+    driver: local

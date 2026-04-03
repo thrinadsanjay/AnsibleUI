@@ -15,6 +15,15 @@ let consoleExpanded = false;
 let abortController = null;
 let currentExecutionId = null;
 
+// Insights state
+let _insights = null;
+let _includeTags  = new Set();
+let _skipTags     = new Set();
+let _insightsBodyVisible = true;
+
+// Last run params — used for Rerun
+let _lastRunParams = null;
+
 // ============================================================================
 // Initialization
 // ============================================================================
@@ -23,6 +32,9 @@ document.addEventListener('DOMContentLoaded', async function() {
     await loadInventorySelectors();
     loadMergedVariables();
     updateTargetsPreview();
+    loadInsights();
+    initVaultFields();
+    initSshSection();
 });
 
 // ============================================================================
@@ -318,20 +330,156 @@ function getTargetSelection() {
 }
 
 // ============================================================================
-// Execution
+// Insights & Tags
 // ============================================================================
 
-async function executePlaybook(event) {
-    event.preventDefault();
-    
-    const targets = getTargetSelection();
-    const variables = getFormVariables();
-    const checkMode = document.getElementById('check-mode').checked;
-    const verbose = parseInt(document.getElementById('verbose').value);
-    const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
-    
-    await runExecution(PLAYBOOK_NAME, PLAYBOOK_MAIN_FILE, targets, variables, checkMode, verbose, useMasterInventory);
+async function loadInsights() {
+    try {
+        const ins = await fetch(`/api/insights/${PLAYBOOK_NAME}`).then(r => r.json());
+        _insights = ins;
+
+        const panel = document.getElementById('insights-panel');
+        if (panel) panel.style.display = 'block';
+
+        // Summary cards
+        _setText('ins-tasks', ins.task_count);
+        _setText('ins-roles', ins.roles.length);
+        _setText('ins-tags',  ins.tags.length);
+        _setText('ins-risky', ins.risky_tasks.length);
+
+        // Warning badge
+        if (ins.warnings.length) {
+            const wb = document.getElementById('insights-warning-badge');
+            if (wb) { wb.classList.remove('d-none'); }
+            const wc = document.getElementById('insights-warn-count');
+            if (wc) wc.textContent = ins.warnings.length;
+        }
+
+        // Approval badge
+        if (ins.require_approval) {
+            const ab = document.getElementById('insights-approval-badge');
+            if (ab) ab.classList.remove('d-none');
+        }
+
+        // Warnings detail
+        const warnEl = document.getElementById('insights-warnings');
+        if (warnEl && ins.warnings.length) {
+            warnEl.innerHTML = ins.warnings.map(w => `
+                <div class="alert alert-warning py-2 small mb-2">
+                    <strong><i class="bi bi-exclamation-triangle me-1"></i>${_esc(w.message)}</strong>
+                    <ul class="mb-0 mt-1 ps-3">
+                        ${(w.detail || []).slice(0, 5).map(d => `<li>${_esc(d)}</li>`).join('')}
+                    </ul>
+                </div>`).join('');
+        }
+
+        // Roles list
+        const rolesEl = document.getElementById('insights-roles-list');
+        if (rolesEl && ins.roles.length) {
+            rolesEl.innerHTML = '<div class="small text-muted mb-1 mt-1">Roles: ' +
+                ins.roles.map(r => `<span class="badge bg-light text-dark border me-1">${_esc(r)}</span>`).join('') +
+                '</div>';
+        }
+
+        // Tags UI
+        if (ins.tags.length) {
+            const tagsSection = document.getElementById('tags-section');
+            if (tagsSection) tagsSection.style.display = 'block';
+            _renderTagPills();
+        }
+
+        // Rollback button
+        if (ins.has_rollback) {
+            const rb = document.getElementById('rollback-btn');
+            if (rb) {
+                rb.classList.remove('d-none');
+                rb.title = ins.rollback_type === 'file'
+                    ? 'Run rollback.yml with current inventory & vars'
+                    : 'Run playbook with --tags rollback';
+            }
+        }
+
+    } catch (e) {
+        console.warn('[insights] Load failed:', e.message);
+    }
 }
+
+function toggleInsightsBody() {
+    _insightsBodyVisible = !_insightsBodyVisible;
+    const body = document.getElementById('insights-body');
+    const icon = document.getElementById('insights-toggle-icon');
+    if (body) body.style.display = _insightsBodyVisible ? 'block' : 'none';
+    if (icon) {
+        icon.className = _insightsBodyVisible
+            ? 'bi bi-chevron-up' : 'bi bi-chevron-down';
+    }
+}
+
+function _renderTagPills() {
+    const tags = (_insights && _insights.tags) ? _insights.tags : [];
+    _renderContainer('include-tags-container', tags, 'include');
+    _renderContainer('skip-tags-container',    tags, 'skip');
+    _updateTagCount();
+}
+
+function _renderContainer(containerId, tags, mode) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!tags.length) { el.innerHTML = '<span class="text-muted small">No tags found in playbook</span>'; return; }
+
+    el.innerHTML = tags.map(t => {
+        const active = mode === 'include' ? _includeTags.has(t) : _skipTags.has(t);
+        const cls    = mode === 'include'
+            ? (active ? 'btn-success'  : 'btn-outline-secondary')
+            : (active ? 'btn-danger'   : 'btn-outline-secondary');
+        return `<button type="button" class="btn btn-sm ${cls} me-1 mb-1"
+                        onclick="toggleTag('${_esc(t)}','${mode}')">${_esc(t)}</button>`;
+    }).join('');
+}
+
+function toggleTag(tag, mode) {
+    if (mode === 'include') {
+        if (_includeTags.has(tag)) _includeTags.delete(tag); else { _includeTags.add(tag); _skipTags.delete(tag); }
+    } else {
+        if (_skipTags.has(tag))    _skipTags.delete(tag);    else { _skipTags.add(tag);    _includeTags.delete(tag); }
+    }
+    _renderTagPills();
+}
+
+function _updateTagCount() {
+    const total = _includeTags.size + _skipTags.size;
+    const el = document.getElementById('tags-active-count');
+    if (el) el.textContent = total ? `${total} active` : '0 active';
+}
+
+// ============================================================================
+// Rollback Execution
+// ============================================================================
+
+async function executeRollback() {
+    if (!_insights) { showToast('Insights not loaded', 'warning'); return; }
+    if (!confirm('Run rollback for this playbook?')) return;
+
+    const targets        = getTargetSelection();
+    const variables      = getFormVariables();
+    const useMasterInv   = document.getElementById('use-master-inventory')?.checked || false;
+
+    let playbookFile = PLAYBOOK_MAIN_FILE;
+    let rollbackTags = null;
+
+    if (_insights.rollback_type === 'file') {
+        playbookFile = 'rollback.yml';
+    } else {
+        rollbackTags = ['rollback'];
+    }
+
+    await runExecution(
+        PLAYBOOK_NAME, playbookFile, targets, variables,
+        false, 0, useMasterInv, rollbackTags, null
+    );
+}
+
+
 
 async function executeAction(actionName, playbookFile, confirm, confirmMessage) {
     if (confirm) {
@@ -345,18 +493,27 @@ async function executeAction(actionName, playbookFile, confirm, confirmMessage) 
     const variables = getFormVariables();
     const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
     
-    await runExecution(PLAYBOOK_NAME, playbookFile, targets, variables, false, 0, useMasterInventory);
+    await runExecution(PLAYBOOK_NAME, playbookFile, targets, variables, false, 0, useMasterInventory, null, null);
 }
 
-async function runExecution(playbookName, playbookFile, targets, variables, checkMode, verbose, useMasterInventory = false) {
-    // Enter execution mode
+async function runExecution(playbookName, playbookFile, targets, variables, checkMode, verbose,
+                             useMasterInventory = false, tags = null, skipTags = null) {
     isExecuting = true;
     abortController = new AbortController();
-    enterExecutionMode();
-    
     const startTime = Date.now();
-    
+
+    // Store params so the Rerun button can replay this exact execution
+    _lastRunParams = { playbookName, playbookFile, targets, variables,
+                       checkMode, verbose, useMasterInventory, tags, skipTags };
+
+    // Hide rerun button while executing
+    const rerunBtn = document.getElementById('rerun-btn');
+    if (rerunBtn) rerunBtn.style.display = 'none';
+
     try {
+        enterExecutionMode();
+
+        console.log('[runExecution] Sending POST /api/execute for:', playbookName);
         const response = await fetch('/api/execute', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -368,19 +525,40 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
                 extra_vars: variables,
                 check_mode: checkMode,
                 verbose: verbose,
-                use_master_inventory: useMasterInventory
+                use_master_inventory: useMasterInventory,
+                tags: tags && tags.length ? tags : null,
+                skip_tags: skipTags && skipTags.length ? skipTags : null,
             }),
             signal: abortController.signal
         });
         
-        const result = await response.json();
-        
+        let result;
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+            result = await response.json();
+        } else {
+            const text = await response.text();
+            throw new Error('Server returned non-JSON response (status ' + response.status + '). Possible auth redirect. Response: ' + text.substring(0, 200));
+        }
+
         if (!response.ok) {
-            throw new Error(result.detail || 'Execution failed');
+            throw new Error(result.detail || 'Execution failed (HTTP ' + response.status + ')');
         }
         
         // Store execution ID for potential cancellation
         currentExecutionId = result.execution_id;
+
+        // Pending approval — not actually executed yet
+        if (result.status === 'pending_approval') {
+            appendOutput(result.stdout || 'Queued for approval.');
+            updateStatus('pending_approval', '—');
+            showToast('Execution queued — awaiting admin approval', 'warning');
+            document.getElementById('console-footer').style.display = 'flex';
+            isExecuting = false;
+            abortController = null;
+            exitExecutionMode();
+            return;
+        }
         
         // Display output with syntax highlighting
         let output = '';
@@ -398,7 +576,22 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             ((Date.now() - startTime) / 1000).toFixed(1) + 's';
         
         updateStatus(result.status, duration);
-        
+
+        // Show generated files if any
+        if (result.generated_files && result.generated_files.length) {
+            showGeneratedFilesBar(
+                result.generated_files,
+                playbookName,
+                result.execution_id
+            );
+        } else {
+            clearGeneratedFilesBar();
+        }
+
+        // Show rerun button now that a run has completed
+        const rerunBtnPost = document.getElementById('rerun-btn');
+        if (rerunBtnPost) rerunBtnPost.style.display = 'inline-flex';
+
         if (result.status === 'success') {
             showToast('Playbook executed successfully', 'success');
         } else if (result.status === 'cancelled') {
@@ -419,6 +612,9 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             updateStatus('failed', ((Date.now() - startTime) / 1000).toFixed(1) + 's');
             showToast('Execution error: ' + error.message, 'error');
         }
+        // Show rerun even on error/cancel (same params may be worth retrying)
+        const rerunBtnErr = document.getElementById('rerun-btn');
+        if (rerunBtnErr) rerunBtnErr.style.display = 'inline-flex';
     } finally {
         isExecuting = false;
         abortController = null;
@@ -467,18 +663,26 @@ function enterExecutionMode() {
     collapseAllSections();
     
     // Show console controls
-    document.getElementById('toggle-form-btn').style.display = 'inline-flex';
-    document.getElementById('console-footer').style.display = 'flex';
-    document.getElementById('stop-btn').style.display = 'inline-flex';
+    const toggleFormBtn = document.getElementById('toggle-form-btn');
+    if (toggleFormBtn) toggleFormBtn.style.display = 'inline-flex';
+    const consoleFooter = document.getElementById('console-footer');
+    if (consoleFooter) consoleFooter.style.display = 'flex';
+    const stopBtn = document.getElementById('stop-btn');
+    if (stopBtn) stopBtn.style.display = 'inline-flex';
     
     // Expand console
-    document.getElementById('console-body').classList.add('expanded');
+    const consoleBody = document.getElementById('console-body');
+    if (consoleBody) consoleBody.classList.add('expanded');
     consoleExpanded = true;
     
     // Update UI
-    document.getElementById('execute-btn').disabled = true;
-    document.getElementById('execute-btn').innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Executing...';
-    document.getElementById('execution-indicator').classList.remove('d-none');
+    const executeBtn = document.getElementById('execute-btn');
+    if (executeBtn) {
+        executeBtn.disabled = true;
+        executeBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Executing...';
+    }
+    const execIndicator = document.getElementById('execution-indicator');
+    if (execIndicator) execIndicator.classList.remove('d-none');
     
     // Clear and show console
     clearOutput();
@@ -487,15 +691,21 @@ function enterExecutionMode() {
 }
 
 function exitExecutionMode() {
-    document.getElementById('execute-btn').disabled = false;
-    document.getElementById('execute-btn').innerHTML = '<i class="bi bi-play-fill me-2"></i>Execute Playbook';
-    document.getElementById('execution-indicator').classList.add('d-none');
+    const executeBtn = document.getElementById('execute-btn');
+    if (executeBtn) {
+        executeBtn.disabled = false;
+        executeBtn.innerHTML = '<i class="bi bi-play-fill me-2"></i>Execute Playbook';
+    }
+    const execIndicator = document.getElementById('execution-indicator');
+    if (execIndicator) execIndicator.classList.add('d-none');
     
     // Hide and reset stop button
     const stopBtn = document.getElementById('stop-btn');
-    stopBtn.style.display = 'none';
-    stopBtn.disabled = false;
-    stopBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+    if (stopBtn) {
+        stopBtn.style.display = 'none';
+        stopBtn.disabled = false;
+        stopBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+    }
 }
 
 // ============================================================================
@@ -505,30 +715,58 @@ function exitExecutionMode() {
 function toggleConsoleExpand() {
     const consoleBody = document.getElementById('console-body');
     const btn = document.getElementById('expand-console-btn');
+    if (!consoleBody) return;
     
     consoleExpanded = !consoleExpanded;
     
     if (consoleExpanded) {
         consoleBody.classList.add('expanded');
-        btn.innerHTML = '<i class="bi bi-arrows-angle-contract"></i>';
+        if (btn) btn.innerHTML = '<i class="bi bi-arrows-angle-contract"></i>';
         collapseAllSections();
     } else {
         consoleBody.classList.remove('expanded');
-        btn.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
+        if (btn) btn.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
     }
 }
 
 function showOutput() {
-    document.getElementById('console-placeholder').style.display = 'none';
-    document.getElementById('console-content').style.display = 'block';
+    const placeholder = document.getElementById('console-placeholder');
+    const content = document.getElementById('console-content');
+    if (placeholder) placeholder.style.display = 'none';
+    if (content) content.style.display = 'block';
 }
 
 function clearOutput() {
-    document.getElementById('console-content').textContent = '';
-    document.getElementById('console-placeholder').style.display = 'flex';
-    document.getElementById('console-content').style.display = 'none';
-    document.getElementById('console-footer').style.display = 'none';
-    document.getElementById('toggle-form-btn').style.display = 'none';
+    const content = document.getElementById('console-content');
+    const placeholder = document.getElementById('console-placeholder');
+    const footer = document.getElementById('console-footer');
+    const toggleBtn = document.getElementById('toggle-form-btn');
+    const rerunBtn  = document.getElementById('rerun-btn');
+    if (content) { content.textContent = ''; content.style.display = 'none'; }
+    if (placeholder) placeholder.style.display = 'flex';
+    if (footer) footer.style.display = 'none';
+    if (toggleBtn) toggleBtn.style.display = 'none';
+    if (rerunBtn)  rerunBtn.style.display  = 'none';
+    clearGeneratedFilesBar();
+}
+
+/**
+ * Rerun the last executed playbook with the exact same parameters.
+ */
+function rerunPlaybook() {
+    if (!_lastRunParams) {
+        showToast('No previous run to replay', 'warning');
+        return;
+    }
+    if (isExecuting) {
+        showToast('A playbook is already running', 'warning');
+        return;
+    }
+    const p = _lastRunParams;
+    runExecution(
+        p.playbookName, p.playbookFile, p.targets, p.variables,
+        p.checkMode, p.verbose, p.useMasterInventory, p.tags, p.skipTags
+    );
 }
 
 function appendOutput(text) {
@@ -563,10 +801,11 @@ function updateStatus(status, duration = null) {
     dot.className = 'status-dot ' + status;
     
     const statusLabels = {
-        'running': 'Executing...',
-        'success': 'Completed Successfully',
-        'failed': 'Execution Failed',
-        'cancelled': 'Execution Stopped'
+        'running':          'Executing...',
+        'success':          'Completed Successfully',
+        'failed':           'Execution Failed',
+        'cancelled':        'Execution Stopped',
+        'pending_approval': 'Awaiting Approval',
     };
     
     text.textContent = statusLabels[status] || status;
@@ -574,6 +813,79 @@ function updateStatus(status, duration = null) {
     if (duration) {
         durationSpan.textContent = duration;
     }
+}
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+function _setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+}
+
+function _esc(s) {
+    return s == null ? '' : String(s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ── Generated Files bar ───────────────────────────────────────────────────────
+
+/**
+ * Show the generated-files bar below the console after a run.
+ * @param {Array}  files       [{name, original_path, size, content_type}]
+ * @param {string} playbook    playbook name
+ * @param {string} executionId execution ID from the result
+ */
+function showGeneratedFilesBar(files, playbook, executionId) {
+    const bar       = document.getElementById('generated-files-bar');
+    const countEl   = document.getElementById('gen-files-count');
+    const listEl    = document.getElementById('gen-files-list');
+    if (!bar || !listEl) return;
+
+    countEl.textContent = files.length;
+    listEl.innerHTML = files.map(f => {
+        const base   = `/api/logs/files/${encodeURIComponent(playbook)}/` +
+                       `${encodeURIComponent(executionId)}/${encodeURIComponent(f.name)}`;
+        const dlUrl  = base + '/download';
+        const isText = (f.content_type || '').startsWith('text/') ||
+                       /\.(txt|csv|json|xml|html|log|ini|cfg|md|rst)$/i.test(f.name);
+        const size   = _humanSize(f.size || 0);
+        const icon   = _fileIcon(f.name);
+
+        return `<div class="border rounded px-2 py-1 d-flex align-items-center gap-2 bg-white" style="font-size:0.85rem">
+            <i class="bi ${icon} text-success"></i>
+            <span class="fw-medium">${_esc(f.name)}</span>
+            <span class="text-muted">${size}</span>
+            ${isText ? `<a href="${base}" target="_blank" class="btn btn-xs btn-outline-info py-0 px-1" style="font-size:0.75rem" title="Preview">
+                <i class="bi bi-eye"></i></a>` : ''}
+            <a href="${dlUrl}" class="btn btn-xs btn-outline-primary py-0 px-1" style="font-size:0.75rem" title="Download">
+                <i class="bi bi-download"></i></a>
+        </div>`;
+    }).join('');
+
+    bar.classList.remove('d-none');
+}
+
+function clearGeneratedFilesBar() {
+    const bar = document.getElementById('generated-files-bar');
+    if (bar) bar.classList.add('d-none');
+}
+
+function _humanSize(bytes) {
+    if (bytes < 1024)      return bytes + ' B';
+    if (bytes < 1048576)   return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+function _fileIcon(name) {
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    return ({
+        txt: 'bi-file-text',    csv: 'bi-filetype-csv',   json: 'bi-filetype-json',
+        xml: 'bi-filetype-xml', html: 'bi-filetype-html',  pdf: 'bi-filetype-pdf',
+        zip: 'bi-file-zip',     gz:  'bi-file-zip',        tar:  'bi-file-zip',
+        pem: 'bi-file-lock',    crt: 'bi-file-lock',       key:  'bi-file-lock',
+        log: 'bi-journal-text',
+    })[ext] || 'bi-file-earmark';
 }
 
 function downloadOutput() {
@@ -592,4 +904,481 @@ function downloadOutput() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+}
+
+// ============================================================================
+// Schedule Run
+// ============================================================================
+
+function openScheduleModal() {
+    // Default date = tomorrow, time = 08:00
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const dateEl = document.getElementById('schedule-date');
+    if (dateEl && !dateEl.value) {
+        dateEl.value = tomorrow.toISOString().split('T')[0];
+    }
+
+    // Pre-fill summary from the live form state
+    _updateScheduleSummary();
+
+    // Reset error banner
+    const errEl = document.getElementById('schedule-error');
+    if (errEl) errEl.classList.add('d-none');
+
+    new bootstrap.Modal(document.getElementById('scheduleModal')).show();
+}
+
+function _updateScheduleSummary() {
+    const targets  = getTargetSelection();
+    const vars     = getFormVariables();
+    const checkMode = document.getElementById('check-mode')?.checked || false;
+    const verbose  = parseInt(document.getElementById('verbose')?.value || '0');
+    const useMaster = document.getElementById('use-master-inventory')?.checked || false;
+
+    // Playbook
+    const sumPlaybook = document.getElementById('sched-sum-playbook');
+    if (sumPlaybook) sumPlaybook.textContent = PLAYBOOK_NAME;
+
+    // Target
+    const targetType = document.getElementById('target-type')?.value || 'all';
+    let targetLabel = 'All hosts';
+    if (targetType === 'group' && targets.group) {
+        targetLabel = `Group: ${targets.group}`;
+    } else if (targetType === 'hosts' && targets.hosts?.length) {
+        targetLabel = targets.hosts.join(', ');
+    }
+    const sumTarget = document.getElementById('sched-sum-target');
+    if (sumTarget) sumTarget.textContent = targetLabel;
+
+    // Options
+    const optParts = [];
+    if (checkMode)  optParts.push('Dry Run');
+    if (verbose > 0) optParts.push(`-${'v'.repeat(verbose)}`);
+    if (useMaster)  optParts.push('Master Inv.');
+    const sumOptions = document.getElementById('sched-sum-options');
+    if (sumOptions) sumOptions.textContent = optParts.length ? optParts.join(', ') : 'Default';
+
+    // Variables
+    const varsRow = document.getElementById('sched-sum-vars-row');
+    const sumVars = document.getElementById('sched-sum-vars');
+    const hasVars = vars && Object.keys(vars).length > 0;
+    if (varsRow) varsRow.style.display = hasVars ? 'block' : 'none';
+    if (sumVars && hasVars) sumVars.textContent = JSON.stringify(vars, null, 2);
+}
+
+function toggleCronField() {
+    const recurrence = document.getElementById('schedule-recurrence')?.value;
+    const cronField  = document.getElementById('cron-field');
+    if (cronField) cronField.style.display = recurrence === 'cron' ? 'block' : 'none';
+}
+
+async function submitSchedule() {
+    const errEl    = document.getElementById('schedule-error');
+    const submitBtn = document.getElementById('schedule-submit-btn');
+
+    const date       = document.getElementById('schedule-date')?.value;
+    const time       = document.getElementById('schedule-time')?.value;
+    const recurrence = document.getElementById('schedule-recurrence')?.value;
+    const cron       = document.getElementById('schedule-cron')?.value?.trim();
+    const label      = document.getElementById('schedule-label')?.value?.trim();
+
+    // Validate
+    if (!date || !time) {
+        if (errEl) { errEl.textContent = 'Date and time are required.'; errEl.classList.remove('d-none'); }
+        return;
+    }
+    if (recurrence === 'cron' && !cron) {
+        if (errEl) { errEl.textContent = 'Enter a cron expression (e.g. 0 8 * * 1).'; errEl.classList.remove('d-none'); }
+        return;
+    }
+    if (errEl) errEl.classList.add('d-none');
+
+    // Collect current form state
+    const targets       = getTargetSelection();
+    const variables     = getFormVariables();
+    const checkMode     = document.getElementById('check-mode')?.checked || false;
+    const verbose       = parseInt(document.getElementById('verbose')?.value || '0');
+    const useMasterInv  = document.getElementById('use-master-inventory')?.checked || false;
+
+    const job = {
+        id:                   '',
+        playbook:             PLAYBOOK_NAME,
+        playbook_file:        PLAYBOOK_MAIN_FILE,
+        date,
+        time,
+        recurrence,
+        cron:                 recurrence === 'cron' ? cron : null,
+        label:                label || PLAYBOOK_NAME,
+        hosts:                targets.hosts,
+        group:                targets.group,
+        extra_vars:           variables,
+        check_mode:           checkMode,
+        verbose,
+        use_master_inventory: useMasterInv,
+    };
+
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…'; }
+
+    try {
+        const resp = await fetch('/api/schedules', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify(job),
+        });
+
+        if (resp.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('scheduleModal'))?.hide();
+            showToast('Playbook scheduled successfully', 'success');
+        } else {
+            const err = await resp.json().catch(() => ({}));
+            const msg = err.detail || `Server error (${resp.status})`;
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+            showToast('Schedule failed: ' + msg, 'error');
+        }
+    } catch (e) {
+        const msg = 'Network error: ' + e.message;
+        if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+        showToast(msg, 'error');
+    } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = '<i class="bi bi-calendar-check me-1"></i>Save Schedule'; }
+    }
+}
+// ============================================================================
+// Vault Field Integration  (type: vault in ui_schema.yml)
+// ============================================================================
+
+async function initVaultFields() {
+    // Load vault list for every .vault-field on the page
+    const fields = document.querySelectorAll('.vault-field');
+    if (!fields.length) return;
+    try {
+        const vaults = await fetch('/api/vault/').then(r => r.json());
+        fields.forEach(f => {
+            const name   = f.dataset.varName;
+            const sel    = document.getElementById(`vf-vault-${name}`);
+            if (!sel) return;
+            vaults.forEach(v => {
+                const opt = document.createElement('option');
+                opt.value = v.name;
+                opt.textContent = v.name;
+                sel.appendChild(opt);
+            });
+        });
+    } catch (e) {
+        console.warn('[vault-fields] Could not load vault list:', e.message);
+    }
+}
+
+function onVaultFieldVaultChange(fieldName) {
+    const vault   = document.getElementById(`vf-vault-${fieldName}`)?.value;
+    const keyWrap = document.getElementById(`vf-key-wrap-${fieldName}`);
+    const ok      = document.getElementById(`vf-ok-${fieldName}`);
+    if (keyWrap) keyWrap.style.display = 'none';
+    if (ok)      ok.classList.add('d-none');
+    document.getElementById(`var-${fieldName}`).value = '';
+    if (!vault) return;
+
+    // Show the global vault unlock modal; on success, load keys
+    window.vaultPromptUnlock(vault)
+        .then(pw => fetch(`/api/vault/${encodeURIComponent(vault)}/keys`, {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({password: pw}),
+        }).then(r => { if (!r.ok) throw new Error('Wrong password'); return r.json(); }))
+        .then(keys => {
+            const keySel = document.getElementById(`vf-key-${fieldName}`);
+            if (!keySel || !keyWrap) return;
+            keySel.innerHTML = '<option value="">Select secret key…</option>' +
+                keys.map(k => `<option value="${_esc(k.key)}">${_esc(k.key)}\u2002(${_esc(k.type)})</option>`).join('');
+            keyWrap.style.display = 'block';
+        })
+        .catch(e => {
+            if (e.message !== 'cancelled') showToast(e.message || 'Failed to load vault keys', 'error');
+            const sel = document.getElementById(`vf-vault-${fieldName}`);
+            if (sel) sel.value = '';
+        });
+}
+
+// onVaultFieldPwChange: superseded by global modal (vault-session.js)
+function onVaultFieldPwChange(fieldName) { /* no-op — handled by vaultPromptUnlock */ }
+
+function onVaultKeySelected(fieldName) {
+    const vault  = document.getElementById(`vf-vault-${fieldName}`)?.value;
+    const key    = document.getElementById(`vf-key-${fieldName}`)?.value;
+    const hidden = document.getElementById(`var-${fieldName}`);
+    const ok     = document.getElementById(`vf-ok-${fieldName}`);
+
+    if (vault && key) {
+        // Store a reference string — actual value is injected server-side or fetched just before execution
+        hidden.value = `__vault_ref__:${vault}:${key}`;
+        ok.classList.remove('d-none');
+    } else {
+        hidden.value = '';
+        ok.classList.add('d-none');
+    }
+}
+
+// ============================================================================
+// SSH Config Section
+// ============================================================================
+
+// State: SSH credentials resolved just before execution
+let _sshCreds = null;   // {ansible_user, ansible_password|ansible_ssh_private_key, ansible_become_password}
+
+async function initSshSection() {
+    // Populate vault selects
+    try {
+        const vaults = await fetch('/api/vault/').then(r => r.json());
+        const sel = document.getElementById('ssh-vault-name');
+        if (!sel) return;
+        vaults.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.name;
+            opt.textContent = v.name;
+            sel.appendChild(opt);
+        });
+    } catch {}
+}
+
+function onSshModeChange() {
+    const mode = document.querySelector('input[name="ssh-mode"]:checked')?.value || 'none';
+    document.getElementById('ssh-vault-panel').style.display  = mode === 'vault'  ? 'block' : 'none';
+    document.getElementById('ssh-manual-panel').style.display = mode === 'manual' ? 'block' : 'none';
+    const badge = document.getElementById('ssh-active-badge');
+    if (badge) badge.classList.toggle('d-none', mode === 'none');
+    _sshCreds = null;
+}
+
+function onSshVaultChange() {
+    const vault = document.getElementById('ssh-vault-name')?.value;
+    document.getElementById('ssh-vault-fields').style.display = 'none';
+    document.getElementById('ssh-test-col').style.display     = 'none';
+    _sshCreds = null;
+    if (!vault) return;
+
+    // Show the global vault unlock modal; on success, populate key mappings
+    window.vaultPromptUnlock(vault)
+        .then(pw => fetch(`/api/vault/${encodeURIComponent(vault)}/keys`, {
+            method:  'POST',
+            headers: {'Content-Type': 'application/json'},
+            body:    JSON.stringify({password: pw}),
+        }).then(r => { if (!r.ok) throw new Error('Wrong password'); return r.json(); }))
+        .then(keys => {
+            _populateSshKeySelects(keys);
+            document.getElementById('ssh-vault-fields').style.display = 'block';
+            document.getElementById('ssh-test-col').style.display     = 'block';
+        })
+        .catch(e => {
+            if (e.message !== 'cancelled') showToast(e.message, 'error');
+            const sel = document.getElementById('ssh-vault-name');
+            if (sel) sel.value = '';
+        });
+}
+
+// onSshVaultPwChange: superseded by global modal (vault-session.js)
+function onSshVaultPwChange() { /* no-op — handled by vaultPromptUnlock */ }
+
+function _populateSshKeySelects(keys) {
+    const ids = ['ssh-user-key', 'ssh-password-key', 'ssh-privkey-key', 'ssh-become-key'];
+    const NONE = '<option value="">— not mapped —</option>';
+    const AUTO = {
+        'ssh-user-key':     ['ansible_user',                 'user',         'ssh_user'],
+        'ssh-password-key': ['ansible_password',             'ssh_password', 'password'],
+        'ssh-privkey-key':  ['ansible_ssh_private_key',      'private_key',  'ssh_key'],
+        'ssh-become-key':   ['ansible_become_password',      'become_pass',  'sudo_password'],
+    };
+    ids.forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        sel.innerHTML = NONE + keys.map(k =>
+            `<option value="${_esc(k.key)}">${_esc(k.key)}  (${_esc(k.type)})</option>`
+        ).join('');
+        // Auto-select if name matches a known pattern
+        const matches = AUTO[id] || [];
+        for (const k of keys) {
+            if (matches.includes(k.key.toLowerCase())) {
+                sel.value = k.key;
+                break;
+            }
+        }
+    });
+}
+
+function onSshAuthTypeChange() {
+    const type = document.getElementById('ssh-auth-type')?.value;
+    document.getElementById('ssh-pw-key-col')?.classList.toggle('d-none', type !== 'password');
+    document.getElementById('ssh-privkey-key-col')?.classList.toggle('d-none', type !== 'key');
+}
+
+function onSshManualAuthChange() {
+    const type = document.getElementById('ssh-manual-auth')?.value;
+    document.getElementById('ssh-manual-pw-col')?.classList.toggle('d-none', type !== 'password');
+    document.getElementById('ssh-manual-key-col')?.classList.toggle('d-none', type !== 'key');
+}
+
+async function testSshConnection() {
+    const creds = await _resolveSshCreds();
+    if (!creds) { showToast('Configure SSH credentials first', 'warning'); return; }
+
+    const btn = document.getElementById('ssh-test-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
+
+    const statusEl = document.getElementById('ssh-status');
+
+    try {
+        const r = await fetch('/api/executor/test-ssh', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(creds),
+        });
+        const j = await r.json();
+        if (r.ok && j.status === 'ok') {
+            statusEl.innerHTML = '<span class="text-success small"><i class="bi bi-check-circle me-1"></i>SSH connection successful</span>';
+        } else {
+            statusEl.innerHTML = `<span class="text-danger small"><i class="bi bi-x-circle me-1"></i>${_esc(j.detail || 'Connection failed')}</span>`;
+        }
+    } catch (e) {
+        statusEl.innerHTML = `<span class="text-danger small"><i class="bi bi-x-circle me-1"></i>${_esc(e.message)}</span>`;
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-lightning me-1"></i>Test Connection';
+    }
+}
+
+/**
+ * Resolve SSH credentials from vault or manual input.
+ * Returns extra_vars dict to merge into playbook execution, or null if SSH is disabled.
+ * Private keys are fetched from vault and passed as a special marker handled by the executor.
+ */
+async function _resolveSshCreds() {
+    const mode = document.querySelector('input[name="ssh-mode"]:checked')?.value || 'none';
+    if (mode === 'none') return null;
+
+    if (mode === 'manual') {
+        const user    = document.getElementById('ssh-manual-user')?.value.trim();
+        const authType = document.getElementById('ssh-manual-auth')?.value;
+        const become  = document.getElementById('ssh-manual-become')?.value;
+        const creds   = {};
+        if (user)   creds.ansible_user = user;
+        if (become) creds.ansible_become_password = become;
+        if (authType === 'password') {
+            const pw = document.getElementById('ssh-manual-password')?.value;
+            if (pw) creds.ansible_password = pw;
+        } else {
+            const key = document.getElementById('ssh-manual-privkey')?.value.trim();
+            if (key) creds.__ssh_private_key_content = key;
+        }
+        return Object.keys(creds).length ? creds : null;
+    }
+
+    // Vault mode
+    const vault    = document.getElementById('ssh-vault-name')?.value;
+    const authType = document.getElementById('ssh-auth-type')?.value;
+    const userKey   = document.getElementById('ssh-user-key')?.value;
+    const pwKey     = document.getElementById('ssh-password-key')?.value;
+    const privKey   = document.getElementById('ssh-privkey-key')?.value;
+    const becomeKey = document.getElementById('ssh-become-key')?.value;
+
+    if (!vault) return null;
+
+    // Get password from session; prompt via modal if not cached
+    let vaultPw = (typeof window.vaultGetSessionPassword === 'function')
+        ? window.vaultGetSessionPassword(vault) : null;
+    if (!vaultPw) {
+        try { vaultPw = await window.vaultPromptUnlock(vault); }
+        catch (e) { return null; }
+    }
+    if (!vaultPw) return null;
+
+    const creds = {};
+    const fetchKey = async (k) => {
+        if (!k) return null;
+        const r = await fetch(`/api/vault/${encodeURIComponent(vault)}/get-key`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({password: vaultPw, key: k}),
+        });
+        if (!r.ok) throw new Error(`Failed to fetch key "${k}" from vault`);
+        return (await r.json()).value;
+    };
+
+    try {
+        if (userKey)   creds.ansible_user                = await fetchKey(userKey);
+        if (becomeKey) creds.ansible_become_password     = await fetchKey(becomeKey);
+        if (authType === 'password' && pwKey) {
+            creds.ansible_password = await fetchKey(pwKey);
+        } else if (authType === 'key' && privKey) {
+            // Pass key content with a special prefix; executor writes it to a temp file
+            creds.__ssh_private_key_content = await fetchKey(privKey);
+        }
+    } catch (e) {
+        showToast(e.message, 'error');
+        return null;
+    }
+
+    return Object.keys(creds).length ? creds : null;
+}
+
+// ============================================================================
+// Patched executePlaybook — injects SSH creds before execution
+// ============================================================================
+const _origExecutePlaybook = executePlaybook;  // save original
+
+async function executePlaybook(event) {
+    if (event) event.preventDefault();
+    if (isExecuting) { showToast('A playbook is already running', 'warning'); return; }
+
+    try {
+        const targets  = getTargetSelection();
+        let   variables = getFormVariables();
+        const checkMode = document.getElementById('check-mode')?.checked || false;
+        const verbose   = parseInt(document.getElementById('verbose')?.value || '0');
+        const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
+        const tags      = _includeTags.size ? [..._includeTags] : null;
+        const skipTags  = _skipTags.size    ? [..._skipTags]    : null;
+
+        // Resolve vault field references (type: vault) — fetch actual values before execution
+        for (const key of Object.keys(variables)) {
+            const val = variables[key];
+            if (typeof val === 'string' && val.startsWith('__vault_ref__:')) {
+                const parts = val.split(':');
+                const vName = parts[1];
+                const vKey  = parts.slice(2).join(':');
+                if (!vName || !vKey) continue;
+                try {
+                    const pw = await window.vaultPromptUnlock(vName);
+                    const r  = await fetch(`/api/vault/${encodeURIComponent(vName)}/get-key`, {
+                        method:  'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body:    JSON.stringify({ password: pw, key: vKey }),
+                    });
+                    const j = await r.json();
+                    if (!r.ok) throw new Error(j.detail || 'Failed to get vault key');
+                    variables[key] = j.value;
+                } catch (e) {
+                    if (e.message !== 'cancelled') showToast(`Vault key (${key}): ${e.message}`, 'error');
+                    return;  // Abort execution
+                }
+            }
+        }
+
+        // Resolve SSH credentials and merge into extra_vars
+        const sshCreds = await _resolveSshCreds();
+        if (sshCreds) {
+            variables = {...variables, ...sshCreds};
+        }
+
+        await runExecution(PLAYBOOK_NAME, PLAYBOOK_MAIN_FILE, targets, variables,
+                           checkMode, verbose, useMasterInventory, tags, skipTags);
+    } catch (err) {
+        console.error('[executePlaybook] Unexpected error:', err);
+        showOutput();
+        appendOutput('\n\n[UI ERROR] Failed to start execution: ' + err.message + '\n\nCheck your browser console (F12) for details.');
+        updateStatus('failed', '0s');
+        document.getElementById('console-footer').style.display = 'flex';
+        isExecuting = false;
+        abortController = null;
+    }
 }
