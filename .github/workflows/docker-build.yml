@@ -1,9 +1,17 @@
 # ============================================================
 # GitHub Actions CI/CD — Auto-build Docker Image on Push
 # ============================================================
-# Triggers on push to main/master branch
+# Triggers on push to main/master/Development branch
 # Automatically increments version (v1.x.x) using semantic versioning
-# Builds and pushes to GitHub Container Registry (ghcr.io)
+# Builds and pushes to Docker Hub
+# ============================================================
+#
+# REQUIRED: Add these secrets in GitHub repo settings:
+#   Settings → Secrets and variables → Actions → New repository secret
+#
+#   DOCKERHUB_USERNAME  - Your Docker Hub username
+#   DOCKERHUB_TOKEN     - Docker Hub Access Token (not password!)
+#                         Create at: https://hub.docker.com/settings/security
 # ============================================================
 
 name: Build & Push Docker Image
@@ -33,8 +41,9 @@ on:
           - major   # v1.0.0 -> v2.0.0
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  REGISTRY: docker.io
+  # Change this to your Docker Hub username/image name
+  IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/ansibleui
 
 jobs:
   # ────────────────────────────────────────────────────────────
@@ -121,9 +130,6 @@ jobs:
     needs: version
     permissions:
       contents: write      # For creating tags
-      packages: write      # For pushing to ghcr.io
-      attestations: write  # For artifact attestation
-      id-token: write      # For OIDC token
     
     steps:
       - name: Checkout code
@@ -132,18 +138,17 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Extract metadata for Docker
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.IMAGE_NAME }}
           tags: |
             # Version tag (v1.2.3)
             type=raw,value=${{ needs.version.outputs.new_tag }}
@@ -175,13 +180,6 @@ jobs:
           git tag -a "${{ needs.version.outputs.new_tag }}" -m "Release ${{ needs.version.outputs.new_tag }}"
           git push origin "${{ needs.version.outputs.new_tag }}"
 
-      - name: Generate artifact attestation
-        uses: actions/attest-build-provenance@v1
-        with:
-          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
-
       # ── Summary ──────────────────────────────────────────────
       - name: Build Summary
         run: |
@@ -190,11 +188,11 @@ jobs:
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| **Version** | \`${{ needs.version.outputs.new_tag }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Image** | \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.version.outputs.new_tag }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Image** | \`${{ env.IMAGE_NAME }}:${{ needs.version.outputs.new_tag }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Digest** | \`${{ steps.push.outputs.digest }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Commit** | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 📥 Pull Command" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.version.outputs.new_tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "docker pull ${{ env.IMAGE_NAME }}:${{ needs.version.outputs.new_tag }}" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
