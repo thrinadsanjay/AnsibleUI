@@ -1,7 +1,10 @@
 # ============================================================
 # Ansible UI — Docker Compose
 #
-# Build the image first:
+# Pull from GitHub Container Registry:
+#   docker pull ghcr.io/thrinadsanjay/ansibleui:latest
+#
+# Or build locally:
 #   docker build -t ansibleui:latest .
 #
 # Then start:
@@ -10,7 +13,9 @@
 
 services:
   ansible-ui:
-    image: ansibleui:latest
+    # Use GitHub Container Registry image (auto-built via CI/CD)
+    # Change 'latest' to specific version like 'v1.2.3' for production
+    image: ghcr.io/thrinadsanjay/ansibleui:${ANSIBLE_UI_VERSION:-latest}
     container_name: ansible-ui
     restart: unless-stopped
 

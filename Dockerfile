@@ -27,9 +27,18 @@ RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 # ============================================================
 FROM python:3.11-slim
 
+# Build arguments for CI/CD versioning
+ARG VERSION=2.0.0
+ARG BUILD_DATE=""
+ARG GIT_SHA=""
+
 LABEL maintainer="AnsibleUI" \
       description="Web-based Ansible Playbook Manager" \
-      version="2.0.0"
+      version="${VERSION}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.source="https://github.com/thrinadsanjay/AnsibleUI"
 
 # ── Environment defaults ─────────────────────────────────────
 ENV PYTHONDONTWRITEBYTECODE=1 \
