@@ -1,12 +1,16 @@
 """
 Role Scanner Module.
 Scans the roles directory to discover available Ansible roles and their metadata.
+Supports both local filesystem and remote SSH server scanning.
 """
 
 import yaml
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, TYPE_CHECKING
 from dataclasses import dataclass, field
+
+if TYPE_CHECKING:
+    from app.core.remote_executor import RemoteExecutor
 
 
 @dataclass
@@ -104,30 +108,61 @@ class RoleScanner:
     - handlers/main.yml: Role handlers
     - templates/: Template files
     - files/: Static files
+    
+    Supports:
+    - Local filesystem scanning (default)
+    - Remote SSH server scanning (when remote_executor is provided)
     """
     
     ROLE_SUBDIRS = ["tasks", "handlers", "defaults", "vars", "meta", "templates", "files"]
     MAIN_FILES = ["main.yml", "main.yaml"]
     
-    def __init__(self, roles_dir: Path):
+    def __init__(self, roles_dir: Path, remote_executor: Optional["RemoteExecutor"] = None):
         self.roles_dir = roles_dir
+        self.remote_executor = remote_executor
         self.roles: Dict[str, Role] = {}
         self._scan()
+
+    @property
+    def is_remote(self) -> bool:
+        """Check if scanning remote server."""
+        return self.remote_executor is not None
     
     def _scan(self) -> None:
         """Scan the roles directory for available roles."""
+        if self.is_remote:
+            self._scan_remote()
+        else:
+            self._scan_local()
+
+    def _scan_local(self) -> None:
+        """Scan local filesystem for roles."""
         if not self.roles_dir.exists():
             self.roles_dir.mkdir(parents=True, exist_ok=True)
             return
         
         for item in self.roles_dir.iterdir():
             if item.is_dir() and not item.name.startswith((".", "_")):
-                role = self._parse_role_dir(item)
+                role = self._parse_role_dir_local(item)
+                if role:
+                    self.roles[role.name] = role
+
+    def _scan_remote(self) -> None:
+        """Scan remote server for roles via SSH."""
+        remote_path = self.remote_executor.roles_path
+        items = self.remote_executor.remote_list_dir(remote_path)
+        
+        for item_name in items:
+            if item_name.startswith((".", "_")):
+                continue
+            item_path = f"{remote_path}/{item_name}"
+            if self.remote_executor.remote_is_dir(item_path):
+                role = self._parse_role_dir_remote(item_name, item_path)
                 if role:
                     self.roles[role.name] = role
     
-    def _is_valid_role(self, role_dir: Path) -> bool:
-        """Check if directory contains a valid Ansible role structure."""
+    def _is_valid_role_local(self, role_dir: Path) -> bool:
+        """Check if local directory contains a valid Ansible role structure."""
         # A valid role should have at least a tasks directory with main.yml
         tasks_dir = role_dir / "tasks"
         if tasks_dir.exists():
@@ -143,10 +178,30 @@ class RoleScanner:
                     return True
         
         return False
+
+    def _is_valid_role_remote(self, role_path: str) -> bool:
+        """Check if remote directory contains a valid Ansible role structure."""
+        # Check tasks/main.yml
+        tasks_path = f"{role_path}/tasks"
+        if self.remote_executor.remote_is_dir(tasks_path):
+            tasks_contents = self.remote_executor.remote_list_dir(tasks_path)
+            for main_file in self.MAIN_FILES:
+                if main_file in tasks_contents:
+                    return True
+        
+        # Check meta/main.yml
+        meta_path = f"{role_path}/meta"
+        if self.remote_executor.remote_is_dir(meta_path):
+            meta_contents = self.remote_executor.remote_list_dir(meta_path)
+            for main_file in self.MAIN_FILES:
+                if main_file in meta_contents:
+                    return True
+        
+        return False
     
-    def _parse_role_dir(self, role_dir: Path) -> Optional[Role]:
-        """Parse a role directory."""
-        if not self._is_valid_role(role_dir):
+    def _parse_role_dir_local(self, role_dir: Path) -> Optional[Role]:
+        """Parse a local role directory."""
+        if not self._is_valid_role_local(role_dir):
             return None
         
         role = Role(
@@ -155,74 +210,143 @@ class RoleScanner:
         )
         
         # Parse meta/main.yml for role metadata
-        self._parse_meta(role, role_dir)
+        self._parse_meta_local(role, role_dir)
         
         # Parse defaults/main.yml for default variables
-        self._parse_defaults(role, role_dir)
+        self._parse_defaults_local(role, role_dir)
         
         # Parse vars/main.yml for additional variables
-        self._parse_vars(role, role_dir)
+        self._parse_vars_local(role, role_dir)
         
         # Parse handlers/main.yml
-        self._parse_handlers(role, role_dir)
+        self._parse_handlers_local(role, role_dir)
         
         # Parse tasks/main.yml for task summary
-        self._parse_tasks(role, role_dir)
+        self._parse_tasks_local(role, role_dir)
         
         # Check for templates and files
         role.has_templates = (role_dir / "templates").exists() and any((role_dir / "templates").iterdir())
         role.has_files = (role_dir / "files").exists() and any((role_dir / "files").iterdir())
         
         return role
+
+    def _parse_role_dir_remote(self, name: str, role_path: str) -> Optional[Role]:
+        """Parse a remote role directory via SSH."""
+        if not self._is_valid_role_remote(role_path):
+            return None
+        
+        role = Role(
+            name=name,
+            path=Path(role_path)  # Store remote path as Path for API compat
+        )
+        
+        # Parse meta/main.yml for role metadata
+        self._parse_meta_remote(role, role_path)
+        
+        # Parse defaults/main.yml for default variables
+        self._parse_defaults_remote(role, role_path)
+        
+        # Parse vars/main.yml for additional variables
+        self._parse_vars_remote(role, role_path)
+        
+        # Parse handlers/main.yml
+        self._parse_handlers_remote(role, role_path)
+        
+        # Parse tasks/main.yml for task summary
+        self._parse_tasks_remote(role, role_path)
+        
+        # Check for templates and files
+        templates_path = f"{role_path}/templates"
+        files_path = f"{role_path}/files"
+        role.has_templates = self.remote_executor.remote_is_dir(templates_path) and len(self.remote_executor.remote_list_dir(templates_path)) > 0
+        role.has_files = self.remote_executor.remote_is_dir(files_path) and len(self.remote_executor.remote_list_dir(files_path)) > 0
+        
+        return role
     
-    def _parse_meta(self, role: Role, role_dir: Path) -> None:
-        """Parse the meta/main.yml file for role metadata."""
-        meta_path = self._find_main_file(role_dir / "meta")
+    def _parse_meta_local(self, role: Role, role_dir: Path) -> None:
+        """Parse the meta/main.yml file from local filesystem."""
+        meta_path = self._find_main_file_local(role_dir / "meta")
         if not meta_path:
             return
         
         try:
             with open(meta_path, "r", encoding="utf-8") as f:
                 meta = yaml.safe_load(f)
-            
-            if not meta:
-                return
-            
-            galaxy_info = meta.get("galaxy_info", {})
-            if galaxy_info:
-                role.description = galaxy_info.get("description")
-                role.author = galaxy_info.get("author")
-                role.license = galaxy_info.get("license")
-                role.min_ansible_version = galaxy_info.get("min_ansible_version")
-                
-                # Parse platforms
-                platforms = galaxy_info.get("platforms", [])
-                role.platforms = [
-                    f"{p.get('name', 'Unknown')} {', '.join(map(str, p.get('versions', [])))}"
-                    for p in platforms if isinstance(p, dict)
-                ]
-            
-            # Parse dependencies
-            dependencies = meta.get("dependencies", [])
-            if dependencies:
-                role.dependencies = [
-                    d if isinstance(d, str) else d.get("role", d.get("name", str(d)))
-                    for d in dependencies
-                ]
-                
+            self._apply_meta(role, meta)
         except Exception as e:
             print(f"Error parsing meta for role {role.name}: {e}")
+
+    def _parse_meta_remote(self, role: Role, role_path: str) -> None:
+        """Parse the meta/main.yml file from remote server."""
+        meta_file_path = self._find_main_file_remote(f"{role_path}/meta")
+        if not meta_file_path:
+            return
+        
+        try:
+            content = self.remote_executor.remote_read_file(meta_file_path)
+            if content:
+                meta = yaml.safe_load(content)
+                self._apply_meta(role, meta)
+        except Exception as e:
+            print(f"Error parsing remote meta for role {role.name}: {e}")
+
+    def _apply_meta(self, role: Role, meta: Optional[Dict]) -> None:
+        """Apply parsed meta data to role object."""
+        if not meta:
+            return
+        
+        galaxy_info = meta.get("galaxy_info", {})
+        if galaxy_info:
+            role.description = galaxy_info.get("description")
+            role.author = galaxy_info.get("author")
+            role.license = galaxy_info.get("license")
+            role.min_ansible_version = galaxy_info.get("min_ansible_version")
+            
+            # Parse platforms
+            platforms = galaxy_info.get("platforms", [])
+            role.platforms = [
+                f"{p.get('name', 'Unknown')} {', '.join(map(str, p.get('versions', [])))}"
+                for p in platforms if isinstance(p, dict)
+            ]
+        
+        # Parse dependencies
+        dependencies = meta.get("dependencies", [])
+        if dependencies:
+            role.dependencies = [
+                d if isinstance(d, str) else d.get("role", d.get("name", str(d)))
+                for d in dependencies
+            ]
     
-    def _parse_defaults(self, role: Role, role_dir: Path) -> None:
-        """Parse the defaults/main.yml file for default variables."""
-        defaults_path = self._find_main_file(role_dir / "defaults")
+    def _parse_defaults_local(self, role: Role, role_dir: Path) -> None:
+        """Parse the defaults/main.yml file from local filesystem."""
+        defaults_path = self._find_main_file_local(role_dir / "defaults")
         if not defaults_path:
             return
         
         try:
             with open(defaults_path, "r", encoding="utf-8") as f:
                 content = f.read()
-                defaults = yaml.safe_load(content)
+            self._apply_defaults(role, content)
+        except Exception as e:
+            print(f"Error parsing defaults for role {role.name}: {e}")
+
+    def _parse_defaults_remote(self, role: Role, role_path: str) -> None:
+        """Parse the defaults/main.yml file from remote server."""
+        defaults_file_path = self._find_main_file_remote(f"{role_path}/defaults")
+        if not defaults_file_path:
+            return
+        
+        try:
+            content = self.remote_executor.remote_read_file(defaults_file_path)
+            if content:
+                self._apply_defaults(role, content)
+        except Exception as e:
+            print(f"Error parsing remote defaults for role {role.name}: {e}")
+
+    def _apply_defaults(self, role: Role, content: str) -> None:
+        """Apply parsed defaults content to role object."""
+        try:
+            defaults = yaml.safe_load(content)
             
             if not defaults or not isinstance(defaults, dict):
                 return
@@ -251,100 +375,147 @@ class RoleScanner:
                     description=comments.get(var_name),
                     required=False
                 ))
-                
         except Exception as e:
-            print(f"Error parsing defaults for role {role.name}: {e}")
+            print(f"Error applying defaults: {e}")
     
-    def _parse_vars(self, role: Role, role_dir: Path) -> None:
-        """Parse the vars/main.yml file for role variables."""
-        vars_path = self._find_main_file(role_dir / "vars")
+    def _parse_vars_local(self, role: Role, role_dir: Path) -> None:
+        """Parse the vars/main.yml file from local filesystem."""
+        vars_path = self._find_main_file_local(role_dir / "vars")
         if not vars_path:
             return
         
         try:
             with open(vars_path, "r", encoding="utf-8") as f:
                 vars_data = yaml.safe_load(f)
-            
-            if not vars_data or not isinstance(vars_data, dict):
-                return
-            
-            # Add vars that aren't already in defaults
-            existing_names = {v.name for v in role.variables}
-            
-            for var_name, var_value in vars_data.items():
-                if var_name not in existing_names:
-                    role.variables.append(RoleVariable(
-                        name=var_name,
-                        default=var_value,
-                        required=False
-                    ))
-                    
+            self._apply_vars(role, vars_data)
         except Exception as e:
             print(f"Error parsing vars for role {role.name}: {e}")
+
+    def _parse_vars_remote(self, role: Role, role_path: str) -> None:
+        """Parse the vars/main.yml file from remote server."""
+        vars_file_path = self._find_main_file_remote(f"{role_path}/vars")
+        if not vars_file_path:
+            return
+        
+        try:
+            content = self.remote_executor.remote_read_file(vars_file_path)
+            if content:
+                vars_data = yaml.safe_load(content)
+                self._apply_vars(role, vars_data)
+        except Exception as e:
+            print(f"Error parsing remote vars for role {role.name}: {e}")
+
+    def _apply_vars(self, role: Role, vars_data: Optional[Dict]) -> None:
+        """Apply parsed vars data to role object."""
+        if not vars_data or not isinstance(vars_data, dict):
+            return
+        
+        # Add vars that aren't already in defaults
+        existing_names = {v.name for v in role.variables}
+        
+        for var_name, var_value in vars_data.items():
+            if var_name not in existing_names:
+                role.variables.append(RoleVariable(
+                    name=var_name,
+                    default=var_value,
+                    required=False
+                ))
     
-    def _parse_handlers(self, role: Role, role_dir: Path) -> None:
-        """Parse the handlers/main.yml file."""
-        handlers_path = self._find_main_file(role_dir / "handlers")
+    def _parse_handlers_local(self, role: Role, role_dir: Path) -> None:
+        """Parse the handlers/main.yml file from local filesystem."""
+        handlers_path = self._find_main_file_local(role_dir / "handlers")
         if not handlers_path:
             return
         
         try:
             with open(handlers_path, "r", encoding="utf-8") as f:
                 handlers = yaml.safe_load(f)
-            
-            if not handlers or not isinstance(handlers, list):
-                return
-            
-            for handler in handlers:
-                if isinstance(handler, dict):
-                    role.handlers.append(RoleHandler(
-                        name=handler.get("name", "Unnamed handler"),
-                        listen=handler.get("listen")
-                    ))
-                    
+            self._apply_handlers(role, handlers)
         except Exception as e:
             print(f"Error parsing handlers for role {role.name}: {e}")
+
+    def _parse_handlers_remote(self, role: Role, role_path: str) -> None:
+        """Parse the handlers/main.yml file from remote server."""
+        handlers_file_path = self._find_main_file_remote(f"{role_path}/handlers")
+        if not handlers_file_path:
+            return
+        
+        try:
+            content = self.remote_executor.remote_read_file(handlers_file_path)
+            if content:
+                handlers = yaml.safe_load(content)
+                self._apply_handlers(role, handlers)
+        except Exception as e:
+            print(f"Error parsing remote handlers for role {role.name}: {e}")
+
+    def _apply_handlers(self, role: Role, handlers: Optional[List]) -> None:
+        """Apply parsed handlers data to role object."""
+        if not handlers or not isinstance(handlers, list):
+            return
+        
+        for handler in handlers:
+            if isinstance(handler, dict):
+                role.handlers.append(RoleHandler(
+                    name=handler.get("name", "Unnamed handler"),
+                    listen=handler.get("listen")
+                ))
     
-    def _parse_tasks(self, role: Role, role_dir: Path) -> None:
-        """Parse the tasks/main.yml file for task summary."""
-        tasks_path = self._find_main_file(role_dir / "tasks")
+    def _parse_tasks_local(self, role: Role, role_dir: Path) -> None:
+        """Parse the tasks/main.yml file from local filesystem."""
+        tasks_path = self._find_main_file_local(role_dir / "tasks")
         if not tasks_path:
             return
         
         try:
             with open(tasks_path, "r", encoding="utf-8") as f:
                 tasks = yaml.safe_load(f)
-            
-            if not tasks or not isinstance(tasks, list):
-                return
-            
-            # Limit to first 10 tasks for summary
-            for task in tasks[:10]:
-                if isinstance(task, dict):
-                    task_name = task.get("name", "Unnamed task")
-                    
-                    # Find the module being used
-                    module = None
-                    skip_keys = {"name", "when", "register", "become", "become_user", 
-                                "notify", "tags", "vars", "loop", "with_items", 
-                                "with_dict", "block", "rescue", "always", "include_tasks",
-                                "import_tasks", "include_role", "import_role"}
-                    
-                    for key in task.keys():
-                        if key not in skip_keys:
-                            module = key
-                            break
-                    
-                    role.tasks_summary.append(RoleTask(
-                        name=task_name,
-                        module=module
-                    ))
-                    
+            self._apply_tasks(role, tasks)
         except Exception as e:
             print(f"Error parsing tasks for role {role.name}: {e}")
+
+    def _parse_tasks_remote(self, role: Role, role_path: str) -> None:
+        """Parse the tasks/main.yml file from remote server."""
+        tasks_file_path = self._find_main_file_remote(f"{role_path}/tasks")
+        if not tasks_file_path:
+            return
+        
+        try:
+            content = self.remote_executor.remote_read_file(tasks_file_path)
+            if content:
+                tasks = yaml.safe_load(content)
+                self._apply_tasks(role, tasks)
+        except Exception as e:
+            print(f"Error parsing remote tasks for role {role.name}: {e}")
+
+    def _apply_tasks(self, role: Role, tasks: Optional[List]) -> None:
+        """Apply parsed tasks data to role object."""
+        if not tasks or not isinstance(tasks, list):
+            return
+        
+        # Limit to first 10 tasks for summary
+        for task in tasks[:10]:
+            if isinstance(task, dict):
+                task_name = task.get("name", "Unnamed task")
+                
+                # Find the module being used
+                module = None
+                skip_keys = {"name", "when", "register", "become", "become_user", 
+                            "notify", "tags", "vars", "loop", "with_items", 
+                            "with_dict", "block", "rescue", "always", "include_tasks",
+                            "import_tasks", "include_role", "import_role"}
+                
+                for key in task.keys():
+                    if key not in skip_keys:
+                        module = key
+                        break
+                
+                role.tasks_summary.append(RoleTask(
+                    name=task_name,
+                    module=module
+                ))
     
-    def _find_main_file(self, directory: Path) -> Optional[Path]:
-        """Find the main.yml or main.yaml file in a directory."""
+    def _find_main_file_local(self, directory: Path) -> Optional[Path]:
+        """Find the main.yml or main.yaml file in a local directory."""
         if not directory.exists():
             return None
         
@@ -352,6 +523,18 @@ class RoleScanner:
             path = directory / main_file
             if path.exists():
                 return path
+        
+        return None
+
+    def _find_main_file_remote(self, directory: str) -> Optional[str]:
+        """Find the main.yml or main.yaml file in a remote directory."""
+        if not self.remote_executor.remote_is_dir(directory):
+            return None
+        
+        contents = self.remote_executor.remote_list_dir(directory)
+        for main_file in self.MAIN_FILES:
+            if main_file in contents:
+                return f"{directory}/{main_file}"
         
         return None
     

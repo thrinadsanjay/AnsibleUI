@@ -1,12 +1,16 @@
 """
 Playbook Scanner Module.
 Scans the playbooks directory to discover available playbooks and their schemas.
+Supports both local filesystem and remote SSH server scanning.
 """
 
 import yaml
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, TYPE_CHECKING
 from dataclasses import dataclass, field
+
+if TYPE_CHECKING:
+    from .remote_executor import RemoteExecutor
 
 
 @dataclass
@@ -87,30 +91,61 @@ class PlaybookScanner:
     Looks for:
     - main.yml: The main playbook entry point
     - ui_schema.yml: Optional UI form schema definition
+    
+    Supports:
+    - Local filesystem scanning (default)
+    - Remote SSH server scanning (when remote_executor is provided)
     """
     
     SCHEMA_FILE = "ui_schema.yml"
     MAIN_FILES = ["main.yml", "main.yaml", "site.yml", "site.yaml", "playbook.yml", "playbook.yaml"]
     
-    def __init__(self, playbooks_dir: Path):
+    def __init__(self, playbooks_dir: Path, remote_executor: Optional["RemoteExecutor"] = None):
         self.playbooks_dir = playbooks_dir
+        self.remote_executor = remote_executor
         self.playbooks: Dict[str, Playbook] = {}
         self._scan()
+
+    @property
+    def is_remote(self) -> bool:
+        """Check if scanning remote server."""
+        return self.remote_executor is not None
     
     def _scan(self) -> None:
         """Scan the playbooks directory for available playbooks."""
+        if self.is_remote:
+            self._scan_remote()
+        else:
+            self._scan_local()
+
+    def _scan_local(self) -> None:
+        """Scan local filesystem for playbooks."""
         if not self.playbooks_dir.exists():
             self.playbooks_dir.mkdir(parents=True, exist_ok=True)
             return
         
         for item in self.playbooks_dir.iterdir():
             if item.is_dir() and not item.name.startswith((".", "_", "vars", "inventory")):
-                playbook = self._parse_playbook_dir(item)
+                playbook = self._parse_playbook_dir_local(item)
+                if playbook:
+                    self.playbooks[playbook.name] = playbook
+
+    def _scan_remote(self) -> None:
+        """Scan remote server for playbooks via SSH."""
+        remote_path = self.remote_executor.playbooks_path
+        items = self.remote_executor.remote_list_dir(remote_path)
+        
+        for item_name in items:
+            if item_name.startswith((".", "_", "vars", "inventory")):
+                continue
+            item_path = f"{remote_path}/{item_name}"
+            if self.remote_executor.remote_is_dir(item_path):
+                playbook = self._parse_playbook_dir_remote(item_name, item_path)
                 if playbook:
                     self.playbooks[playbook.name] = playbook
     
-    def _parse_playbook_dir(self, playbook_dir: Path) -> Optional[Playbook]:
-        """Parse a playbook directory."""
+    def _parse_playbook_dir_local(self, playbook_dir: Path) -> Optional[Playbook]:
+        """Parse a local playbook directory."""
         # Find main playbook file
         main_file = None
         for filename in self.MAIN_FILES:
@@ -135,61 +170,107 @@ class PlaybookScanner:
         # Parse UI schema if exists
         schema_path = playbook_dir / self.SCHEMA_FILE
         if schema_path.exists():
-            self._parse_schema(playbook, schema_path)
+            self._parse_schema_local(playbook, schema_path)
+        
+        return playbook
+
+    def _parse_playbook_dir_remote(self, name: str, remote_path: str) -> Optional[Playbook]:
+        """Parse a remote playbook directory via SSH."""
+        # List directory contents
+        contents = self.remote_executor.remote_list_dir(remote_path)
+        
+        # Find main playbook file
+        main_file = None
+        for filename in self.MAIN_FILES:
+            if filename in contents:
+                main_file = filename
+                break
+        
+        if not main_file:
+            # Check for any .yml or .yaml file
+            yml_files = [f for f in contents if f.endswith((".yml", ".yaml"))]
+            if yml_files:
+                main_file = yml_files[0]
+            else:
+                return None
+        
+        playbook = Playbook(
+            name=name,
+            path=Path(remote_path),  # Store remote path as Path for API compat
+            main_file=main_file
+        )
+        
+        # Parse UI schema if exists
+        if self.SCHEMA_FILE in contents:
+            schema_path = f"{remote_path}/{self.SCHEMA_FILE}"
+            self._parse_schema_remote(playbook, schema_path)
         
         return playbook
     
-    def _parse_schema(self, playbook: Playbook, schema_path: Path) -> None:
-        """Parse the UI schema file."""
+    def _parse_schema_local(self, playbook: Playbook, schema_path: Path) -> None:
+        """Parse the UI schema file from local filesystem."""
         try:
             with open(schema_path, "r", encoding="utf-8") as f:
                 schema = yaml.safe_load(f)
-            
-            if not schema:
-                return
-            
-            # Parse description
-            playbook.description = schema.get("description", "")
-            
-            # Parse fields
-            fields_data = schema.get("fields", [])
-            for field_data in fields_data:
-                field = PlaybookField(
-                    name=field_data.get("name", ""),
-                    field_type=field_data.get("type", "text"),
-                    required=field_data.get("required", False),
-                    label=field_data.get("label"),
-                    default=field_data.get("default"),
-                    options=field_data.get("options", []),
-                    placeholder=field_data.get("placeholder"),
-                    description=field_data.get("description")
-                )
-                if field.name:
-                    playbook.fields.append(field)
-            
-            # Parse actions
-            actions_data = schema.get("actions", [])
-            for action_data in actions_data:
-                action = PlaybookAction(
-                    name=action_data.get("name", ""),
-                    label=action_data.get("label", ""),
-                    playbook_file=action_data.get("playbook_file", ""),
-                    icon=action_data.get("icon"),
-                    confirm=action_data.get("confirm", False),
-                    confirm_message=action_data.get("confirm_message")
-                )
-                if action.name and action.playbook_file:
-                    playbook.actions.append(action)
-            
-            # Parse main file override
-            if "main_file" in schema:
-                playbook.main_file = schema["main_file"]
-                
+            self._apply_schema(playbook, schema)
         except yaml.YAMLError as e:
             print(f"Error parsing schema for {playbook.name}: {e}")
         except Exception as e:
             print(f"Unexpected error parsing schema for {playbook.name}: {e}")
-    
+
+    def _parse_schema_remote(self, playbook: Playbook, schema_path: str) -> None:
+        """Parse the UI schema file from remote server via SSH."""
+        try:
+            content = self.remote_executor.remote_read_file(schema_path)
+            if content:
+                schema = yaml.safe_load(content)
+                self._apply_schema(playbook, schema)
+        except yaml.YAMLError as e:
+            print(f"Error parsing remote schema for {playbook.name}: {e}")
+        except Exception as e:
+            print(f"Unexpected error parsing remote schema for {playbook.name}: {e}")
+
+    def _apply_schema(self, playbook: Playbook, schema: Optional[Dict]) -> None:
+        """Apply parsed schema data to playbook object."""
+        if not schema:
+            return
+        
+        # Parse description
+        playbook.description = schema.get("description", "")
+        
+        # Parse fields
+        fields_data = schema.get("fields", [])
+        for field_data in fields_data:
+            field = PlaybookField(
+                name=field_data.get("name", ""),
+                field_type=field_data.get("type", "text"),
+                required=field_data.get("required", False),
+                label=field_data.get("label"),
+                default=field_data.get("default"),
+                options=field_data.get("options", []),
+                placeholder=field_data.get("placeholder"),
+                description=field_data.get("description")
+            )
+            if field.name:
+                playbook.fields.append(field)
+        
+        # Parse actions
+        actions_data = schema.get("actions", [])
+        for action_data in actions_data:
+            action = PlaybookAction(
+                name=action_data.get("name", ""),
+                label=action_data.get("label", ""),
+                playbook_file=action_data.get("playbook_file", ""),
+                icon=action_data.get("icon"),
+                confirm=action_data.get("confirm", False),
+                confirm_message=action_data.get("confirm_message")
+            )
+            if action.name and action.playbook_file:
+                playbook.actions.append(action)
+        
+        # Parse main file override
+        if "main_file" in schema:
+            playbook.main_file = schema["main_file"]
     def get_all_playbooks(self) -> List[Dict]:
         """Get all discovered playbooks as a list of dictionaries."""
         return [

@@ -43,7 +43,7 @@ on:
 env:
   REGISTRY: docker.io
   # Change this to your Docker Hub username/image name
-  IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/ansibleui
+  IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/ansible-orchestrator-ui
 
 jobs:
   # ────────────────────────────────────────────────────────────

@@ -81,38 +81,12 @@ async def lifespan(app: FastAPI):
     init_db()
     print("Database initialized with default roles")
     
-    # Initialize playbook scanner
-    print(f"Scanning playbooks directory: {settings.playbooks_path}")
-    scanner = PlaybookScanner(settings.playbooks_path)
-    set_scanner(scanner)
-    print(f"Found {len(scanner.playbooks)} playbooks")
-    
-    # Initialize role scanner
-    print(f"Scanning roles directory: {settings.roles_path}")
-    role_scanner = RoleScanner(settings.roles_path)
-    set_role_scanner(role_scanner)
-    print(f"Found {len(role_scanner.roles)} roles")
-    
-    # Initialize inventory parser
-    try:
-        print(f"Parsing inventory file: {settings.inventory_path}")
-        parser = InventoryParser(settings.inventory_path)
-        set_parser(parser)
-        print(f"Found {len(parser.hosts)} hosts and {len(parser.groups)} groups")
-    except FileNotFoundError:
-        print(f"Warning: Inventory file not found at {settings.inventory_path}")
-        print("Creating empty inventory...")
-        # Create empty inventory file
-        settings.inventory_path.parent.mkdir(parents=True, exist_ok=True)
-        settings.inventory_path.write_text("# Ansible Inventory\n[all]\n")
-        parser = InventoryParser(settings.inventory_path)
-        set_parser(parser)
-    
-    # Initialize executor (local or remote)
+    # Initialize executor first (needed for remote scanning)
+    remote_exec = None
     if settings.ansible_remote_enabled and settings.ansible_remote_host:
         print(f"Configuring REMOTE Ansible execution on: {settings.ansible_remote_host}")
         try:
-            executor = RemoteExecutor(
+            remote_exec = RemoteExecutor(
                 host=settings.ansible_remote_host,
                 port=settings.ansible_remote_port,
                 username=settings.ansible_remote_user,
@@ -122,12 +96,14 @@ async def lifespan(app: FastAPI):
                 timeout=settings.ansible_timeout
             )
             # Test connection
-            conn_test = executor.test_connection()
+            conn_test = remote_exec.test_connection()
             if conn_test["status"] == "connected":
                 print(f"Remote Ansible server connected: {conn_test.get('ansible_version', 'unknown')}")
+                executor = remote_exec
             else:
                 print(f"Warning: Remote connection test failed: {conn_test.get('error', 'unknown error')}")
                 print("Falling back to local execution...")
+                remote_exec = None
                 executor = PlaybookExecutor(
                     playbooks_dir=settings.playbooks_path,
                     inventory_path=settings.inventory_path,
@@ -135,6 +111,7 @@ async def lifespan(app: FastAPI):
                 )
         except ImportError as e:
             print(f"Warning: Remote execution unavailable ({e}). Using local execution.")
+            remote_exec = None
             executor = PlaybookExecutor(
                 playbooks_dir=settings.playbooks_path,
                 inventory_path=settings.inventory_path,
@@ -147,6 +124,47 @@ async def lifespan(app: FastAPI):
             inventory_path=settings.inventory_path,
             timeout=settings.ansible_timeout
         )
+    
+    # Initialize playbook scanner (local or remote)
+    if remote_exec:
+        print(f"Scanning REMOTE playbooks: {remote_exec.playbooks_path}")
+        scanner = PlaybookScanner(settings.playbooks_path, remote_executor=remote_exec)
+    else:
+        print(f"Scanning LOCAL playbooks: {settings.playbooks_path}")
+        scanner = PlaybookScanner(settings.playbooks_path)
+    set_scanner(scanner)
+    print(f"Found {len(scanner.playbooks)} playbooks")
+    
+    # Initialize role scanner (local or remote)
+    if remote_exec:
+        print(f"Scanning REMOTE roles: {remote_exec.roles_path}")
+        role_scanner = RoleScanner(settings.roles_path, remote_executor=remote_exec)
+    else:
+        print(f"Scanning LOCAL roles: {settings.roles_path}")
+        role_scanner = RoleScanner(settings.roles_path)
+    set_role_scanner(role_scanner)
+    print(f"Found {len(role_scanner.roles)} roles")
+    
+    # Initialize inventory parser (local or remote)
+    if remote_exec:
+        print(f"Parsing REMOTE inventory: {remote_exec.inventory_path}")
+        parser = InventoryParser(settings.inventory_path, remote_executor=remote_exec)
+        set_parser(parser)
+        print(f"Found {len(parser.hosts)} hosts and {len(parser.groups)} groups")
+    else:
+        try:
+            print(f"Parsing LOCAL inventory: {settings.inventory_path}")
+            parser = InventoryParser(settings.inventory_path)
+            set_parser(parser)
+            print(f"Found {len(parser.hosts)} hosts and {len(parser.groups)} groups")
+        except FileNotFoundError:
+            print(f"Warning: Inventory file not found at {settings.inventory_path}")
+            print("Creating empty inventory...")
+            # Create empty inventory file
+            settings.inventory_path.parent.mkdir(parents=True, exist_ok=True)
+            settings.inventory_path.write_text("# Ansible Inventory\n[all]\n")
+            parser = InventoryParser(settings.inventory_path)
+            set_parser(parser)
     
     set_executor(executor)
     # Also inject into schedules so scheduled jobs can call the executor
@@ -183,6 +201,7 @@ _show_pro_tools = os.environ.get("SHOW_PRO_TOOLS",  "false").lower() in ("1", "t
 def _license_globals() -> dict:
     """Return fresh license globals on every render (reloads are reflected immediately)."""
     lm = LicenseManager.get()
+    current_settings = settings_manager.get()
     return {
         "license_type":    lm.license_type,
         "license_is_pro":  lm.is_pro,
@@ -193,6 +212,10 @@ def _license_globals() -> dict:
         "NORMAL_FEATURES": NORMAL_FEATURES,
         "PRO_FEATURES":    PRO_FEATURES,
         "FEATURE_LABELS":  FEATURE_LABELS,
+        # Execution mode
+        "is_remote_mode":  current_settings.execution_mode == "remote",
+        "execution_mode":  current_settings.execution_mode,
+        "remote_host":     current_settings.remote_host if current_settings.execution_mode == "remote" else None,
     }
 
 # Patch templates to auto-inject license globals on every render

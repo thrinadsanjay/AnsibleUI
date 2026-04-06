@@ -1,12 +1,16 @@
 """
 Inventory Parser Module.
 Parses Ansible INI-style inventory files to extract hosts and groups.
+Supports both local filesystem and remote SSH server.
 """
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, TYPE_CHECKING
 from dataclasses import dataclass, field
+
+if TYPE_CHECKING:
+    from app.core.remote_executor import RemoteExecutor
 
 
 @dataclass
@@ -42,20 +46,46 @@ class InventoryParser:
     - Group definitions [groupname]
     - Group children [groupname:children]
     - Group variables [groupname:vars]
+    - Local filesystem and remote SSH server
     """
     
-    def __init__(self, inventory_path: Path):
+    def __init__(self, inventory_path: Path, remote_executor: Optional["RemoteExecutor"] = None):
         self.inventory_path = inventory_path
+        self.remote_executor = remote_executor
         self.hosts: Dict[str, Host] = {}
         self.groups: Dict[str, HostGroup] = {}
         self._parse()
+
+    @property
+    def is_remote(self) -> bool:
+        """Check if parsing remote inventory."""
+        return self.remote_executor is not None
     
     def _parse(self) -> None:
         """Parse the inventory file."""
-        if not self.inventory_path.exists():
-            raise FileNotFoundError(f"Inventory file not found: {self.inventory_path}")
+        if self.is_remote:
+            content = self._get_remote_content()
+        else:
+            content = self._get_local_content()
         
-        content = self.inventory_path.read_text(encoding="utf-8")
+        if not content:
+            return
+        
+        self._parse_content(content)
+
+    def _get_local_content(self) -> Optional[str]:
+        """Read inventory content from local filesystem."""
+        if not self.inventory_path.exists():
+            return None
+        return self.inventory_path.read_text(encoding="utf-8")
+
+    def _get_remote_content(self) -> Optional[str]:
+        """Read inventory content from remote server."""
+        remote_path = self.remote_executor.inventory_path
+        return self.remote_executor.remote_read_file(remote_path)
+
+    def _parse_content(self, content: str) -> None:
+        """Parse inventory content."""
         lines = content.splitlines()
         
         current_section = None

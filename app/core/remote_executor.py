@@ -259,7 +259,78 @@ class RemoteExecutor:
             return [p.strip() for p in output.split("\n") if p.strip()]
         except Exception:
             return []
-    
+
+    # =========================================================================
+    # Remote Filesystem API — used by PlaybookScanner, InventoryParser, etc.
+    # =========================================================================
+
+    def remote_path_exists(self, path: str) -> bool:
+        """Check if a path exists on the remote server."""
+        try:
+            client = self._get_client()
+            cmd = f"test -e {path} && echo yes || echo no"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
+            return stdout.read().decode().strip() == "yes"
+        except Exception:
+            return False
+
+    def remote_is_dir(self, path: str) -> bool:
+        """Check if a path is a directory on the remote server."""
+        try:
+            client = self._get_client()
+            cmd = f"test -d {path} && echo yes || echo no"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
+            return stdout.read().decode().strip() == "yes"
+        except Exception:
+            return False
+
+    def remote_list_dir(self, path: str) -> List[str]:
+        """List directory contents on the remote server."""
+        try:
+            client = self._get_client()
+            cmd = f"ls -1 {path} 2>/dev/null"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
+            output = stdout.read().decode("utf-8", errors="replace")
+            return [item.strip() for item in output.split("\n") if item.strip()]
+        except Exception:
+            return []
+
+    def remote_read_file(self, path: str) -> Optional[str]:
+        """Read file contents from the remote server."""
+        try:
+            client = self._get_client()
+            cmd = f"cat {path} 2>/dev/null"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
+            return stdout.read().decode("utf-8", errors="replace")
+        except Exception:
+            return None
+
+    def remote_glob(self, pattern: str) -> List[str]:
+        """Glob pattern match on the remote server, returns full paths."""
+        try:
+            client = self._get_client()
+            cmd = f"ls -d {pattern} 2>/dev/null"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
+            output = stdout.read().decode("utf-8", errors="replace")
+            return [p.strip() for p in output.split("\n") if p.strip()]
+        except Exception:
+            return []
+
+    @property
+    def playbooks_path(self) -> str:
+        """Remote playbooks directory path."""
+        return f"{self.remote_base_path}/playbooks"
+
+    @property
+    def roles_path(self) -> str:
+        """Remote roles directory path."""
+        return f"{self.remote_base_path}/roles"
+
+    @property
+    def inventory_path(self) -> str:
+        """Remote inventory file path."""
+        return f"{self.remote_base_path}/inventory/inventory.ini"
+
     def get_execution(self, execution_id: str) -> Optional[ExecutionResult]:
         """Get execution result by ID."""
         return self.executions.get(execution_id)
