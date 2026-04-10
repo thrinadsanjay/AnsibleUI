@@ -40,7 +40,12 @@ class RemoteExecutor:
         key_file: Optional[str] = None,
         password: Optional[str] = None,
         remote_base_path: str = "/opt/ansible",
-        timeout: int = 300
+        timeout: int = 300,
+        # Configurable directory structure (relative to remote_base_path)
+        playbooks_dir: str = "playbooks",
+        roles_dir: str = "roles",
+        inventory_file: str = "inventory/inventory.ini",
+        group_vars_file: str = "vars/group_vars.yml",
     ):
         if not PARAMIKO_AVAILABLE:
             raise ImportError("paramiko is required for remote execution. Install with: pip install paramiko")
@@ -53,6 +58,12 @@ class RemoteExecutor:
         self.remote_base_path = remote_base_path
         self.timeout = timeout
         self.executions: Dict[str, ExecutionResult] = {}
+        
+        # Configurable paths (relative to base)
+        self._playbooks_dir = playbooks_dir
+        self._roles_dir = roles_dir
+        self._inventory_file = inventory_file
+        self._group_vars_file = group_vars_file
         
         self._client: Optional[paramiko.SSHClient] = None
     
@@ -330,17 +341,22 @@ class RemoteExecutor:
     @property
     def playbooks_path(self) -> str:
         """Remote playbooks directory path."""
-        return f"{self.remote_base_path}/playbooks"
+        return f"{self.remote_base_path}/{self._playbooks_dir}"
 
     @property
     def roles_path(self) -> str:
         """Remote roles directory path."""
-        return f"{self.remote_base_path}/roles"
+        return f"{self.remote_base_path}/{self._roles_dir}"
 
     @property
     def inventory_path(self) -> str:
         """Remote inventory file path."""
-        return f"{self.remote_base_path}/inventory/inventory.ini"
+        return f"{self.remote_base_path}/{self._inventory_file}"
+
+    @property
+    def group_vars_path(self) -> str:
+        """Remote group vars file path."""
+        return f"{self.remote_base_path}/{self._group_vars_file}"
 
     def get_execution(self, execution_id: str) -> Optional[ExecutionResult]:
         """Get execution result by ID."""

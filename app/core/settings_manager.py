@@ -16,9 +16,10 @@ class AnsibleSettings:
     # Execution mode
     execution_mode: str = "local"  # "local" or "remote"
     
-    # Local settings
+    # Local settings (also used as relative paths for remote)
     local_base_path: str = "./ansible_data"
     local_playbooks_dir: str = "playbooks"
+    local_roles_dir: str = "roles"
     local_inventory_file: str = "inventory/inventory.ini"
     local_group_vars_file: str = "vars/group_vars.yml"
     
@@ -31,6 +32,11 @@ class AnsibleSettings:
     remote_key_content: str = ""  # Store key content directly (encrypted)
     remote_password: str = ""
     remote_base_path: str = "/opt/ansible"
+    # Remote directory overrides (if different from local_* settings)
+    remote_playbooks_dir: str = ""  # Empty = use local_playbooks_dir
+    remote_roles_dir: str = ""      # Empty = use local_roles_dir
+    remote_inventory_file: str = "" # Empty = use local_inventory_file
+    remote_group_vars_file: str = "" # Empty = use local_group_vars_file
     
     # Execution settings
     ansible_timeout: int = 300

@@ -93,7 +93,12 @@ async def lifespan(app: FastAPI):
                 key_file=settings.ansible_remote_key_file or None,
                 password=settings.ansible_remote_password or None,
                 remote_base_path=settings.ansible_remote_base_path,
-                timeout=settings.ansible_timeout
+                timeout=settings.ansible_timeout,
+                # Pass directory structure settings
+                playbooks_dir=settings.playbooks_dir,
+                roles_dir=settings.roles_dir,
+                inventory_file=settings.inventory_file,
+                group_vars_file=settings.group_vars_file,
             )
             # Test connection
             conn_test = remote_exec.test_connection()

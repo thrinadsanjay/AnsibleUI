@@ -163,6 +163,14 @@ async def apply_settings(user: str = Depends(get_current_user)) -> Dict[str, Any
         
         if is_remote:
             print(f"[Settings] Applying REMOTE mode: {ui_settings.remote_host}")
+            # Use remote-specific dirs if set, otherwise fall back to local settings
+            playbooks_dir = ui_settings.remote_playbooks_dir or ui_settings.local_playbooks_dir or "playbooks"
+            roles_dir = ui_settings.remote_roles_dir or ui_settings.local_roles_dir or "roles"
+            inventory_file = ui_settings.remote_inventory_file or ui_settings.local_inventory_file or "inventory/inventory.ini"
+            group_vars_file = ui_settings.remote_group_vars_file or ui_settings.local_group_vars_file or "vars/group_vars.yml"
+            
+            print(f"[Settings] Remote paths: base={ui_settings.remote_base_path}, playbooks={playbooks_dir}, inventory={inventory_file}")
+            
             remote_exec = RemoteExecutor(
                 host=ui_settings.remote_host,
                 port=ui_settings.remote_port,
@@ -170,7 +178,12 @@ async def apply_settings(user: str = Depends(get_current_user)) -> Dict[str, Any
                 key_file=ui_settings.remote_key_path or None,
                 password=ui_settings.remote_password or None,
                 remote_base_path=ui_settings.remote_base_path,
-                timeout=ui_settings.ansible_timeout
+                timeout=ui_settings.ansible_timeout,
+                # Pass directory structure
+                playbooks_dir=playbooks_dir,
+                roles_dir=roles_dir,
+                inventory_file=inventory_file,
+                group_vars_file=group_vars_file,
             )
             # Test connection
             conn_test = remote_exec.test_connection()
