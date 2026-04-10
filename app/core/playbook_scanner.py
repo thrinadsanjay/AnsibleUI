@@ -132,17 +132,26 @@ class PlaybookScanner:
 
     def _scan_remote(self) -> None:
         """Scan remote server for playbooks via SSH."""
-        remote_path = self.remote_executor.playbooks_path
-        items = self.remote_executor.remote_list_dir(remote_path)
-        
-        for item_name in items:
-            if item_name.startswith((".", "_", "vars", "inventory")):
-                continue
-            item_path = f"{remote_path}/{item_name}"
-            if self.remote_executor.remote_is_dir(item_path):
-                playbook = self._parse_playbook_dir_remote(item_name, item_path)
-                if playbook:
-                    self.playbooks[playbook.name] = playbook
+        try:
+            remote_path = self.remote_executor.playbooks_path
+            print(f"[PlaybookScanner] Scanning remote path: {remote_path}")
+            items = self.remote_executor.remote_list_dir(remote_path)
+            print(f"[PlaybookScanner] Found {len(items)} items: {items}")
+            
+            for item_name in items:
+                if item_name.startswith((".", "_", "vars", "inventory")):
+                    continue
+                item_path = f"{remote_path}/{item_name}"
+                if self.remote_executor.remote_is_dir(item_path):
+                    print(f"[PlaybookScanner] Parsing playbook dir: {item_path}")
+                    playbook = self._parse_playbook_dir_remote(item_name, item_path)
+                    if playbook:
+                        self.playbooks[playbook.name] = playbook
+                        print(f"[PlaybookScanner] Added playbook: {playbook.name}")
+        except Exception as e:
+            print(f"[PlaybookScanner] ERROR scanning remote: {e}")
+            import traceback
+            traceback.print_exc()
     
     def _parse_playbook_dir_local(self, playbook_dir: Path) -> Optional[Playbook]:
         """Parse a local playbook directory."""

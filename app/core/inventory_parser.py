@@ -81,8 +81,20 @@ class InventoryParser:
 
     def _get_remote_content(self) -> Optional[str]:
         """Read inventory content from remote server."""
-        remote_path = self.remote_executor.inventory_path
-        return self.remote_executor.remote_read_file(remote_path)
+        try:
+            remote_path = self.remote_executor.inventory_path
+            print(f"[InventoryParser] Reading remote inventory: {remote_path}")
+            content = self.remote_executor.remote_read_file(remote_path)
+            if content:
+                print(f"[InventoryParser] Got {len(content)} bytes from remote inventory")
+            else:
+                print(f"[InventoryParser] WARNING: No content from remote inventory")
+            return content
+        except Exception as e:
+            print(f"[InventoryParser] ERROR reading remote inventory: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
 
     def _parse_content(self, content: str) -> None:
         """Parse inventory content."""

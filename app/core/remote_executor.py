@@ -270,8 +270,11 @@ class RemoteExecutor:
             client = self._get_client()
             cmd = f"test -e {path} && echo yes || echo no"
             stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
-            return stdout.read().decode().strip() == "yes"
-        except Exception:
+            result = stdout.read().decode().strip() == "yes"
+            print(f"[RemoteExecutor] path_exists({path}) = {result}")
+            return result
+        except Exception as e:
+            print(f"[RemoteExecutor] path_exists({path}) ERROR: {e}")
             return False
 
     def remote_is_dir(self, path: str) -> bool:
@@ -280,8 +283,10 @@ class RemoteExecutor:
             client = self._get_client()
             cmd = f"test -d {path} && echo yes || echo no"
             stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
-            return stdout.read().decode().strip() == "yes"
-        except Exception:
+            result = stdout.read().decode().strip() == "yes"
+            return result
+        except Exception as e:
+            print(f"[RemoteExecutor] is_dir({path}) ERROR: {e}")
             return False
 
     def remote_list_dir(self, path: str) -> List[str]:
@@ -291,8 +296,11 @@ class RemoteExecutor:
             cmd = f"ls -1 {path} 2>/dev/null"
             stdin, stdout, stderr = client.exec_command(cmd, timeout=10)
             output = stdout.read().decode("utf-8", errors="replace")
-            return [item.strip() for item in output.split("\n") if item.strip()]
-        except Exception:
+            items = [item.strip() for item in output.split("\n") if item.strip()]
+            print(f"[RemoteExecutor] list_dir({path}) = {len(items)} items")
+            return items
+        except Exception as e:
+            print(f"[RemoteExecutor] list_dir({path}) ERROR: {e}")
             return []
 
     def remote_read_file(self, path: str) -> Optional[str]:
@@ -301,8 +309,11 @@ class RemoteExecutor:
             client = self._get_client()
             cmd = f"cat {path} 2>/dev/null"
             stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
-            return stdout.read().decode("utf-8", errors="replace")
-        except Exception:
+            content = stdout.read().decode("utf-8", errors="replace")
+            print(f"[RemoteExecutor] read_file({path}) = {len(content)} bytes")
+            return content
+        except Exception as e:
+            print(f"[RemoteExecutor] read_file({path}) ERROR: {e}")
             return None
 
     def remote_glob(self, pattern: str) -> List[str]:

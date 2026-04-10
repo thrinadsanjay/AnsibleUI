@@ -149,17 +149,26 @@ class RoleScanner:
 
     def _scan_remote(self) -> None:
         """Scan remote server for roles via SSH."""
-        remote_path = self.remote_executor.roles_path
-        items = self.remote_executor.remote_list_dir(remote_path)
-        
-        for item_name in items:
-            if item_name.startswith((".", "_")):
-                continue
-            item_path = f"{remote_path}/{item_name}"
-            if self.remote_executor.remote_is_dir(item_path):
-                role = self._parse_role_dir_remote(item_name, item_path)
-                if role:
-                    self.roles[role.name] = role
+        try:
+            remote_path = self.remote_executor.roles_path
+            print(f"[RoleScanner] Scanning remote path: {remote_path}")
+            items = self.remote_executor.remote_list_dir(remote_path)
+            print(f"[RoleScanner] Found {len(items)} items: {items}")
+            
+            for item_name in items:
+                if item_name.startswith((".", "_")):
+                    continue
+                item_path = f"{remote_path}/{item_name}"
+                if self.remote_executor.remote_is_dir(item_path):
+                    print(f"[RoleScanner] Parsing role dir: {item_path}")
+                    role = self._parse_role_dir_remote(item_name, item_path)
+                    if role:
+                        self.roles[role.name] = role
+                        print(f"[RoleScanner] Added role: {role.name}")
+        except Exception as e:
+            print(f"[RoleScanner] ERROR scanning remote: {e}")
+            import traceback
+            traceback.print_exc()
     
     def _is_valid_role_local(self, role_dir: Path) -> bool:
         """Check if local directory contains a valid Ansible role structure."""
