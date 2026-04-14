@@ -205,3 +205,8 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+
+# Secrets and local configuration
+#  These files may contain sensitive information such as API keys, database credentials, or
+id_rsa

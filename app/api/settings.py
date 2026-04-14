@@ -33,6 +33,10 @@ class SettingsUpdateRequest(BaseModel):
     remote_key_content: Optional[str] = None
     remote_password: Optional[str] = None
     remote_base_path: Optional[str] = None
+    remote_playbooks_dir: Optional[str] = None
+    remote_roles_dir: Optional[str] = None
+    remote_inventory_file: Optional[str] = None
+    remote_group_vars_file: Optional[str] = None
     
     # Execution settings
     ansible_timeout: Optional[int] = None

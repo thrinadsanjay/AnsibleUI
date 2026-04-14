@@ -77,22 +77,13 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        {% if is_feature('scheduling') %}
                         <a href="/schedules" class="nav-link {% if active_page == 'schedules' %}active{% endif %}"
                            data-tooltip="Schedules" onclick="closePanelsAndNavigate(event, '/schedules')">
                             <i class="bi bi-calendar-event"></i>
                             <span class="nav-text">Schedules</span>
                         </a>
-                        {% else %}
-                        <a href="/settings" class="nav-link nav-link-locked"
-                           data-tooltip="Schedules (Pro)" onclick="proFeatureClick(event, 'Schedules')">
-                            <i class="bi bi-calendar-event"></i>
-                            <span class="nav-text">Schedules <i class="bi bi-lock-fill ms-1 small text-warning"></i></span>
-                        </a>
-                        {% endif %}
                     </li>
                     <li class="nav-item">
-                        {% if is_feature('approvals') %}
                         <a href="/approvals" class="nav-link {% if active_page == 'approvals' %}active{% endif %}"
                            data-tooltip="Approvals" onclick="closePanelsAndNavigate(event, '/approvals')">
                             <i class="bi bi-shield-check"></i>
@@ -100,13 +91,6 @@
                               <span id="nav-approval-badge" class="badge bg-warning text-dark ms-1" style="display:none">0</span>
                             </span>
                         </a>
-                        {% else %}
-                        <a href="/settings" class="nav-link nav-link-locked"
-                           data-tooltip="Approvals (Pro)" onclick="proFeatureClick(event, 'Approvals')">
-                            <i class="bi bi-shield-check"></i>
-                            <span class="nav-text">Approvals <i class="bi bi-lock-fill ms-1 small text-warning"></i></span>
-                        </a>
-                        {% endif %}
                     </li>
                 </ul>
                 
@@ -275,16 +259,6 @@
             
             <!-- Page Content -->
             <main class="page-content">
-                {% if not license_is_pro and not demo_mode %}
-                <div id="upgrade-banner-global" class="alert alert-warning alert-dismissible fade show mx-3 mt-3 mb-0 py-2 d-flex align-items-center gap-2" role="alert" style="font-size:0.875rem">
-                    <i class="bi bi-star-fill text-warning"></i>
-                    <span>You are running in <strong>Normal</strong> mode. Scheduling, Approvals, Insights and more are available in <strong>Pro</strong>.</span>
-                    <a href="/settings" class="btn btn-sm btn-warning ms-2 py-0" onclick="closePanelsAndNavigate(event, '/settings')">
-                        Upgrade to Pro
-                    </a>
-                    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
-                </div>
-                {% endif %}
                 {% block content %}{% endblock %}
             </main>
         </div>
@@ -381,22 +355,7 @@
         refresh();
         setInterval(refresh, 30000);
     })();
-
-    function proFeatureClick(event, featureName) {
-        event.preventDefault();
-        const name = featureName || 'This feature';
-        if (typeof showToast === 'function') {
-            showToast(`🔒 ${name} is a Pro feature. Upgrade your license in Settings.`, 'warning');
-        } else {
-            alert(`🔒 ${name} is a Pro feature. Upgrade your license in Settings → License.`);
-        }
-    }
     </script>
-
-    <style>
-    .nav-link-locked { opacity: 0.6; cursor: not-allowed; }
-    .nav-link-locked:hover { opacity: 0.75; }
-    </style>
 
     {% block extra_js %}{% endblock %}
     {% block scripts %}{% endblock %}

@@ -115,6 +115,62 @@ class AuditLog(Base):
         }
 
 
+class SavedConnection(Base):
+    """Saved SSH/Ansible server connections."""
+    __tablename__ = 'saved_connections'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), nullable=False)
+    description = Column(String(255), nullable=True)
+    
+    # Connection details
+    host = Column(String(255), nullable=False)
+    port = Column(Integer, default=22)
+    username = Column(String(100), nullable=False)
+    auth_type = Column(String(20), default='key')  # 'key' or 'password'
+    key_path = Column(String(500), nullable=True)
+    key_content = Column(String(5000), nullable=True)  # Encrypted in practice
+    password = Column(String(500), nullable=True)  # Encrypted in practice
+    
+    # Remote paths
+    base_path = Column(String(500), default='/opt/ansible')
+    playbooks_dir = Column(String(255), default='playbooks')
+    roles_dir = Column(String(255), default='roles')
+    inventory_file = Column(String(255), default='inventory/inventory.ini')
+    group_vars_file = Column(String(255), default='vars/group_vars.yml')
+    
+    # Metadata
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_by = Column(String(100), nullable=True)
+    
+    def to_dict(self, include_sensitive=False):
+        data = {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'host': self.host,
+            'port': self.port,
+            'username': self.username,
+            'auth_type': self.auth_type,
+            'key_path': self.key_path,
+            'base_path': self.base_path,
+            'playbooks_dir': self.playbooks_dir,
+            'roles_dir': self.roles_dir,
+            'inventory_file': self.inventory_file,
+            'group_vars_file': self.group_vars_file,
+            'is_default': self.is_default,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_by': self.created_by
+        }
+        if include_sensitive:
+            data['key_content'] = self.key_content
+            data['password'] = self.password
+        return data
+
+
 # Database configuration
 import os
 from pathlib import Path

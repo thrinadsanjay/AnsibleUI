@@ -47,10 +47,11 @@ from .api.insights import router as insights_router
 from .api.approvals import router as approvals_router
 from .api.license import router as license_router
 from .api.vault import router as vault_router
+from .api.connections import router as connections_router
 from .api.playbooks import set_scanner
 from .api.inventory import set_parser
 from .api.executor import set_executor
-from .core.licensing import LicenseManager, FEATURE_LABELS, NORMAL_FEATURES, PRO_FEATURES
+from .core.licensing import LicenseManager, FEATURE_LABELS, ALL_FEATURES
 
 
 # Get the application directory
@@ -199,23 +200,22 @@ app = FastAPI(
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 set_templates(templates)
 
-# Expose license info + demo_mode as Jinja2 globals so every template can use them
+# Expose globals for Jinja2 templates
 _demo_mode      = os.environ.get("DEMO_MODE",       "false").lower() in ("1", "true", "yes")
-_show_pro_tools = os.environ.get("SHOW_PRO_TOOLS",  "false").lower() in ("1", "true", "yes")
 
-def _license_globals() -> dict:
-    """Return fresh license globals on every render (reloads are reflected immediately)."""
-    lm = LicenseManager.get()
+def _template_globals() -> dict:
+    """Return template globals on every render."""
     current_settings = settings_manager.get()
     return {
-        "license_type":    lm.license_type,
-        "license_is_pro":  lm.is_pro,
-        "license_status":  lm.status.to_dict(),
-        "is_feature":      lm.is_feature_enabled,   # callable: {{ is_feature('scheduling') }}
+        # License - always Pro (licensing disabled)
+        "license_type":    "pro",
+        "license_is_pro":  True,
+        "license_status":  {"valid": True, "message": "All Features Enabled"},
+        "is_feature":      lambda f: True,  # All features enabled
         "demo_mode":       _demo_mode,
-        "show_pro_tools":  _show_pro_tools,          # show Pro tabs/UI even in Normal mode (locked)
-        "NORMAL_FEATURES": NORMAL_FEATURES,
-        "PRO_FEATURES":    PRO_FEATURES,
+        "show_pro_tools":  True,  # All tools visible
+        "NORMAL_FEATURES": ALL_FEATURES,
+        "PRO_FEATURES":    ALL_FEATURES,
         "FEATURE_LABELS":  FEATURE_LABELS,
         # Execution mode
         "is_remote_mode":  current_settings.execution_mode == "remote",
@@ -223,21 +223,21 @@ def _license_globals() -> dict:
         "remote_host":     current_settings.remote_host if current_settings.execution_mode == "remote" else None,
     }
 
-# Patch templates to auto-inject license globals on every render
+# Patch templates to auto-inject globals on every render
 _original_response = templates.TemplateResponse.__func__ if hasattr(templates.TemplateResponse, '__func__') else None
 
-class _LicenseTemplates(templates.__class__):
+class _GlobalTemplates(templates.__class__):
     def TemplateResponse(self, *args, **kwargs):  # type: ignore[override]
         # args[1] is the context dict when called positionally
         if args and isinstance(args[-1], dict):
             lst = list(args)
-            lst[-1] = {**_license_globals(), **lst[-1]}
+            lst[-1] = {**_template_globals(), **lst[-1]}
             args = tuple(lst)
         elif "context" in kwargs:
-            kwargs["context"] = {**_license_globals(), **kwargs["context"]}
+            kwargs["context"] = {**_template_globals(), **kwargs["context"]}
         return super().TemplateResponse(*args, **kwargs)
 
-templates.__class__ = _LicenseTemplates
+templates.__class__ = _GlobalTemplates
 
 # Mount static files
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
@@ -267,6 +267,7 @@ app.include_router(insights_router)
 app.include_router(approvals_router)
 app.include_router(license_router)
 app.include_router(vault_router)
+app.include_router(connections_router)
 
 
 # ============================================================================

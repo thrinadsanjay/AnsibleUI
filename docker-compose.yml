@@ -2,7 +2,7 @@
 # Ansible UI — Docker Compose
 #
 # Pull from Docker Hub:
-#   docker pull thrinadsanjay/ansibleui:latest
+#   docker pull automationbuilder/ansible-orchestrator-ui:latest
 #
 # Or build locally:
 #   docker build -t ansibleui:latest .
@@ -20,42 +20,13 @@ services:
     restart: unless-stopped
 
     ports:
-      - "8888:8888"
+      - "8088:8888"
 
     env_file:
-      # Copy .env.docker → .env.docker and fill in secrets before first run
-      - path: .env.docker
-        required: false
-
-    environment:
-      # ── Application ──────────────────────────────────────────
-      - APP_NAME=Ansible Playbook Manager
-      - DEBUG=false
-      - SECRET_KEY=${SECRET_KEY:-change-this-secret-key-in-production}
-
-      # ── Paths (must match the volume mounts below) ────────────
-      - BASE_PATH=/ansible_data
-      - PLAYBOOKS_DIR=playbooks
-      - ROLES_DIR=roles
-      - INVENTORY_FILE=inventory/inventory.ini
-      - GROUP_VARS_FILE=vars/group_vars.yml
-
-      # ── Authentication ────────────────────────────────────────
-      - SESSION_EXPIRE_MINUTES=60
-      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
-      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
-
-      # ── Ansible ───────────────────────────────────────────────
-      - ANSIBLE_TIMEOUT=300
-      - ANSIBLE_HOST_KEY_CHECKING=False
-
-      # ── Database ──────────────────────────────────────────────
-      - DB_DIR=/app/data
+      - .env
 
     volumes:
-      # Ansible data — playbooks, inventory, vars, roles, vaults
-      # Bind-mount so files are accessible on the host
+      # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
       - ./ansible_data:/ansible_data
 
       # SQLite database (users, execution history, schedules)
@@ -64,9 +35,9 @@ services:
       # License file and notification config
       - app_config:/app/config
 
-      # SSH keys for Ansible remote execution (optional)
-      # Uncomment and point to your key directory:
-      # - ~/.ssh:/root/.ssh:ro
+      # SSH key for remote Ansible server
+      # Mount your SSH private key (update the path to your key location)
+      - ${ANSIBLE_REMOTE_KEY_FILE:-C:/temp/id_rsa}:/root/.ssh/id_rsa:ro
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8888/health"]
