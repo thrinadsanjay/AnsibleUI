@@ -2,7 +2,7 @@
 # Ansible UI — Multi-stage Docker Build
 # ============================================================
 # Stage 1: compile Python wheels
-FROM python:3.11-slim AS builder
+FROM automationbuilder/ansibleui:base AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -25,7 +25,7 @@ RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 # ============================================================
 # Stage 2: production image
 # ============================================================
-FROM python:3.11-slim
+FROM automationbuilder/ansibleui:base
 
 # Build arguments for CI/CD versioning
 ARG VERSION=2.0.0

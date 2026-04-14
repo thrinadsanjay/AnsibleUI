@@ -25,6 +25,11 @@ services:
     env_file:
       - .env
 
+    environment:
+      # Override the SSH key path to use the mounted location inside container
+      # (The .env file has the Windows host path for volume mounting)
+      - ANSIBLE_REMOTE_KEY_FILE=/root/.ssh/id_rsa
+
     volumes:
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
       - ./ansible_data:/ansible_data

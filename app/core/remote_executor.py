@@ -115,11 +115,14 @@ class RemoteExecutor:
         group: Optional[str] = None,
         extra_vars: Optional[Dict[str, Any]] = None,
         check_mode: bool = False,
-        verbose: int = 0
+        verbose: int = 0,
+        use_master_inventory: bool = False,
+        tags: Optional[List[str]] = None,
+        skip_tags: Optional[List[str]] = None,
     ) -> str:
         """Build the ansible-playbook command to run on remote server."""
-        playbook_path = f"{self.remote_base_path}/playbooks/{playbook_name}/{playbook_file}"
-        inventory_path = f"{self.remote_base_path}/inventory/inventory.ini"
+        playbook_path = f"{self.remote_base_path}/{self.playbooks_dir}/{playbook_name}/{playbook_file}"
+        inventory_path = f"{self.remote_base_path}/{self.inventory_file}"
         
         cmd_parts = [
             "ansible-playbook",
@@ -141,6 +144,14 @@ class RemoteExecutor:
                 json_vars = json.dumps(filtered_vars).replace("'", "'\\''")
                 cmd_parts.extend(["--extra-vars", f"'{json_vars}'"])
         
+        # Add tags
+        if tags:
+            cmd_parts.extend(["--tags", ",".join(tags)])
+        
+        # Add skip-tags
+        if skip_tags:
+            cmd_parts.extend(["--skip-tags", ",".join(skip_tags)])
+        
         # Add check mode
         if check_mode:
             cmd_parts.append("--check")
@@ -159,7 +170,11 @@ class RemoteExecutor:
         group: Optional[str] = None,
         extra_vars: Optional[Dict[str, Any]] = None,
         check_mode: bool = False,
-        verbose: int = 0
+        verbose: int = 0,
+        use_master_inventory: bool = False,
+        tags: Optional[List[str]] = None,
+        skip_tags: Optional[List[str]] = None,
+        user: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook on the remote server.
@@ -184,8 +199,13 @@ class RemoteExecutor:
             group=group,
             extra_vars=extra_vars,
             check_mode=check_mode,
-            verbose=verbose
+            verbose=verbose,
+            use_master_inventory=use_master_inventory,
+            tags=tags,
+            skip_tags=skip_tags,
         )
+        
+        print(f"[RemoteExecutor] Executing: {cmd}")
         
         try:
             # Run in thread pool to avoid blocking
