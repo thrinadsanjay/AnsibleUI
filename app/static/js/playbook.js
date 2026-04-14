@@ -185,6 +185,11 @@ function updateTargetsPreview() {
     const preview = document.getElementById('targets-preview');
     const inventory = window.currentInventory;
     
+    if (targetType === 'localhost') {
+        preview.innerHTML = '<span class="target-tag"><i class="bi bi-laptop me-1"></i>localhost</span>';
+        return;
+    }
+    
     if (targetType === 'all') {
         // Show all hosts
         const allHosts = inventory?.hosts || [];
@@ -317,7 +322,9 @@ function getFormVariables() {
 function getTargetSelection() {
     const targetType = document.getElementById('target-type').value;
     
-    if (targetType === 'group') {
+    if (targetType === 'localhost') {
+        return { group: null, hosts: ['localhost'] };
+    } else if (targetType === 'group') {
         const group = document.getElementById('target-group').value;
         return { group: group || null, hosts: null };
     } else if (targetType === 'hosts') {
@@ -1295,10 +1302,10 @@ async function _resolveSshCreds() {
     const creds = {};
     const fetchKey = async (k) => {
         if (!k) return null;
-        const r = await fetch(`/api/vault/${encodeURIComponent(vault)}/get-key`, {
+        const r = await fetch(`/api/vault/${encodeURIComponent(vault)}/get-variable`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({password: vaultPw, key: k}),
+            body: JSON.stringify({password: vaultPw, variable: k}),
         });
         if (!r.ok) throw new Error(`Failed to fetch key "${k}" from vault`);
         return (await r.json()).value;
@@ -1349,10 +1356,10 @@ async function executePlaybook(event) {
                 if (!vName || !vKey) continue;
                 try {
                     const pw = await window.vaultPromptUnlock(vName);
-                    const r  = await fetch(`/api/vault/${encodeURIComponent(vName)}/get-key`, {
+                    const r  = await fetch(`/api/vault/${encodeURIComponent(vName)}/get-variable`, {
                         method:  'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body:    JSON.stringify({ password: pw, key: vKey }),
+                        body:    JSON.stringify({ password: pw, variable: vKey }),
                     });
                     const j = await r.json();
                     if (!r.ok) throw new Error(j.detail || 'Failed to get vault key');

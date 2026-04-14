@@ -31,6 +31,8 @@ services:
       - ANSIBLE_REMOTE_KEY_FILE=/root/.ssh/id_rsa
 
     volumes:
+      # Mount points for Ansible UI data and configuration
+      - ./app:/app/app
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
       - ./ansible_data:/ansible_data
 

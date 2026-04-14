@@ -60,10 +60,10 @@ class RemoteExecutor:
         self.executions: Dict[str, ExecutionResult] = {}
         
         # Configurable paths (relative to base)
-        self._playbooks_dir = playbooks_dir
-        self._roles_dir = roles_dir
-        self._inventory_file = inventory_file
-        self._group_vars_file = group_vars_file
+        self.playbooks_dir = playbooks_dir
+        self.roles_dir = roles_dir
+        self.inventory_file = inventory_file
+        self.group_vars_file = group_vars_file
         
         self._client: Optional[paramiko.SSHClient] = None
     
@@ -361,22 +361,22 @@ class RemoteExecutor:
     @property
     def playbooks_path(self) -> str:
         """Remote playbooks directory path."""
-        return f"{self.remote_base_path}/{self._playbooks_dir}"
+        return f"{self.remote_base_path}/{self.playbooks_dir}"
 
     @property
     def roles_path(self) -> str:
         """Remote roles directory path."""
-        return f"{self.remote_base_path}/{self._roles_dir}"
+        return f"{self.remote_base_path}/{self.roles_dir}"
 
     @property
     def inventory_path(self) -> str:
         """Remote inventory file path."""
-        return f"{self.remote_base_path}/{self._inventory_file}"
+        return f"{self.remote_base_path}/{self.inventory_file}"
 
     @property
     def group_vars_path(self) -> str:
         """Remote group vars file path."""
-        return f"{self.remote_base_path}/{self._group_vars_file}"
+        return f"{self.remote_base_path}/{self.group_vars_file}"
 
     def get_execution(self, execution_id: str) -> Optional[ExecutionResult]:
         """Get execution result by ID."""

@@ -46,12 +46,13 @@ from .api.logs import router as logs_router
 from .api.insights import router as insights_router
 from .api.approvals import router as approvals_router
 from .api.license import router as license_router
-from .api.vault import router as vault_router
+from .api.vault_ansible import router as vault_router
 from .api.connections import router as connections_router
 from .api.playbooks import set_scanner
 from .api.inventory import set_parser
 from .api.executor import set_executor
 from .core.licensing import LicenseManager, FEATURE_LABELS, ALL_FEATURES
+from .core.ansible_vault import set_vault_remote_executor
 
 
 # Get the application directory
@@ -179,6 +180,13 @@ async def lifespan(app: FastAPI):
     from .api.approvals import set_executor as set_approvals_executor
     set_approvals_executor(executor)
     print("Executor initialized")
+    
+    # Initialize vault manager with remote executor if available
+    if remote_exec:
+        set_vault_remote_executor(remote_exec)
+        print(f"Vault manager configured for REMOTE: {remote_exec.remote_base_path}/vaults")
+    else:
+        print(f"Vault manager configured for LOCAL: {settings.base_dir}/vaults")
     
     print("Application startup complete!")
     

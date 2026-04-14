@@ -2,12 +2,19 @@
 
 {% block title %}{{ playbook.name }} - Ansible Playbook Manager{% endblock %}
 
+{% block page_title %}
+<i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
+{% endblock %}
+
 {% block page_header %}
 <div class="d-flex align-items-center justify-content-between">
     <div>
-        <h4 class="mb-1">
-            <i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
-        </h4>
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <h4 class="mb-0">
+                <i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
+            </h4>
+            <span class="badge bg-secondary bg-opacity-10 text-secondary">Playbook</span>
+        </div>
         {% if playbook.description %}
         <p class="text-muted mb-0 small">{{ playbook.description }}</p>
         {% endif %}
@@ -15,7 +22,7 @@
     <div class="d-flex align-items-center gap-2">
         <span id="execution-indicator" class="d-none">
             <span class="spinner-border spinner-border-sm text-primary me-1"></span>
-            <span class="text-muted small">Executing...</span>
+            <span class="text-muted small">Executing {{ playbook.name }}...</span>
         </span>
     </div>
 </div>
@@ -105,6 +112,7 @@
                         <label class="form-label small fw-medium">Target Type</label>
                         <select class="form-select" id="target-type" onchange="toggleTargetSelection()">
                             <option value="all">All Hosts</option>
+                            <option value="localhost">Localhost</option>
                             <option value="group">Host Group</option>
                             <option value="hosts">Specific Hosts</option>
                         </select>

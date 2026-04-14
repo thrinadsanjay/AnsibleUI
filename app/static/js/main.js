@@ -299,33 +299,62 @@ function renderPanelList(type, items) {
     }
     
     const currentPath = window.location.pathname;
+    const icon = type === 'playbooks' ? 'bi-journal-code' : 'bi-puzzle';
     
-    listEl.innerHTML = items.map(item => {
+    // Group items by directory/category
+    const grouped = {};
+    items.forEach(item => {
         const name = item.name;
-        const url = type === 'playbooks' 
-            ? `/playbook/${encodeURIComponent(name)}`
-            : `/role/${encodeURIComponent(name)}`;
-        const isActive = currentPath === url;
-        const hasSchema = item.has_schema || item.hasSchema;
-        const icon = type === 'playbooks' ? 'bi-journal-code' : 'bi-puzzle';
-        const description = item.description || '';
+        const parts = name.split('/');
+        const category = parts.length > 1 ? parts[0] : 'Main';
+        if (!grouped[category]) grouped[category] = [];
+        grouped[category].push(item);
+    });
+    
+    // Render grouped items
+    let html = '';
+    const categories = Object.keys(grouped).sort();
+    
+    categories.forEach(category => {
+        // Add category header if more than one category
+        if (categories.length > 1) {
+            html += `
+                <li class="panel-group-header">
+                    <i class="bi bi-folder2-open me-2"></i>${escapeHtml(category)}
+                </li>
+            `;
+        }
         
-        return `
-            <li class="panel-item">
-                <a href="${url}" class="panel-item-link ${isActive ? 'active' : ''} ${hasSchema ? 'has-schema' : ''}"
-                   title="${description || name}">
-                    <div class="panel-item-icon">
-                        <i class="bi ${icon}"></i>
-                    </div>
-                    <div class="panel-item-info">
-                        <div class="panel-item-name">${escapeHtml(name)}</div>
-                        ${description ? `<div class="panel-item-meta">${escapeHtml(description.substring(0, 40))}${description.length > 40 ? '...' : ''}</div>` : ''}
-                    </div>
-                    ${hasSchema ? '<span class="panel-item-badge">UI</span>' : ''}
-                </a>
-            </li>
-        `;
-    }).join('');
+        // Add items in this category
+        grouped[category].forEach(item => {
+            const name = item.name;
+            const displayName = categories.length > 1 && name.includes('/') ? name.split('/').slice(1).join('/') : name;
+            const url = type === 'playbooks' 
+                ? `/playbook/${encodeURIComponent(name)}`
+                : `/role/${encodeURIComponent(name)}`;
+            const isActive = currentPath === url;
+            const hasSchema = item.has_schema || item.hasSchema;
+            const description = item.description || '';
+            
+            html += `
+                <li class="panel-item">
+                    <a href="${url}" class="panel-item-link ${isActive ? 'active' : ''} ${hasSchema ? 'has-schema' : ''}"
+                       title="${description || name}">
+                        <div class="panel-item-icon">
+                            <i class="bi ${icon}"></i>
+                        </div>
+                        <div class="panel-item-info">
+                            <div class="panel-item-name">${escapeHtml(displayName)}</div>
+                            ${description ? `<div class="panel-item-meta">${escapeHtml(description.substring(0, 40))}${description.length > 40 ? '...' : ''}</div>` : ''}
+                        </div>
+                        ${hasSchema ? '<span class="panel-item-badge">UI</span>' : ''}
+                    </a>
+                </li>
+            `;
+        });
+    });
+    
+    listEl.innerHTML = html;
 }
 
 /**

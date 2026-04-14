@@ -611,10 +611,10 @@ window.vaultListKeys = async function(vaultName, password) {
  * Fetch single key value from a vault (used by executor for SSH injection).
  */
 window.vaultGetKey = async function(vaultName, password, key) {
-    const data = await _fetch(`/api/vault/${encodeURIComponent(vaultName)}/get-key`, {
+    const data = await _fetch(`/api/vault/${encodeURIComponent(vaultName)}/get-variable`, {
         method:  'POST',
         headers: {'Content-Type': 'application/json'},
-        body:    JSON.stringify({password, key}),
+        body:    JSON.stringify({password, variable: key}),
     });
     return data.value;
 };

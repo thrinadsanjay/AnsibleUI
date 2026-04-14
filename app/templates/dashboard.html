@@ -1,12 +1,12 @@
 ﻿{% extends "base.html" %}
 
-{% block title %}Dashboard â€” Ansible UI{% endblock %}
+{% block title %}Dashboard - Ansible UI{% endblock %}
 
 {% block page_title %}Dashboard{% endblock %}
 
 {% block extra_css %}
 <style>
-/* â”€â”€ Dashboard layout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Dashboard layout */
 .dash-page { padding: 20px 24px; }
 
 /* Stat strip */
@@ -129,52 +129,52 @@
 {% block content %}
 <div class="dash-page">
 
-<!-- â”€â”€ Page heading â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!- - Page heading - ->
 <div class="d-flex align-items-center justify-content-between mb-3">
     <div>
         <h4 class="mb-0 fw-bold">Dashboard</h4>
-        <p class="text-muted small mb-0">Welcome back, {{ user }} â€” <span id="dash-time"></span></p>
+        <p class="text-muted small mb-0">Welcome back, {{ user }} - <span id="dash-time"></span></p>
     </div>
     <button class="btn btn-sm btn-outline-secondary" onclick="refreshDashboard()">
         <i class="bi bi-arrow-clockwise me-1"></i>Refresh
     </button>
 </div>
 
-<!-- â”€â”€ Stat strip â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!- - Stat strip - ->
 <div class="stat-strip">
     <div class="stat-tile">
         <div class="stat-tile-icon ti-blue"><i class="bi bi-journal-code"></i></div>
-        <div><div class="stat-tile-val" id="stat-playbooks">â€”</div><div class="stat-tile-lbl">Playbooks</div></div>
+        <div><div class="stat-tile-val" id="stat-playbooks">-</div><div class="stat-tile-lbl">Playbooks</div></div>
     </div>
     <div class="stat-tile">
         <div class="stat-tile-icon ti-green"><i class="bi bi-hdd-rack"></i></div>
-        <div><div class="stat-tile-val" id="stat-hosts">â€”</div><div class="stat-tile-lbl">Hosts</div></div>
+        <div><div class="stat-tile-val" id="stat-hosts">-</div><div class="stat-tile-lbl">Hosts</div></div>
     </div>
     <div class="stat-tile">
         <div class="stat-tile-icon ti-purple"><i class="bi bi-puzzle"></i></div>
-        <div><div class="stat-tile-val" id="stat-roles">â€”</div><div class="stat-tile-lbl">Roles</div></div>
+        <div><div class="stat-tile-val" id="stat-roles">-</div><div class="stat-tile-lbl">Roles</div></div>
     </div>
     <div class="stat-tile">
         <div class="stat-tile-icon ti-amber"><i class="bi bi-play-circle"></i></div>
-        <div><div class="stat-tile-val" id="stat-executions">â€”</div><div class="stat-tile-lbl">Total Runs</div></div>
+        <div><div class="stat-tile-val" id="stat-executions">-</div><div class="stat-tile-lbl">Total Runs</div></div>
     </div>
     <div class="stat-tile">
         <div class="stat-tile-icon ti-cyan"><i class="bi bi-safe2"></i></div>
-        <div><div class="stat-tile-val" id="stat-vaults">â€”</div><div class="stat-tile-lbl">Vaults</div></div>
+        <div><div class="stat-tile-val" id="stat-vaults">-</div><div class="stat-tile-lbl">Vaults</div></div>
     </div>
     <div class="stat-tile">
         <div class="stat-tile-icon ti-rose"><i class="bi bi-check2-circle"></i></div>
-        <div><div class="stat-tile-val" id="stat-success-rate">â€”</div><div class="stat-tile-lbl">Success Rate</div></div>
+        <div><div class="stat-tile-val" id="stat-success-rate">-</div><div class="stat-tile-lbl">Success Rate</div></div>
     </div>
 </div>
 
-<!-- â”€â”€ Main grid â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!- - Main grid - ->
 <div class="dash-grid">
 
-    <!-- LEFT column -->
+    <!- LEFT column ->
     <div style="display:flex;flex-direction:column;gap:16px;">
 
-        <!-- Playbook launcher -->
+        <!- Playbook launcher ->
         <div class="dash-card">
             <div class="dash-card-header">
                 <span class="dash-card-title"><i class="bi bi-lightning-charge text-primary"></i>Playbook Launcher</span>
@@ -184,23 +184,23 @@
             </div>
             <div class="dash-card-body">
                 <div class="pb-grid" id="pb-launcher">
-                    <div class="text-muted small py-2"><span class="spinner-border spinner-border-sm me-1"></span>Loadingâ€¦</div>
+                    <div class="text-muted small py-2"><span class="spinner-border spinner-border-sm me-1"></span>Loading...</div>
                 </div>
             </div>
         </div>
 
-        <!-- Recent executions -->
+        <!- Recent executions ->
         <div class="dash-card">
             <div class="dash-card-header">
                 <span class="dash-card-title"><i class="bi bi-clock-history text-secondary"></i>Recent Executions</span>
                 <a href="/history" class="btn btn-sm btn-outline-secondary">View All</a>
             </div>
             <div class="dash-card-body" id="recent-exec-body">
-                <div class="text-muted small"><span class="spinner-border spinner-border-sm me-1"></span>Loadingâ€¦</div>
+                <div class="text-muted small"><span class="spinner-border spinner-border-sm me-1"></span>Loading...</div>
             </div>
         </div>
 
-        <!-- Inventory overview -->
+        <!- Inventory overview ->
         <div class="dash-card">
             <div class="dash-card-header">
                 <span class="dash-card-title"><i class="bi bi-diagram-3 text-info"></i>Inventory</span>
@@ -212,22 +212,22 @@
                 <div class="row g-3">
                     <div class="col-6">
                         <p class="small fw-semibold text-muted mb-2"><i class="bi bi-folder me-1"></i>Groups</p>
-                        <div id="inv-groups"><span class="text-muted small">Loadingâ€¦</span></div>
+                        <div id="inv-groups"><span class="text-muted small">Loading...</span></div>
                     </div>
                     <div class="col-6">
                         <p class="small fw-semibold text-muted mb-2"><i class="bi bi-pc-display me-1"></i>Hosts</p>
-                        <div id="inv-hosts" style="max-height:200px;overflow-y:auto"><span class="text-muted small">Loadingâ€¦</span></div>
+                        <div id="inv-hosts" style="max-height:200px;overflow-y:auto"><span class="text-muted small">Loading...</span></div>
                     </div>
                 </div>
             </div>
         </div>
 
-    </div><!-- /left -->
+    </div><!- /left ->
 
-    <!-- RIGHT column -->
+    <!- RIGHT column ->
     <div class="dash-right">
 
-        <!-- Execution health ring -->
+        <!- Execution health ring ->
         <div class="dash-card">
             <div class="dash-card-header">
                 <span class="dash-card-title"><i class="bi bi-bar-chart-line text-success"></i>Execution Health</span>
@@ -240,18 +240,18 @@
                             stroke="#22c55e" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
                     <circle class="health-ring-arc" id="ring-failed"  cx="70" cy="70" r="56" stroke-width="14"
                             stroke="#ef4444" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
-                    <text class="health-ring-label" x="70" y="66" font-size="26" font-weight="700" fill="#1e293b" transform="rotate(90,70,70)" id="ring-pct">â€”</text>
+                    <text class="health-ring-label" x="70" y="66" font-size="26" font-weight="700" fill="#1e293b" transform="rotate(90,70,70)" id="ring-pct">-</text>
                     <text class="health-ring-label" x="70" y="84" font-size="11" fill="#64748b" transform="rotate(90,70,70)">success</text>
                 </svg>
                 <div class="health-legend">
-                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#22c55e"></span><span id="leg-ok">â€” ok</span></div>
-                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#ef4444"></span><span id="leg-fail">â€” failed</span></div>
-                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#94a3b8"></span><span id="leg-other">â€” other</span></div>
+                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#22c55e"></span><span id="leg-ok">- ok</span></div>
+                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#ef4444"></span><span id="leg-fail">- failed</span></div>
+                    <div class="health-legend-item"><span class="health-legend-dot" style="background:#94a3b8"></span><span id="leg-other">- other</span></div>
                 </div>
             </div>
         </div>
 
-        <!-- Quick links -->
+        <!- Quick links ->
         <div class="dash-card">
             <div class="dash-card-header">
                 <span class="dash-card-title"><i class="bi bi-grid-1x2 text-secondary"></i>Quick Links</span>
@@ -285,16 +285,16 @@
             </div>
         </div>
 
-    </div><!-- /right -->
-</div><!-- /dash-grid -->
-</div><!-- /dash-page -->
+    </div><!- /right ->
+</div><!- /dash-grid ->
+</div><!- /dash-page ->
 {% endblock %}
 
 {% block extra_js %}
 <script>
 const CIRC = 351.86; // 2 * Math.PI * 56
 
-// â”€â”€ Clock â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Clock -
 function startClock() {
     const el = document.getElementById('dash-time');
     if (!el) return;
@@ -303,7 +303,7 @@ function startClock() {
     setInterval(tick, 1000);
 }
 
-// â”€â”€ Stats â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Stats -
 async function loadDashboardStats() {
     try {
         const [playbooks, inventory, history, vaults, roles] = await Promise.all([
@@ -320,10 +320,10 @@ async function loadDashboardStats() {
 
         document.getElementById('stat-playbooks').textContent    = playbooks.length;
         document.getElementById('stat-hosts').textContent        = hostCount;
-        document.getElementById('stat-roles').textContent        = Array.isArray(roles)  ? roles.length  : 'â€”';
+        document.getElementById('stat-roles').textContent        = Array.isArray(roles)  ? roles.length  : '-';
         document.getElementById('stat-executions').textContent   = history.length;
-        document.getElementById('stat-vaults').textContent       = Array.isArray(vaults) ? vaults.length : 'â€”';
-        document.getElementById('stat-success-rate').textContent = history.length ? pct + '%' : 'â€”';
+        document.getElementById('stat-vaults').textContent       = Array.isArray(vaults) ? vaults.length : '-';
+        document.getElementById('stat-success-rate').textContent = history.length ? pct + '%' : '-';
 
         // Quick-link sub-labels
         const qlV = document.getElementById('ql-vaults');
@@ -337,7 +337,7 @@ async function loadDashboardStats() {
     }
 }
 
-// â”€â”€ Playbook launcher â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Playbook launcher -
 async function loadPbLauncher() {
     const container = document.getElementById('pb-launcher');
     try {
@@ -361,7 +361,7 @@ async function loadPbLauncher() {
     }
 }
 
-// â”€â”€ Recent executions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Recent executions -
 async function loadRecentExecutions() {
     const container = document.getElementById('recent-exec-body');
     try {
@@ -386,7 +386,7 @@ async function loadRecentExecutions() {
     }
 }
 
-// â”€â”€ Inventory overview â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Inventory overview -
 async function loadInventoryOverview() {
     try {
         const inventory = await fetch('/api/inventory').then(r => r.json());
@@ -420,7 +420,7 @@ async function refreshInventory() {
     }
 }
 
-// â”€â”€ Health ring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Health ring -
 function updateHealthRing(history) {
     const total    = history.length;
     const ok       = history.filter(h => h.status === 'success').length;
@@ -454,7 +454,7 @@ function updateHealthRing(history) {
     if (period) period.textContent = 'Last ' + total + ' run' + (total !== 1 ? 's' : '');
 }
 
-// â”€â”€ Master refresh â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// - Master refresh -
 function refreshDashboard() {
     loadDashboardStats();
     loadPbLauncher();
@@ -468,3 +468,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 {% endblock %}
+
