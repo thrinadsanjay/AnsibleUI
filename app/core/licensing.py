@@ -142,3 +142,23 @@ class LicenseManager:
     def activate_bundle(self, content: str) -> dict:
         """No-op — returns success for compatibility."""
         return {"success": True, "message": "Licensing disabled — all features enabled"}
+
+
+# ---------------------------------------------------------------------------
+# Helper functions for feature gating (all features enabled)
+# ---------------------------------------------------------------------------
+
+def is_feature_enabled(feature: str) -> bool:
+    """Check if a feature is enabled. Always returns True."""
+    return True
+
+
+def require_feature(feature: str):
+    """
+    FastAPI dependency that checks if a feature is enabled.
+    Since all features are enabled, this is a no-op dependency.
+    """
+    async def _check():
+        # All features are enabled, no check needed
+        pass
+    return _check
