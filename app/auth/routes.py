@@ -3,13 +3,16 @@ Authentication routes.
 Handles login, logout, and session management.
 """
 
-from fastapi import APIRouter, Request, Form, HTTPException, status
+from fastapi import APIRouter, Request, Form, HTTPException, status, Depends
 from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
 
 from .utils import create_session_token, user_store
 from .middleware import SESSION_COOKIE_NAME
 from ..config import get_settings
+from .models import User, get_db
+import bcrypt
 
 router = APIRouter(tags=["authentication"])
 
@@ -50,15 +53,36 @@ async def login(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
-    next: str = Form("/")
+    next: str = Form("/"),
+    db: Session = Depends(get_db)
 ):
     """
     Handle login form submission.
     
     Creates a session and sets the session cookie on success.
+    Checks both in-memory user store and database users.
     """
-    # Verify credentials
-    if not user_store.verify_user(username, password):
+    authenticated = False
+    user_obj = None
+    
+    # First try in-memory user store (for legacy admin user)
+    if user_store.verify_user(username, password):
+        authenticated = True
+    else:
+        # Check database for local users
+        user_obj = db.query(User).filter(User.username == username).first()
+        if user_obj and user_obj.auth_provider == 'local' and user_obj.is_active:
+            # Verify password using bcrypt
+            if user_obj.password_hash:
+                try:
+                    authenticated = bcrypt.checkpw(
+                        password.encode('utf-8'),
+                        user_obj.password_hash.encode('utf-8')
+                    )
+                except Exception:
+                    authenticated = False
+    
+    if not authenticated:
         return templates.TemplateResponse(
             "login.html",
             {

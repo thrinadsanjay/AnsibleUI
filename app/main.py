@@ -32,6 +32,7 @@ from .config import get_settings
 from .core import InventoryParser, PlaybookScanner, PlaybookExecutor, RemoteExecutor, settings_manager
 from .core.role_scanner import RoleScanner
 from .auth import AuthMiddleware, get_current_user
+from .auth.middleware import get_user_context
 from .auth.routes import router as auth_router, set_templates
 from .auth.keycloak_routes import router as keycloak_router
 from .auth.models import init_db
@@ -83,25 +84,64 @@ async def lifespan(app: FastAPI):
     init_db()
     print("Database initialized with default roles")
     
+    # Load settings from settings_manager (database) first, fall back to .env
+    ui_settings = settings_manager.get()
+    
+    # Determine if remote mode is enabled
+    # Priority: UI settings (database) > .env file
+    is_remote_mode = False
+    remote_host = None
+    
+    if ui_settings.execution_mode == "remote" and ui_settings.remote_host:
+        # User has configured remote mode via UI
+        is_remote_mode = True
+        remote_host = ui_settings.remote_host
+        print(f"Using settings from database: REMOTE mode ({remote_host})")
+    elif settings.ansible_remote_enabled and settings.ansible_remote_host:
+        # Fallback to .env for backward compatibility (first-time setup)
+        is_remote_mode = True
+        remote_host = settings.ansible_remote_host
+        print(f"Using settings from .env: REMOTE mode ({remote_host})")
+    else:
+        print("Using LOCAL mode")
+    
     # Initialize executor first (needed for remote scanning)
     remote_exec = None
-    if settings.ansible_remote_enabled and settings.ansible_remote_host:
-        print(f"Configuring REMOTE Ansible execution on: {settings.ansible_remote_host}")
+    if is_remote_mode:
+        print(f"Configuring REMOTE Ansible execution on: {remote_host}")
         try:
-            remote_exec = RemoteExecutor(
-                host=settings.ansible_remote_host,
-                port=settings.ansible_remote_port,
-                username=settings.ansible_remote_user,
-                key_file=settings.ansible_remote_key_file or None,
-                password=settings.ansible_remote_password or None,
-                remote_base_path=settings.ansible_remote_base_path,
-                timeout=settings.ansible_timeout,
-                # Pass directory structure settings
-                playbooks_dir=settings.playbooks_dir,
-                roles_dir=settings.roles_dir,
-                inventory_file=settings.inventory_file,
-                group_vars_file=settings.group_vars_file,
-            )
+            # Use UI settings if available, otherwise fall back to .env
+            if ui_settings.execution_mode == "remote":
+                remote_exec = RemoteExecutor(
+                    host=ui_settings.remote_host,
+                    port=ui_settings.remote_port or 22,
+                    username=ui_settings.remote_user,
+                    key_file=ui_settings.remote_key_path or None,
+                    password=ui_settings.remote_password or None,
+                    remote_base_path=ui_settings.remote_base_path or settings.ansible_remote_base_path,
+                    timeout=ui_settings.ansible_timeout or settings.ansible_timeout,
+                    # Pass directory structure settings
+                    playbooks_dir=ui_settings.remote_playbooks_dir or "playbooks",
+                    roles_dir=ui_settings.remote_roles_dir or "roles",
+                    inventory_file=ui_settings.remote_inventory_file or "inventory/inventory.ini",
+                    group_vars_file=ui_settings.remote_group_vars_file or "vars/group_vars.yml",
+                )
+            else:
+                # Fallback to .env settings
+                remote_exec = RemoteExecutor(
+                    host=settings.ansible_remote_host,
+                    port=settings.ansible_remote_port,
+                    username=settings.ansible_remote_user,
+                    key_file=settings.ansible_remote_key_file or None,
+                    password=settings.ansible_remote_password or None,
+                    remote_base_path=settings.ansible_remote_base_path,
+                    timeout=settings.ansible_timeout,
+                    # Pass directory structure settings
+                    playbooks_dir=settings.playbooks_dir,
+                    roles_dir=settings.roles_dir,
+                    inventory_file=settings.inventory_file,
+                    group_vars_file=settings.group_vars_file,
+                )
             # Test connection
             conn_test = remote_exec.test_connection()
             if conn_test["status"] == "connected":
@@ -277,6 +317,14 @@ app.include_router(license_router)
 app.include_router(vault_router)
 app.include_router(connections_router)
 
+# RBAC router
+from app.api.rbac_api import router as rbac_router
+app.include_router(rbac_router)
+
+# Access Control router (unified Groups, Users, Roles)
+from app.api.access_control import router as access_control_router
+app.include_router(access_control_router)
+
 
 # ============================================================================
 # Web Routes
@@ -285,11 +333,13 @@ app.include_router(connections_router)
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request, user: str = Depends(get_current_user)):
     """Render the main dashboard."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "dashboard.html",
         {
             "request": request,
             "user": user,
+            "user_context": user_context,
             "active_page": "dashboard"
         }
     )
@@ -309,11 +359,13 @@ async def playbook_page(
     if not playbook:
         return RedirectResponse(url="/", status_code=302)
     
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "playbook.html",
         {
             "request": request,
             "user": user,
+            "user_context": user_context,
             "playbook": playbook.to_dict(),
             "active_page": "playbook",
             "active_item": name
@@ -350,11 +402,13 @@ async def role_page(
 @app.get("/history", response_class=HTMLResponse)
 async def history_page(request: Request, user: str = Depends(get_current_user)):
     """Render the execution history page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "history.html",
         {
             "request": request,
             "user": user,
+            "user_context": user_context,
             "active_page": "history"
         }
     )
@@ -363,11 +417,13 @@ async def history_page(request: Request, user: str = Depends(get_current_user)):
 @app.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request, user: str = Depends(get_current_user)):
     """Render the settings page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "settings.html",
         {
             "request": request,
             "user": user,
+            "user_context": user_context,
             "active_page": "settings"
         }
     )
@@ -386,14 +442,59 @@ async def users_page(request: Request, user: str = Depends(get_current_user)):
     )
 
 
+@app.get("/access-control", response_class=HTMLResponse)
+async def access_control_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the unified Access Control management page."""
+    user_context = get_user_context(request)
+    return templates.TemplateResponse(
+        "access_control.html",
+        {
+            "request": request,
+            "user": user,
+            "user_context": user_context,
+            "active_page": "access_control"
+        }
+    )
+
+
+@app.get("/rbac", response_class=HTMLResponse)
+async def rbac_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the RBAC management page."""
+    return templates.TemplateResponse(
+        "rbac.html",
+        {
+            "request": request,
+            "user": user,
+            "active_page": "rbac"
+        }
+    )
+
+
+@app.get("/roles", response_class=HTMLResponse)
+async def roles_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the Ansible roles listing page."""
+    user_context = get_user_context(request)
+    return templates.TemplateResponse(
+        "roles_page.html",
+        {
+            "request": request,
+            "user": user,
+            "user_context": user_context,
+            "active_page": "roles"
+        }
+    )
+
+
 @app.get("/variables", response_class=HTMLResponse)
 async def variables_page(request: Request, user: str = Depends(get_current_user)):
     """Render the global variables management page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "variables.html",
         {
             "request": request,
             "user": user,
+            "user_context": user_context,
             "active_page": "variables"
         }
     )
@@ -402,13 +503,13 @@ async def variables_page(request: Request, user: str = Depends(get_current_user)
 @app.get("/inventory", response_class=HTMLResponse)
 async def inventory_page(request: Request, user: str = Depends(get_current_user)):
     """Render the inventory management page."""
-    is_guest = request.session.get("is_guest", False)
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "inventory.html",
         {
             "request": request,
             "user": user,
-            "is_guest": is_guest,
+            "user_context": user_context,
             "active_page": "inventory"
         }
     )
@@ -417,36 +518,40 @@ async def inventory_page(request: Request, user: str = Depends(get_current_user)
 @app.get("/schedules", response_class=HTMLResponse)
 async def schedules_page(request: Request, user: str = Depends(get_current_user)):
     """Render the schedules page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "schedules.html",
-        {"request": request, "user": user, "active_page": "schedules"}
+        {"request": request, "user": user, "user_context": user_context, "active_page": "schedules"}
     )
 
 
 @app.get("/notifications", response_class=HTMLResponse)
 async def notifications_page(request: Request, user: str = Depends(get_current_user)):
     """Render the notifications settings page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "notifications.html",
-        {"request": request, "user": user, "active_page": "notifications"}
+        {"request": request, "user": user, "user_context": user_context, "active_page": "notifications"}
     )
 
 
 @app.get("/approvals", response_class=HTMLResponse)
 async def approvals_page(request: Request, user: str = Depends(get_current_user)):
     """Render the approvals management page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "approvals.html",
-        {"request": request, "user": user, "active_page": "approvals"}
+        {"request": request, "user": user, "user_context": user_context, "active_page": "approvals"}
     )
 
 
 @app.get("/vault", response_class=HTMLResponse)
 async def vault_page(request: Request, user: str = Depends(get_current_user)):
     """Render the vault management page."""
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "vault.html",
-        {"request": request, "user": user, "active_page": "vault"}
+        {"request": request, "user": user, "user_context": user_context, "active_page": "vault"}
     )
 
 

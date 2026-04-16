@@ -9,6 +9,34 @@
 #
 # Then start:
 #   docker compose up -d
+#
+# ============================================================
+# LOCAL vs REMOTE MODE:
+# ============================================================
+# This container includes Ansible, so you can use it in TWO modes:
+#
+# 1. LOCAL MODE (Ansible runs inside the container):
+#    - Set ANSIBLE_REMOTE_ENABLED=false in .env
+#    - Place playbooks in ./ansible_data/playbooks/
+#    - Execution happens inside the Docker container
+#    - Good for testing and development
+#
+# 2. REMOTE MODE (Ansible runs on remote server):
+#    - Set ANSIBLE_REMOTE_ENABLED=true in .env
+#    - Configure ANSIBLE_REMOTE_* settings in .env
+#    - Mount SSH key as shown below
+#    - Playbooks execute on the remote server
+#    - Good for production when you have a dedicated Ansible server
+#
+# ============================================================
+# DATA PERSISTENCE:
+# ============================================================
+# The following directories are mounted to the host for persistence:
+#   - ./data       -> Execution history, users, schedules (SQLite DB)
+#   - ./config     -> License files, notification settings
+#   - ./ansible_data -> Playbooks, roles, inventory, vaults
+#
+# Your data survives container restarts/rebuilds!
 # ============================================================
 
 services:
@@ -29,18 +57,24 @@ services:
       # Override the SSH key path to use the mounted location inside container
       # (The .env file has the Windows host path for volume mounting)
       - ANSIBLE_REMOTE_KEY_FILE=/root/.ssh/id_rsa
+      # Use custom Ansible configuration
+      - ANSIBLE_CONFIG=/app/config/ansible.cfg
 
     volumes:
-      # Mount points for Ansible UI data and configuration
+      # Mount points for Ansible UI data and configuration for Testing/Development only. Remove if deployed any any other machine
       - ./app:/app/app
+
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
       - ./ansible_data:/ansible_data
 
+      # Playbook path inside container (used in local mode)
+      - ../Ansible_GIT_LAB:/app/ansible_data
       # SQLite database (users, execution history, schedules)
-      - app_data:/app/data
+      # Using host directory for persistence across container rebuilds
+      - ./data:/app/data
 
-      # License file and notification config
-      - app_config:/app/config
+      # Config directory (license, notifications, etc.)
+      - ./config:/app/config
 
       # SSH key for remote Ansible server
       # Mount your SSH private key (update the path to your key location)
@@ -53,9 +87,6 @@ services:
       retries: 3
       start_period: 20s
 
-# Named volumes for internal persistence
-volumes:
-  app_data:
-    driver: local
-  app_config:
-    driver: local
+# Note: Named volumes are no longer needed since we're using host bind mounts
+# for data persistence. The ./data and ./config directories will be created
+# automatically on the host for persistent storage across container restarts.

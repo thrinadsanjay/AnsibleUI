@@ -1,0 +1,62 @@
+---
+# Playbook: {{name}}
+# Description: {{description}}
+# Author: {{author}}
+# Created: {{date}}
+
+- name: {{name}} - Main Playbook
+  hosts: localhost
+  gather_facts: yes
+  
+  # Load variables from vars.yml
+  vars_files:
+    - vars.yml
+  
+  # Define inline variables (optional)
+  # vars:
+  #   example_var: "value"
+  
+  # Pre-tasks (executed before roles/tasks)
+  # pre_tasks:
+  #   - name: Example pre-task
+  #     debug:
+  #       msg: "This runs before main tasks"
+  
+  # Roles to execute
+  # roles:
+  #   - role: example_role
+  #     vars:
+  #       role_var: "value"
+  
+  # Main tasks
+  tasks:
+    - name: Example task - Display message
+      debug:
+        msg: "Playbook {{name}} is running successfully"
+    
+    # Add your tasks here
+    # - name: Install package
+    #   apt:
+    #     name: nginx
+    #     state: present
+    #   become: yes
+    
+    # - name: Start service
+    #   service:
+    #     name: nginx
+    #     state: started
+    #     enabled: yes
+    #   become: yes
+  
+  # Post-tasks (executed after all tasks/roles)
+  # post_tasks:
+  #   - name: Example post-task
+  #     debug:
+  #       msg: "All tasks completed"
+  
+  # Handlers (triggered by notify)
+  # handlers:
+  #   - name: restart service
+  #     service:
+  #       name: nginx
+  #       state: restarted

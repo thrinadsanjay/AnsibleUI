@@ -1,0 +1,60 @@
+---
+# Role: {{name}} - Handlers
+# Description: Event handlers for role tasks
+# Author: {{author}}
+# Created: {{date}}
+
+# Handlers are triggered by tasks using the 'notify' directive
+# They run once at the end of the play, even if notified multiple times
+
+# Example: Restart service
+# - name: restart service
+#   service:
+#     name: "{{ service_name }}"
+#     state: restarted
+#   become: yes
+
+# Example: Reload configuration
+# - name: reload service
+#   service:
+#     name: "{{ service_name }}"
+#     state: reloaded
+#   become: yes
+
+# Example: Restart web server
+# - name: restart nginx
+#   service:
+#     name: nginx
+#     state: restarted
+#   become: yes
+
+# Example: Clear cache
+# - name: clear application cache
+#   file:
+#     path: "{{ app_directory }}/cache"
+#     state: absent
+#   notify: restart service
+
+# Example: Run custom script
+# - name: run post-configuration script
+#   command: "{{ app_directory }}/scripts/post-config.sh"
+#   args:
+#     chdir: "{{ app_directory }}"
+
+# =============================================================================
+# Usage in Tasks
+# =============================================================================
+#
+# In tasks/main.yml, notify handlers like this:
+#
+# - name: Update configuration file
+#   template:
+#     src: config.j2
+#     dest: /etc/service/config.yml
+#   notify:
+#     - restart service
+#     - clear application cache
+#
+# Multiple tasks can notify the same handler - it will only run once
+# Handlers run in the order they are defined, not in notification order
+# Use 'meta: flush_handlers' to force immediate handler execution

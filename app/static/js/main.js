@@ -606,3 +606,183 @@ function toggleSidebar() {
 async function loadPlaybooksSidebar() {
     await loadPlaybooks();
 }
+
+// ============================================================
+// Template Generator Functions
+// ============================================================
+
+/**
+ * Show create playbook modal
+ */
+function showCreatePlaybookModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createPlaybookModal'));
+    // Reset form
+    document.getElementById('createPlaybookForm').reset();
+    document.getElementById('create-playbook-error').classList.add('d-none');
+    modal.show();
+}
+
+/**
+ * Show create role modal
+ */
+function showCreateRoleModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createRoleModal'));
+    // Reset form
+    document.getElementById('createRoleForm').reset();
+    document.getElementById('create-role-error').classList.add('d-none');
+    modal.show();
+}
+
+/**
+ * Create a new playbook from template
+ */
+async function createPlaybook() {
+    const form = document.getElementById('createPlaybookForm');
+    const errorDiv = document.getElementById('create-playbook-error');
+    
+    // Validate form
+    if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+    }
+    
+    // Get form data
+    const data = {
+        name: document.getElementById('playbook-name').value.trim(),
+        description: document.getElementById('playbook-description').value.trim() || undefined,
+        author: document.getElementById('playbook-author').value.trim() || undefined
+    };
+    
+    try {
+        errorDiv.classList.add('d-none');
+        
+        const response = await fetch('/api/playbooks/create', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(data)
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to create playbook');
+        }
+        
+        const result = await response.json();
+        
+        // Close modal
+        bootstrap.Modal.getInstance(document.getElementById('createPlaybookModal')).hide();
+        
+        // Show success message
+        showToast(`Playbook '${data.name}' created successfully`, 'success');
+        
+        // Refresh playbooks list
+        await refreshPlaybooks();
+        
+        // Navigate to new playbook
+        setTimeout(() => {
+            window.location.href = `/playbook/${encodeURIComponent(data.name)}`;
+        }, 500);
+        
+    } catch (error) {
+        errorDiv.textContent = error.message;
+        errorDiv.classList.remove('d-none');
+    }
+}
+
+/**
+ * Create a new role from template
+ */
+async function createRole() {
+    const form = document.getElementById('createRoleForm');
+    const errorDiv = document.getElementById('create-role-error');
+    
+    // Validate form
+    if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+    }
+    
+    // Get form data
+    const data = {
+        name: document.getElementById('role-name').value.trim(),
+        description: document.getElementById('role-description').value.trim() || undefined,
+        author: document.getElementById('role-author').value.trim() || undefined
+    };
+    
+    try {
+        errorDiv.classList.add('d-none');
+        
+        const response = await fetch('/api/roles/create', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(data)
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to create role');
+        }
+        
+        const result = await response.json();
+        
+        // Close modal
+        bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
+        
+        // Show success message
+        showToast(`Role '${data.name}' created successfully`, 'success');
+        
+        // Refresh roles list
+        await refreshRoles();
+        
+        // Navigate to new role
+        setTimeout(() => {
+            window.location.href = `/role/${encodeURIComponent(data.name)}`;
+        }, 500);
+        
+    } catch (error) {
+        errorDiv.textContent = error.message;
+        errorDiv.classList.remove('d-none');
+    }
+}
+
+/**
+ * Show a toast notification
+ */
+function showToast(message, type = 'info') {
+    // Create toast element if it doesn't exist
+    let toastContainer = document.getElementById('toast-container');
+    if (!toastContainer) {
+        toastContainer = document.createElement('div');
+        toastContainer.id = 'toast-container';
+        toastContainer.className = 'toast-container position-fixed top-0 end-0 p-3';
+        toastContainer.style.zIndex = '9999';
+        document.body.appendChild(toastContainer);
+    }
+    
+    const toastId = `toast-${Date.now()}`;
+    const bgClass = type === 'success' ? 'bg-success' : type === 'error' ? 'bg-danger' : 'bg-primary';
+    
+    const toastHTML = `
+        <div id="${toastId}" class="toast align-items-center text-white ${bgClass} border-0" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body">${message}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    `;
+    
+    toastContainer.insertAdjacentHTML('beforeend', toastHTML);
+    
+    const toastElement = document.getElementById(toastId);
+    const toast = new bootstrap.Toast(toastElement, { delay: 3000 });
+    toast.show();
+    
+    // Remove toast element after it's hidden
+    toastElement.addEventListener('hidden.bs.toast', () => {
+        toastElement.remove();
+    });
+}

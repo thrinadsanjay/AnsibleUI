@@ -1,0 +1,1589 @@
+{% extends "base.html" %}
+
+{% block title %}Access Control - Ansible UI{% endblock %}
+
+{% block extra_css %}
+<style>
+    .nav-tabs .nav-link {
+        color: #6c757d;
+        border: none;
+        border-bottom: 2px solid transparent;
+    }
+    .nav-tabs .nav-link.active {
+        color: #0d6efd;
+        border-bottom: 2px solid #0d6efd;
+        background: transparent;
+    }
+    .badge-permission {
+        font-size: 0.75rem;
+        font-weight: normal;
+        margin: 2px;
+    }
+    .group-card {
+        border-left: 4px solid #0d6efd;
+        transition: all 0.2s;
+    }
+    .group-card:hover {
+        box-shadow: 0 0.25rem 0.5rem rgba(0,0,0,0.1);
+    }
+    .role-card {
+        border: 1px solid #dee2e6;
+        border-radius: 0.375rem;
+        padding: 1rem;
+        margin-bottom: 1rem;
+        transition: all 0.2s;
+    }
+    .role-card:hover {
+        box-shadow: 0 0.25rem 0.5rem rgba(0,0,0,0.1);
+    }
+    .permission-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 0.5rem;
+    }
+    .app-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.75rem;
+        border-radius: 1rem;
+        font-size: 0.875rem;
+    }
+    .status-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.25rem;
+        font-size: 0.75rem;
+    }
+    .action-btn {
+        padding: 0.25rem 0.5rem;
+        font-size: 0.875rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-shield-check me-2"></i>Access Control</h2>
+            <p class="text-muted mb-0">Manage users, groups, and role-based permissions</p>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-tabs mb-4" id="accessControlTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="users-tab" data-bs-toggle="tab" data-bs-target="#users" type="button" role="tab">
+                <i class="bi bi-people me-2"></i>Users
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="groups-tab" data-bs-toggle="tab" data-bs-target="#groups" type="button" role="tab">
+                <i class="bi bi-diagram-3 me-2"></i>Groups
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="roles-tab" data-bs-toggle="tab" data-bs-target="#roles" type="button" role="tab">
+                <i class="bi bi-key me-2"></i>Roles
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="apps-tab" data-bs-toggle="tab" data-bs-target="#apps" type="button" role="tab">
+                <i class="bi bi-app me-2"></i>Apps
+            </button>
+        </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content" id="accessControlTabContent">
+        <!-- Users Tab -->
+        <div class="tab-pane fade show active" id="users" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">User Management</h5>
+                    <div class="d-flex gap-2">
+                        <div class="input-group" style="width: 300px;">
+                            <span class="input-group-text"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" id="userSearch" placeholder="Search users...">
+                        </div>
+                        <button class="btn btn-primary" onclick="showCreateUserModal()">
+                            <i class="bi bi-plus-circle me-2"></i>Create User
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" id="usersTable">
+                            <thead>
+                                <tr>
+                                    <th>Username</th>
+                                    <th>Email</th>
+                                    <th>Groups</th>
+                                    <th>Direct Roles</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Groups Tab -->
+        <div class="tab-pane fade" id="groups" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Group Management</h5>
+                    <button class="btn btn-primary" onclick="showCreateGroupModal()">
+                        <i class="bi bi-plus-circle me-2"></i>Create Group
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div id="groupsList" class="row g-3">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Roles Tab -->
+        <div class="tab-pane fade" id="roles" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Role Management</h5>
+                    <button class="btn btn-primary" onclick="showCreateRoleModal()">
+                        <i class="bi bi-plus-circle me-2"></i>Create Custom Role
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div id="rolesList">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Apps Tab -->
+        <div class="tab-pane fade" id="apps" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Application Management</h5>
+                    <button class="btn btn-primary" onclick="showCreateAppModal()">
+                        <i class="bi bi-plus-circle me-2"></i>Create App
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div id="appsList" class="row g-3">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Group Modal -->
+<div class="modal fade" id="createGroupModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create New Group</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="createGroupForm">
+                    <div class="mb-3">
+                        <label class="form-label">Group Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="groupName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="groupDescription" rows="3"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Restrict to App (Optional)</label>
+                        <select class="form-select" id="groupAppId">
+                            <option value="">No restriction (all apps)</option>
+                            <!-- Populated by JavaScript -->
+                        </select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createGroup()">Create Group</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Role Modal -->
+<div class="modal fade" id="createRoleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create Custom Role</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="createRoleForm">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Role Name <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="roleName" required>
+                            <small class="text-muted">Lowercase, underscores only (e.g., dev_admin)</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Display Name <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="roleDisplayName" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="roleDescription" rows="2"></textarea>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Scope</label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="roleScope" id="roleGlobal" value="global" checked>
+                                <label class="form-check-label" for="roleGlobal">Global (all apps)</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="roleScope" id="roleAppScoped" value="app">
+                                <label class="form-check-label" for="roleAppScoped">App-specific</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6" id="roleAppSelectContainer" style="display: none;">
+                            <label class="form-label">Select App</label>
+                            <select class="form-select" id="roleAppId">
+                                <!-- Populated by JavaScript -->
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Permissions <span class="text-danger">*</span></label>
+                        <div id="permissionsCheckboxes" class="permission-grid">
+                            <!-- Populated by JavaScript -->
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createRole()">Create Role</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create User Modal -->
+<div class="modal fade" id="createUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create New User</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="createUserForm">
+                    <div class="mb-3">
+                        <label class="form-label">Username <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="newUsername" required>
+                        <small class="text-muted">Lowercase letters, numbers, and underscores only</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Email <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control" id="newUserEmail" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Full Name</label>
+                        <input type="text" class="form-control" id="newUserFullName">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Password <span class="text-danger">*</span></label>
+                        <input type="password" class="form-control" id="newUserPassword" required>
+                        <small class="text-muted">Minimum 8 characters</small>
+                    </div>
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="newUserIsAdmin">
+                            <label class="form-check-label" for="newUserIsAdmin">
+                                Administrator (full access)
+                            </label>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createUser()">Create User</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- User Details Modal -->
+<div class="modal fade" id="userDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="userDetailsTitle">User Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="userDetailsContent">
+                <!-- Populated by JavaScript -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Manage User Roles Modal -->
+<div class="modal fade" id="manageUserRolesModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="manageUserRolesTitle">Manage User Roles</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Assign Roles</label>
+                    <select class="form-select" id="userRoleSelect" multiple size="8">
+                        <!-- Populated by JavaScript -->
+                    </select>
+                    <button class="btn btn-sm btn-primary mt-2" onclick="assignRolesToUser()">
+                        <i class="bi bi-plus-circle me-1"></i>Assign Selected Roles
+                    </button>
+                </div>
+                <hr>
+                <div>
+                    <label class="form-label">Current Roles</label>
+                    <div id="userCurrentRoles" class="list-group">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Manage User Groups Modal -->
+<div class="modal fade" id="manageUserGroupsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="manageUserGroupsTitle">Manage User Groups</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Add to Groups</label>
+                    <select class="form-select" id="userGroupSelect" multiple size="8">
+                        <!-- Populated by JavaScript -->
+                    </select>
+                    <button class="btn btn-sm btn-primary mt-2" onclick="addUserToGroups()">
+                        <i class="bi bi-plus-circle me-1"></i>Add to Selected Groups
+                    </button>
+                </div>
+                <hr>
+                <div>
+                    <label class="form-label">Current Groups</label>
+                    <div id="userCurrentGroups" class="list-group">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Password Modal -->
+<div class="modal fade" id="resetPasswordModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="resetPasswordTitle">Reset Password</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="resetPasswordForm">
+                    <div class="mb-3">
+                        <label class="form-label">New Password <span class="text-danger">*</span></label>
+                        <input type="password" class="form-control" id="resetPassword" required>
+                        <small class="text-muted">Minimum 8 characters</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Confirm Password <span class="text-danger">*</span></label>
+                        <input type="password" class="form-control" id="resetPasswordConfirm" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="confirmResetPassword()">Reset Password</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Delete User Confirmation Modal -->
+<div class="modal fade" id="deleteUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">Delete User</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to delete user <strong id="deleteUserName"></strong>?</p>
+                <p class="text-danger"><i class="bi bi-exclamation-triangle me-2"></i>This action cannot be undone.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="confirmDeleteUser()">Delete User</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Group Management Modal -->
+<div class="modal fade" id="groupManageModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="groupManageTitle">Manage Group</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-tabs mb-3" id="groupManageTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="group-users-tab" data-bs-toggle="tab" data-bs-target="#groupUsers" type="button">
+                            <i class="bi bi-people me-2"></i>Users
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="group-roles-tab" data-bs-toggle="tab" data-bs-target="#groupRoles" type="button">
+                            <i class="bi bi-key me-2"></i>Roles
+                        </button>
+                    </li>
+                </ul>
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="groupUsers">
+                        <div class="mb-3">
+                            <label class="form-label">Add Users</label>
+                            <select class="form-select" id="groupUserSelect" multiple size="5">
+                                <!-- Populated by JavaScript -->
+                            </select>
+                            <button class="btn btn-sm btn-primary mt-2" onclick="addUsersToCurrentGroup()">
+                                <i class="bi bi-plus-circle me-1"></i>Add Selected Users
+                            </button>
+                        </div>
+                        <hr>
+                        <div>
+                            <label class="form-label">Current Users</label>
+                            <div id="groupCurrentUsers" class="list-group">
+                                <!-- Populated by JavaScript -->
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tab-pane fade" id="groupRoles">
+                        <div class="mb-3">
+                            <label class="form-label">Assign Roles</label>
+                            <select class="form-select" id="groupRoleSelect" multiple size="5">
+                                <!-- Populated by JavaScript -->
+                            </select>
+                            <button class="btn btn-sm btn-primary mt-2" onclick="assignRolesToCurrentGroup()">
+                                <i class="bi bi-plus-circle me-1"></i>Assign Selected Roles
+                            </button>
+                        </div>
+                        <hr>
+                        <div>
+                            <label class="form-label">Current Roles</label>
+                            <div id="groupCurrentRoles" class="list-group">
+                                <!-- Populated by JavaScript -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create App Modal -->
+<div class="modal fade" id="createAppModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create New App</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="createAppForm">
+                    <div class="mb-3">
+                        <label class="form-label">App Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="appName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Display Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="appDisplayName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="appDescription" rows="3"></textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <label class="form-label">Icon (Bootstrap Icon)</label>
+                            <input type="text" class="form-control" id="appIcon" placeholder="bi-box">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Color</label>
+                            <input type="color" class="form-control" id="appColor" value="#0d6efd">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createApp()">Create App</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let allUsers = [];
+let allGroups = [];
+let allRoles = [];
+let allApps = [];
+let allPermissions = [];
+
+// Load all data on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadUsers();
+    loadGroups();
+    loadRoles();
+    loadApps();
+    loadPermissions();
+    
+    // Setup search
+    document.getElementById('userSearch').addEventListener('input', filterUsers);
+    
+    // Setup role scope toggle
+    document.querySelectorAll('input[name="roleScope"]').forEach(radio => {
+        radio.addEventListener('change', toggleRoleAppSelect);
+    });
+});
+
+// ===== Data Loading =====
+
+async function loadUsers() {
+    try {
+        const response = await fetch('/api/access-control/users');
+        const data = await response.json();
+        allUsers = data.users;
+        renderUsers(allUsers);
+    } catch (error) {
+        console.error('Failed to load users:', error);
+        showAlert('Failed to load users', 'danger');
+    }
+}
+
+async function loadGroups() {
+    try {
+        const response = await fetch('/api/access-control/groups');
+        const data = await response.json();
+        allGroups = data.groups;
+        renderGroups(allGroups);
+    } catch (error) {
+        console.error('Failed to load groups:', error);
+        showAlert('Failed to load groups', 'danger');
+    }
+}
+
+async function loadRoles() {
+    try {
+        const response = await fetch('/api/access-control/roles');
+        const data = await response.json();
+        allRoles = data.roles;
+        renderRoles(allRoles);
+    } catch (error) {
+        console.error('Failed to load roles:', error);
+        showAlert('Failed to load roles', 'danger');
+    }
+}
+
+async function loadApps() {
+    try {
+        const response = await fetch('/api/rbac/apps');
+        const data = await response.json();
+        allApps = data.apps;
+        populateAppSelects();
+        renderApps(allApps);
+    } catch (error) {
+        console.error('Failed to load apps:', error);
+    }
+}
+
+async function loadPermissions() {
+    try {
+        const response = await fetch('/api/access-control/permissions');
+        const data = await response.json();
+        allPermissions = data.permissions;
+    } catch (error) {
+        console.error('Failed to load permissions:', error);
+    }
+}
+
+// ===== Rendering Functions =====
+
+function renderUsers(users) {
+    const tbody = document.querySelector('#usersTable tbody');
+    tbody.innerHTML = '';
+    
+    users.forEach(user => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td><strong>${user.username}</strong></td>
+            <td>${user.email || '<span class="text-muted">N/A</span>'}</td>
+            <td>
+                ${user.groups.map(g => `<span class="badge bg-info">${g}</span>`).join(' ') || '<span class="text-muted">None</span>'}
+            </td>
+            <td>
+                ${user.roles.map(r => `<span class="badge bg-primary">${r}</span>`).join(' ') || '<span class="text-muted">None</span>'}
+            </td>
+            <td>
+                ${user.is_active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>'}
+                ${user.is_admin ? '<span class="badge bg-warning">Admin</span>' : ''}
+            </td>
+            <td>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button class="btn btn-outline-primary" onclick="showUserDetails('${user.username}')" title="View Details">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    <button class="btn btn-outline-success" onclick="manageUserRoles('${user.username}')" title="Manage Roles">
+                        <i class="bi bi-key"></i>
+                    </button>
+                    <button class="btn btn-outline-info" onclick="manageUserGroups('${user.username}')" title="Manage Groups">
+                        <i class="bi bi-people"></i>
+                    </button>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" title="More Options">
+                            <i class="bi bi-three-dots-vertical"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="#" onclick="resetUserPassword('${user.username}'); return false;"><i class="bi bi-key me-2"></i>Reset Password</a></li>
+                            <li><a class="dropdown-item" href="#" onclick="toggleUserStatus('${user.username}', ${!user.is_active}); return false;"><i class="bi bi-${user.is_active ? 'dash-circle' : 'check-circle'} me-2"></i>${user.is_active ? 'Disable' : 'Enable'} User</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="#" onclick="deleteUser('${user.username}'); return false;"><i class="bi bi-trash me-2"></i>Delete User</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </td>
+        `;
+        tbody.appendChild(row);
+    });
+}
+
+function renderGroups(groups) {
+    const container = document.getElementById('groupsList');
+    container.innerHTML = '';
+    
+    if (groups.length === 0) {
+        container.innerHTML = '<div class="col-12"><p class="text-muted text-center">No groups created yet.</p></div>';
+        return;
+    }
+    
+    groups.forEach(group => {
+        const col = document.createElement('div');
+        col.className = 'col-md-6 col-lg-4';
+        col.innerHTML = `
+            <div class="card group-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <h6 class="mb-0">${group.name}</h6>
+                        <span class="status-badge ${group.is_active ? 'bg-success' : 'bg-secondary'} text-white">
+                            ${group.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                    </div>
+                    <p class="text-muted small mb-2">${group.description || 'No description'}</p>
+                    ${group.app_name ? `<span class="app-badge bg-light text-dark"><i class="bi bi-box me-1"></i>${group.app_name}</span>` : ''}
+                    <div class="mt-3">
+                        <div class="d-flex justify-content-between text-muted small mb-2">
+                            <span><i class="bi bi-people"></i> ${group.user_count} users</span>
+                            <span><i class="bi bi-key"></i> ${group.role_names.length} roles</span>
+                        </div>
+                        <button class="btn btn-sm btn-outline-primary w-100" onclick="manageGroup('${group.name}')">
+                            <i class="bi bi-gear"></i> Manage
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        container.appendChild(col);
+    });
+}
+
+function renderApps(apps) {
+    const container = document.getElementById('appsList');
+    container.innerHTML = '';
+    
+    if (apps.length === 0) {
+        container.innerHTML = '<div class="col-12"><p class="text-muted text-center">No apps created yet.</p></div>';
+        return;
+    }
+    
+    apps.forEach(app => {
+        const col = document.createElement('div');
+        col.className = 'col-md-6 col-lg-4';
+        col.innerHTML = `
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="rounded p-2 me-3" style="background-color: ${app.color}20;">
+                            <i class="bi ${app.icon || 'bi-app'} fs-3" style="color: ${app.color};"></i>
+                        </div>
+                        <div>
+                            <h6 class="mb-0">${app.display_name}</h6>
+                            <small class="text-muted">${app.name}</small>
+                        </div>
+                    </div>
+                    <p class="text-muted small mb-0">${app.description || 'No description'}</p>
+                </div>
+            </div>
+        `;
+        container.appendChild(col);
+    });
+}
+
+function renderRoles(roles) {
+    const container = document.getElementById('rolesList');
+    container.innerHTML = '';
+    
+    // Group roles by type
+    const globalRoles = roles.filter(r => r.role_type === 'global');
+    const appRoles = roles.filter(r => r.role_type !== 'global');
+    
+    // Render global roles
+    if (globalRoles.length > 0) {
+        container.innerHTML += '<h6 class="mb-3"><i class="bi bi-globe me-2"></i>Global Roles</h6>';
+        globalRoles.forEach(role => {
+            container.innerHTML += renderRoleCard(role);
+        });
+    }
+    
+    // Render app-scoped roles
+    if (appRoles.length > 0) {
+        container.innerHTML += '<h6 class="mt-4 mb-3"><i class="bi bi-box me-2"></i>App-Scoped Roles</h6>';
+        appRoles.forEach(role => {
+            container.innerHTML += renderRoleCard(role);
+        });
+    }
+}
+
+function renderRoleCard(role) {
+    const permissionBadges = (role.permissions || []).map(p => 
+        `<span class="badge bg-secondary badge-permission">${p}</span>`
+    ).join('');
+    
+    const isGlobal = role.role_type === 'global';
+    const displayName = role.display_name || role.name;
+    
+    return `
+        <div class="role-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <h6 class="mb-1">${displayName}</h6>
+                    <p class="text-muted small mb-2">${role.description || 'No description'}</p>
+                    ${role.app_name ? `<span class="app-badge bg-light text-dark"><i class="bi bi-box me-1"></i>${role.app_name}</span>` : ''}
+                </div>
+                <span class="badge ${isGlobal ? 'bg-primary' : 'bg-info'}">
+                    ${isGlobal ? 'Global' : 'App-Scoped'}
+                </span>
+            </div>
+            <div class="mt-3">
+                <small class="text-muted">Permissions:</small>
+                <div class="mt-1">${permissionBadges || '<span class="text-muted">No permissions</span>'}</div>
+            </div>
+        </div>
+    `;
+}
+
+// ===== Modal Functions =====
+
+function showCreateUserModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createUserModal'));
+    document.getElementById('createUserForm').reset();
+    modal.show();
+}
+
+function showCreateGroupModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createGroupModal'));
+    document.getElementById('createGroupForm').reset();
+    modal.show();
+}
+
+function showCreateRoleModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createRoleModal'));
+    document.getElementById('createRoleForm').reset();
+    renderPermissionCheckboxes();
+    modal.show();
+}
+
+async function showUserDetails(username) {
+    try {
+        const response = await fetch(`/api/access-control/users/${username}/details`);
+        const data = await response.json();
+        
+        const content = document.getElementById('userDetailsContent');
+        content.innerHTML = `
+            <div class="mb-3">
+                <h6>Direct Roles</h6>
+                ${data.direct_roles.map(r => `<span class="badge bg-primary me-1">${r.display_name}</span>`).join('') || '<span class="text-muted">None</span>'}
+            </div>
+            <div class="mb-3">
+                <h6>Groups</h6>
+                ${data.groups.map(g => `<span class="badge bg-info me-1">${g.name}</span>`).join('') || '<span class="text-muted">None</span>'}
+            </div>
+            <div class="mb-3">
+                <h6>Direct Permissions</h6>
+                <div class="permission-grid">
+                    ${data.direct_permissions.map(p => `<span class="badge bg-secondary badge-permission">${p}</span>`).join('')}
+                </div>
+            </div>
+            <div class="mb-3">
+                <h6>Group-Inherited Permissions</h6>
+                ${Object.entries(data.group_permissions).map(([group, perms]) => `
+                    <div class="mb-2">
+                        <small class="text-muted">From ${group}:</small><br>
+                        ${perms.map(p => `<span class="badge bg-secondary badge-permission">${p}</span>`).join('')}
+                    </div>
+                `).join('') || '<span class="text-muted">None</span>'}
+            </div>
+            <div>
+                <h6>Effective Permissions (Total: ${data.effective_permissions.length})</h6>
+                <div class="permission-grid">
+                    ${data.effective_permissions.map(p => `<span class="badge bg-success badge-permission">${p}</span>`).join('')}
+                </div>
+            </div>
+        `;
+        
+        document.getElementById('userDetailsTitle').textContent = `User: ${username}`;
+        const modal = new bootstrap.Modal(document.getElementById('userDetailsModal'));
+        modal.show();
+    } catch (error) {
+        console.error('Failed to load user details:', error);
+        showAlert('Failed to load user details', 'danger');
+    }
+}
+
+let currentManageUsername = null;
+
+async function manageUserRoles(username) {
+    currentManageUsername = username;
+    document.getElementById('manageUserRolesTitle').textContent = `Manage Roles: ${username}`;
+    
+    const user = allUsers.find(u => u.username === username);
+    if (!user) return;
+    
+    // Populate role select (roles not assigned to user)
+    const userRoleNames = user.roles || [];
+    const availableRoles = allRoles.filter(r => !userRoleNames.includes(r.name));
+    const roleSelect = document.getElementById('userRoleSelect');
+    roleSelect.innerHTML = availableRoles.map(r => 
+        `<option value="${r.name}">${r.display_name || r.name}</option>`
+    ).join('');
+    
+    // Show current roles
+    const currentRolesDiv = document.getElementById('userCurrentRoles');
+    const userRoles = allRoles.filter(r => userRoleNames.includes(r.name));
+    currentRolesDiv.innerHTML = userRoles.length === 0
+        ? '<p class="text-muted">No roles assigned</p>'
+        : userRoles.map(r => `
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <span>${r.display_name || r.name}</span>
+                <button class="btn btn-sm btn-outline-danger" onclick="removeRoleFromUser('${r.name}')">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>
+        `).join('');
+    
+    const modal = new bootstrap.Modal(document.getElementById('manageUserRolesModal'));
+    modal.show();
+}
+
+async function manageUserGroups(username) {
+    currentManageUsername = username;
+    document.getElementById('manageUserGroupsTitle').textContent = `Manage Groups: ${username}`;
+    
+    const user = allUsers.find(u => u.username === username);
+    if (!user) return;
+    
+    // Populate group select (groups user is not in)
+    const userGroupNames = user.groups || [];
+    const availableGroups = allGroups.filter(g => !userGroupNames.includes(g.name));
+    const groupSelect = document.getElementById('userGroupSelect');
+    groupSelect.innerHTML = availableGroups.map(g => 
+        `<option value="${g.name}">${g.name}</option>`
+    ).join('');
+    
+    // Show current groups
+    const currentGroupsDiv = document.getElementById('userCurrentGroups');
+    const userGroups = allGroups.filter(g => userGroupNames.includes(g.name));
+    currentGroupsDiv.innerHTML = userGroups.length === 0
+        ? '<p class="text-muted">Not in any groups</p>'
+        : userGroups.map(g => `
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <span>${g.name}</span>
+                <button class="btn btn-sm btn-outline-danger" onclick="removeUserFromGroupByName('${g.name}')">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>
+        `).join('');
+    
+    const modal = new bootstrap.Modal(document.getElementById('manageUserGroupsModal'));
+    modal.show();
+}
+
+async function assignRolesToUser() {
+    const select = document.getElementById('userRoleSelect');
+    const selectedRoles = Array.from(select.selectedOptions).map(opt => opt.value);
+    
+    if (selectedRoles.length === 0) {
+        showAlert('Please select at least one role', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/rbac/users/assign-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: currentManageUsername,
+                role_names: selectedRoles
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert('Roles assigned successfully', 'success');
+            await loadUsers();
+            manageUserRoles(currentManageUsername);
+        } else {
+            showAlert(data.detail || 'Failed to assign roles', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to assign roles:', error);
+        showAlert('Failed to assign roles', 'danger');
+    }
+}
+
+async function removeRoleFromUser(roleName) {
+    try {
+        const response = await fetch('/api/rbac/users/remove-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: currentManageUsername,
+                role_names: [roleName]
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert('Role removed successfully', 'success');
+            await loadUsers();
+            manageUserRoles(currentManageUsername);
+        } else {
+            showAlert(data.detail || 'Failed to remove role', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to remove role:', error);
+        showAlert('Failed to remove role', 'danger');
+    }
+}
+
+async function addUserToGroups() {
+    const select = document.getElementById('userGroupSelect');
+    const selectedGroups = Array.from(select.selectedOptions).map(opt => opt.value);
+    
+    if (selectedGroups.length === 0) {
+        showAlert('Please select at least one group', 'warning');
+        return;
+    }
+    
+    // Add user to each selected group
+    for (const groupName of selectedGroups) {
+        try {
+            await fetch('/api/access-control/groups/add-users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    group_name: groupName,
+                    usernames: [currentManageUsername]
+                })
+            });
+        } catch (error) {
+            console.error(`Failed to add user to ${groupName}:`, error);
+        }
+    }
+    
+    showAlert('User added to groups successfully', 'success');
+    await loadUsers();
+    await loadGroups();
+    manageUserGroups(currentManageUsername);
+}
+
+async function removeUserFromGroupByName(groupName) {
+    try {
+        const response = await fetch('/api/access-control/groups/remove-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_name: groupName,
+                usernames: [currentManageUsername]
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert('User removed from group successfully', 'success');
+            await loadUsers();
+            await loadGroups();
+            manageUserGroups(currentManageUsername);
+        } else {
+            showAlert(data.detail || 'Failed to remove user from group', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to remove user from group:', error);
+        showAlert('Failed to remove user from group', 'danger');
+    }
+}
+
+let currentGroupName = null;
+
+async function manageGroup(groupName) {
+    currentGroupName = groupName;
+    document.getElementById('groupManageTitle').textContent = `Manage Group: ${groupName}`;
+    
+    // Load group details
+    const group = allGroups.find(g => g.name === groupName);
+    if (!group) return;
+    
+    // Populate user select (users not in group)
+    const groupUserIds = group.users || [];
+    const availableUsers = allUsers.filter(u => !groupUserIds.includes(u.id));
+    const userSelect = document.getElementById('groupUserSelect');
+    userSelect.innerHTML = availableUsers.map(u => 
+        `<option value="${u.username}">${u.username} (${u.email || 'no email'})</option>`
+    ).join('');
+    
+    // Show current users
+    const currentUsersDiv = document.getElementById('groupCurrentUsers');
+    const groupUsers = allUsers.filter(u => groupUserIds.includes(u.id));
+    currentUsersDiv.innerHTML = groupUsers.length === 0 
+        ? '<p class="text-muted">No users in this group</p>'
+        : groupUsers.map(u => `
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <span>${u.username}</span>
+                <button class="btn btn-sm btn-outline-danger" onclick="removeUserFromGroup('${u.username}')">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>
+        `).join('');
+    
+    // Populate role select (roles not assigned to group)
+    const groupRoleNames = group.role_names || [];
+    const availableRoles = allRoles.filter(r => !groupRoleNames.includes(r.name));
+    const roleSelect = document.getElementById('groupRoleSelect');
+    roleSelect.innerHTML = availableRoles.map(r => 
+        `<option value="${r.name}">${r.display_name || r.name}</option>`
+    ).join('');
+    
+    // Show current roles
+    const currentRolesDiv = document.getElementById('groupCurrentRoles');
+    const groupRoles = allRoles.filter(r => groupRoleNames.includes(r.name));
+    currentRolesDiv.innerHTML = groupRoles.length === 0
+        ? '<p class="text-muted">No roles assigned to this group</p>'
+        : groupRoles.map(r => `
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <span>${r.display_name || r.name}</span>
+                <button class="btn btn-sm btn-outline-danger" onclick="removeRoleFromGroup('${r.name}')">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>
+        `).join('');
+    
+    const modal = new bootstrap.Modal(document.getElementById('groupManageModal'));
+    modal.show();
+}
+
+async function addUsersToCurrentGroup() {
+    const select = document.getElementById('groupUserSelect');
+    const selectedUsers = Array.from(select.selectedOptions).map(opt => opt.value);
+    
+    if (selectedUsers.length === 0) {
+        showAlert('Please select at least one user', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/access-control/groups/add-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_name: currentGroupName,
+                usernames: selectedUsers
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            await loadGroups();
+            await loadUsers();
+            manageGroup(currentGroupName); // Refresh modal
+        } else {
+            showAlert(data.detail || 'Failed to add users', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to add users:', error);
+        showAlert('Failed to add users', 'danger');
+    }
+}
+
+async function removeUserFromGroup(username) {
+    try {
+        const response = await fetch('/api/access-control/groups/remove-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_name: currentGroupName,
+                usernames: [username]
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            await loadGroups();
+            await loadUsers();
+            manageGroup(currentGroupName); // Refresh modal
+        } else {
+            showAlert(data.detail || 'Failed to remove user', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to remove user:', error);
+        showAlert('Failed to remove user', 'danger');
+    }
+}
+
+async function assignRolesToCurrentGroup() {
+    const select = document.getElementById('groupRoleSelect');
+    const selectedRoles = Array.from(select.selectedOptions).map(opt => opt.value);
+    
+    if (selectedRoles.length === 0) {
+        showAlert('Please select at least one role', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/access-control/groups/assign-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_name: currentGroupName,
+                role_names: selectedRoles
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            await loadGroups();
+            manageGroup(currentGroupName); // Refresh modal
+        } else {
+            showAlert(data.detail || 'Failed to assign roles', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to assign roles:', error);
+        showAlert('Failed to assign roles', 'danger');
+    }
+}
+
+async function removeRoleFromGroup(roleName) {
+    try {
+        const response = await fetch('/api/access-control/groups/remove-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_name: currentGroupName,
+                role_names: [roleName]
+            })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            await loadGroups();
+            manageGroup(currentGroupName); // Refresh modal
+        } else {
+            showAlert(data.detail || 'Failed to remove role', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to remove role:', error);
+        showAlert('Failed to remove role', 'danger');
+    }
+}
+
+// ===== Create Functions =====
+
+async function createUser() {
+    const username = document.getElementById('newUsername').value.trim();
+    const email = document.getElementById('newUserEmail').value.trim();
+    const fullName = document.getElementById('newUserFullName').value.trim();
+    const password = document.getElementById('newUserPassword').value;
+    const isAdmin = document.getElementById('newUserIsAdmin').checked;
+    
+    if (!username || !email || !password) {
+        showAlert('Username, email, and password are required', 'warning');
+        return;
+    }
+    
+    if (password.length < 8) {
+        showAlert('Password must be at least 8 characters', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/access-control/users/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: username,
+                email: email,
+                password: password,
+                full_name: fullName || null,
+                is_admin: isAdmin
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showAlert(data.message || 'User created successfully', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createUserModal')).hide();
+            loadUsers();
+        } else {
+            showAlert(data.detail || 'Failed to create user', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to create user:', error);
+        showAlert('Failed to create user', 'danger');
+    }
+}
+
+async function createGroup() {
+    const name = document.getElementById('groupName').value.trim();
+    const description = document.getElementById('groupDescription').value.trim();
+    const appId = document.getElementById('groupAppId').value;
+    
+    if (!name) {
+        showAlert('Group name is required', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/access-control/groups', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: name,
+                description: description || null,
+                app_id: appId ? parseInt(appId) : null
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createGroupModal')).hide();
+            loadGroups();
+        } else {
+            showAlert(data.detail || 'Failed to create group', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to create group:', error);
+        showAlert('Failed to create group', 'danger');
+    }
+}
+
+async function createRole() {
+    const name = document.getElementById('roleName').value.trim();
+    const displayName = document.getElementById('roleDisplayName').value.trim();
+    const description = document.getElementById('roleDescription').value.trim();
+    const isGlobal = document.getElementById('roleGlobal').checked;
+    const appId = document.getElementById('roleAppId').value;
+    
+    // Get selected permissions
+    const selectedPermissions = Array.from(document.querySelectorAll('#permissionsCheckboxes input:checked'))
+        .map(cb => cb.value);
+    
+    if (!name || !displayName) {
+        showAlert('Role name and display name are required', 'warning');
+        return;
+    }
+    
+    if (selectedPermissions.length === 0) {
+        showAlert('At least one permission must be selected', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/access-control/roles/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: name,
+                display_name: displayName,
+                description: description || null,
+                permissions: selectedPermissions,
+                is_global: isGlobal,
+                app_id: !isGlobal && appId ? parseInt(appId) : null
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showAlert(data.message, 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
+            loadRoles();
+        } else {
+            showAlert(data.detail || 'Failed to create role', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to create role:', error);
+        showAlert('Failed to create role', 'danger');
+    }
+}
+
+async function createApp() {
+    const name = document.getElementById('appName').value.trim();
+    const displayName = document.getElementById('appDisplayName').value.trim();
+    const description = document.getElementById('appDescription').value.trim();
+    const icon = document.getElementById('appIcon').value.trim();
+    const color = document.getElementById('appColor').value;
+    
+    if (!name || !displayName) {
+        showAlert('App name and display name are required', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/rbac/apps', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: name,
+                display_name: displayName,
+                description: description || null,
+                icon: icon || 'bi-box',
+                color: color || '#0d6efd'
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showAlert('App created successfully', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createAppModal')).hide();
+            await loadApps();
+        } else {
+            showAlert(data.detail || 'Failed to create app', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to create app:', error);
+        showAlert('Failed to create app', 'danger');
+    }
+}
+
+function showCreateAppModal() {
+    const modal = new bootstrap.Modal(document.getElementById('createAppModal'));
+    document.getElementById('createAppForm').reset();
+    modal.show();
+}
+
+// ===== Helper Functions =====
+
+function populateAppSelects() {
+    const selects = [document.getElementById('groupAppId'), document.getElementById('roleAppId')];
+    selects.forEach(select => {
+        select.innerHTML = '<option value="">Select an app...</option>';
+        allApps.forEach(app => {
+            select.innerHTML += `<option value="${app.id}">${app.name}</option>`;
+        });
+    });
+}
+
+function renderPermissionCheckboxes() {
+    const container = document.getElementById('permissionsCheckboxes');
+    container.innerHTML = '';
+    
+    // Group permissions by category
+    const categories = {};
+    allPermissions.forEach(perm => {
+        if (!categories[perm.category]) {
+            categories[perm.category] = [];
+        }
+        categories[perm.category].push(perm);
+    });
+    
+    // Render checkboxes by category
+    Object.entries(categories).forEach(([category, perms]) => {
+        const categoryDiv = document.createElement('div');
+        categoryDiv.innerHTML = `<strong class="text-capitalize">${category}</strong>`;
+        perms.forEach(perm => {
+            categoryDiv.innerHTML += `
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" value="${perm.name}" id="perm-${perm.name}">
+                    <label class="form-check-label" for="perm-${perm.name}">
+                        <small>${perm.action}</small>
+                    </label>
+                </div>
+            `;
+        });
+        container.appendChild(categoryDiv);
+    });
+}
+
+function toggleRoleAppSelect() {
+    const appScoped = document.getElementById('roleAppScoped').checked;
+    document.getElementById('roleAppSelectContainer').style.display = appScoped ? 'block' : 'none';
+}
+
+function filterUsers() {
+    const query = document.getElementById('userSearch').value.toLowerCase();
+    const filtered = allUsers.filter(u => 
+        u.username.toLowerCase().includes(query) ||
+        (u.email && u.email.toLowerCase().includes(query))
+    );
+    renderUsers(filtered);
+}
+
+// ===== User Management Functions =====
+
+async function resetUserPassword(username) {
+    currentManageUsername = username;
+    document.getElementById('resetPasswordTitle').textContent = `Reset Password: ${username}`;
+    document.getElementById('resetPasswordForm').reset();
+    const modal = new bootstrap.Modal(document.getElementById('resetPasswordModal'));
+    modal.show();
+}
+
+async function confirmResetPassword() {
+    const password = document.getElementById('resetPassword').value;
+    const confirmPassword = document.getElementById('resetPasswordConfirm').value;
+    
+    if (password.length < 8) {
+        showAlert('Password must be at least 8 characters', 'warning');
+        return;
+    }
+    
+    if (password !== confirmPassword) {
+        showAlert('Passwords do not match', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/access-control/users/${currentManageUsername}/reset-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ new_password: password })
+        });
+        
+        if (response.ok) {
+            showAlert('Password reset successfully', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('resetPasswordModal')).hide();
+        } else {
+            const data = await response.json();
+            showAlert(data.detail || 'Failed to reset password', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to reset password:', error);
+        showAlert('Failed to reset password', 'danger');
+    }
+}
+
+async function toggleUserStatus(username, newStatus) {
+    try {
+        const response = await fetch(`/api/access-control/users/${username}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_active: newStatus })
+        });
+        
+        if (response.ok) {
+            showAlert(`User ${newStatus ? 'enabled' : 'disabled'} successfully`, 'success');
+            await loadUsers();
+        } else {
+            const data = await response.json();
+            showAlert(data.detail || 'Failed to update user status', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to update user status:', error);
+        showAlert('Failed to update user status', 'danger');
+    }
+}
+
+async function deleteUser(username) {
+    currentManageUsername = username;
+    document.getElementById('deleteUserName').textContent = username;
+    const modal = new bootstrap.Modal(document.getElementById('deleteUserModal'));
+    modal.show();
+}
+
+async function confirmDeleteUser() {
+    try {
+        const response = await fetch(`/api/access-control/users/${currentManageUsername}`, {
+            method: 'DELETE'
+        });
+        
+        if (response.ok) {
+            showAlert('User deleted successfully', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('deleteUserModal')).hide();
+            await loadUsers();
+        } else {
+            const data = await response.json();
+            showAlert(data.detail || 'Failed to delete user', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to delete user:', error);
+        showAlert('Failed to delete user', 'danger');
+    }
+}
+
+function showAlert(message, type) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type} alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3`;
+    alertDiv.style.zIndex = '9999';
+    alertDiv.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    document.body.appendChild(alertDiv);
+    setTimeout(() => alertDiv.remove(), 5000);
+}
+</script>
+{% endblock %}

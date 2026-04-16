@@ -1,0 +1,582 @@
+{% extends "base.html" %}
+
+{% block title %}RBAC - Ansible UI{% endblock %}
+
+{% block extra_css %}
+<style>
+.rbac-tabs .nav-link {
+    border-radius: 8px 8px 0 0;
+}
+.permission-badge {
+    font-size: 0.75rem;
+    padding: 0.25rem 0.5rem;
+}
+.role-card {
+    transition: all 0.2s;
+    border-left: 4px solid transparent;
+}
+.role-card.role-global {
+    border-left-color: #0d6efd;
+}
+.role-card.role-app-scoped {
+    border-left-color: #198754;
+}
+.role-card:hover {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    transform: translateY(-2px);
+}
+.app-card {
+    border-left: 4px solid #6f42c1;
+}
+.user-role-item {
+    padding: 0.75rem;
+    border-radius: 8px;
+    background: #f8f9fa;
+    margin-bottom: 0.5rem;
+}
+</style>
+{% endblock %}
+
+{% block page_header %}
+<div class="d-flex align-items-center justify-content-between">
+    <div>
+        <h4 class="mb-1">
+            <i class="bi bi-shield-lock me-2"></i>RBAC Management
+        </h4>
+        <p class="text-muted mb-0">Manage roles, apps, and user permissions</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <!-- Tabs -->
+        <ul class="nav nav-tabs rbac-tabs mb-4" role="tablist">
+            <li class="nav-item">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#roles-tab">
+                    <i class="bi bi-person-badge me-1"></i>Roles
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#apps-tab">
+                    <i class="bi bi-folder me-1"></i>Apps
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#assignments-tab">
+                    <i class="bi bi-people me-1"></i>User Assignments
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#permissions-tab">
+                    <i class="bi bi-key me-1"></i>Permissions Matrix
+                </button>
+            </li>
+        </ul>
+
+        <!-- Tab Content -->
+        <div class="tab-content">
+            <!-- Roles Tab -->
+            <div class="tab-pane fade show active" id="roles-tab">
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <h6>Global Roles</h6>
+                                <div id="global-roles-list">
+                                    <div class="spinner-border spinner-border-sm" role="status"></div>
+                                    Loading...
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <h6>App-Scoped Roles</h6>
+                                <div id="app-roles-list">
+                                    <div class="spinner-border spinner-border-sm" role="status"></div>
+                                    Loading...
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Apps Tab -->
+            <div class="tab-pane fade" id="apps-tab">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="mb-0">Applications</h5>
+                    <button class="btn btn-primary" onclick="showCreateAppModal()">
+                        <i class="bi bi-plus-lg me-1"></i>Create App
+                    </button>
+                </div>
+                <div id="apps-list" class="row g-3">
+                    <div class="col-12 text-center py-5">
+                        <div class="spinner-border" role="status"></div>
+                        <p class="text-muted mt-2">Loading apps...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- User Assignments Tab -->
+            <div class="tab-pane fade" id="assignments-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Select User</label>
+                            <select class="form-select" id="user-select" onchange="loadUserRoles()">
+                                <option value="">-- Select a user --</option>
+                            </select>
+                        </div>
+                        <div id="user-roles-section" style="display: none;">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="mb-0">Assigned Roles</h6>
+                                <button class="btn btn-sm btn-primary" onclick="showAssignRolesModal()">
+                                    <i class="bi bi-plus-lg me-1"></i>Assign Roles
+                                </button>
+                            </div>
+                            <div id="user-current-roles"></div>
+                            
+                            <hr>
+                            
+                            <h6>User Permissions</h6>
+                            <div id="user-permissions" class="d-flex flex-wrap gap-1"></div>
+                            
+                            <hr>
+                            
+                            <h6>Accessible Apps</h6>
+                            <div id="user-apps" class="d-flex flex-wrap gap-1"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Permissions Matrix Tab -->
+            <div class="tab-pane fade" id="permissions-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-hover" id="permissions-matrix">
+                                <thead>
+                                    <tr>
+                                        <th>Role</th>
+                                        <th>Type</th>
+                                        <th>Permissions</th>
+                                        <th>UI Config</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td colspan="4" class="text-center">
+                                            <div class="spinner-border spinner-border-sm" role="status"></div>
+                                            Loading...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create App Modal -->
+<div class="modal fade" id="createAppModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-folder-plus me-2"></i>Create Application</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">App Name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="app-name" placeholder="e.g., production">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Display Name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="app-display-name" placeholder="e.g., Production Environment">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" id="app-description" rows="2"></textarea>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Icon</label>
+                        <select class="form-select" id="app-icon">
+                            <option value="bi-folder">Folder</option>
+                            <option value="bi-cloud">Cloud</option>
+                            <option value="bi-server">Server</option>
+                            <option value="bi-database">Database</option>
+                            <option value="bi-gear">Settings</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Color</label>
+                        <select class="form-select" id="app-color">
+                            <option value="primary">Blue</option>
+                            <option value="success">Green</option>
+                            <option value="danger">Red</option>
+                            <option value="warning">Yellow</option>
+                            <option value="info">Cyan</option>
+                            <option value="secondary">Gray</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createApp()">
+                    <i class="bi bi-plus me-1"></i>Create
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Assign Roles Modal -->
+<div class="modal fade" id="assignRolesModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-person-plus me-2"></i>Assign Roles</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Select roles to assign to <strong id="assign-username"></strong>:</p>
+                <div id="available-roles-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="assignRoles()">
+                    <i class="bi bi-check-lg me-1"></i>Assign
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let allRoles = [];
+let allApps = [];
+let allUsers = [];
+let selectedUsername = '';
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadRoles();
+    loadApps();
+    loadUsers();
+});
+
+// ===== Load Data =====
+
+async function loadRoles() {
+    try {
+        const response = await fetch('/api/rbac/roles');
+        if (!response.ok) throw new Error('Failed to load roles');
+        
+        allRoles = await response.json();
+        renderRoles();
+        renderPermissionsMatrix();
+    } catch (error) {
+        console.error('Error loading roles:', error);
+        showToast('Failed to load roles', 'error');
+    }
+}
+
+async function loadApps() {
+    try {
+        const response = await fetch('/api/rbac/apps');
+        if (!response.ok) throw new Error('Failed to load apps');
+        
+        allApps = await response.json();
+        renderApps();
+    } catch (error) {
+        console.error('Error loading apps:', error);
+        showToast('Failed to load apps', 'error');
+    }
+}
+
+async function loadUsers() {
+    try {
+        const response = await fetch('/api/users');
+        if (!response.ok) throw new Error('Failed to load users');
+        
+        const data = await response.json();
+        allUsers = data.users || [];
+        
+        const select = document.getElementById('user-select');
+        select.innerHTML = '<option value="">-- Select a user --</option>' +
+            allUsers.map(u => `<option value="${u.username}">${u.username}</option>`).join('');
+    } catch (error) {
+        console.error('Error loading users:', error);
+    }
+}
+
+async function loadUserRoles() {
+    const username = document.getElementById('user-select').value;
+    if (!username) {
+        document.getElementById('user-roles-section').style.display = 'none';
+        return;
+    }
+    
+    selectedUsername = username;
+    document.getElementById('user-roles-section').style.display = 'block';
+    
+    try {
+        const response = await fetch(`/api/rbac/users/${username}/permissions`);
+        if (!response.ok) throw new Error('Failed to load user permissions');
+        
+        const data = await response.json();
+        
+        // Render current roles
+        const rolesHtml = data.roles.map(role => `
+            <div class="user-role-item d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-person-badge me-2"></i>${role}</span>
+                <button class="btn btn-sm btn-outline-danger" onclick="removeUserRole('${username}', '${role}')">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>
+        `).join('');
+        document.getElementById('user-current-roles').innerHTML = rolesHtml || '<p class="text-muted">No roles assigned</p>';
+        
+        // Render permissions
+        const permsHtml = data.permissions.map(p => 
+            `<span class="badge bg-primary permission-badge">${p}</span>`
+        ).join('');
+        document.getElementById('user-permissions').innerHTML = permsHtml || '<span class="text-muted">No permissions</span>';
+        
+        // Render apps
+        const appsHtml = data.apps.map(a => 
+            `<span class="badge bg-success permission-badge">${a}</span>`
+        ).join('');
+        document.getElementById('user-apps').innerHTML = appsHtml || '<span class="text-muted">No apps accessible</span>';
+        
+    } catch (error) {
+        console.error('Error loading user roles:', error);
+        showToast('Failed to load user roles', 'error');
+    }
+}
+
+// ===== Render Functions =====
+
+function renderRoles() {
+    const globalRoles = allRoles.filter(r => r.role_type === 'global');
+    const appRoles = allRoles.filter(r => r.role_type === 'app_scoped');
+    
+    document.getElementById('global-roles-list').innerHTML = globalRoles.map(role => `
+        <div class="card role-card role-global mb-2">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="mb-1">${role.name}</h6>
+                        <small class="text-muted">${role.description || 'No description'}</small>
+                    </div>
+                    <span class="badge bg-primary">Global</span>
+                </div>
+                <div class="mt-2">
+                    <small class="text-muted">${role.permissions.length} permission(s)</small>
+                </div>
+            </div>
+        </div>
+    `).join('') || '<p class="text-muted">No global roles</p>';
+    
+    document.getElementById('app-roles-list').innerHTML = appRoles.map(role => `
+        <div class="card role-card role-app-scoped mb-2">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="mb-1">${role.name}</h6>
+                        <small class="text-muted">${role.description || 'No description'}</small>
+                    </div>
+                    <span class="badge bg-success">App</span>
+                </div>
+                <div class="mt-2">
+                    <small class="text-muted">App: ${role.app_name || 'Unknown'}</small>
+                </div>
+            </div>
+        </div>
+    `).join('') || '<p class="text-muted">No app-scoped roles</p>';
+}
+
+function renderApps() {
+    const grid = document.getElementById('apps-list');
+    
+    if (!allApps || allApps.length === 0) {
+        grid.innerHTML = `
+            <div class="col-12 text-center py-5">
+                <i class="bi bi-folder display-1 text-muted"></i>
+                <p class="text-muted mt-3">No apps created yet</p>
+            </div>
+        `;
+        return;
+    }
+    
+    grid.innerHTML = allApps.map(app => `
+        <div class="col-md-6 col-lg-4">
+            <div class="card app-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <div>
+                            <i class="bi ${app.icon} text-${app.color} fs-3"></i>
+                        </div>
+                        <span class="badge bg-${app.color}">${app.is_active ? 'Active' : 'Inactive'}</span>
+                    </div>
+                    <h6 class="card-title">${app.display_name}</h6>
+                    <p class="card-text text-muted small">${app.description || 'No description'}</p>
+                    <div class="d-flex justify-content-between align-items-center mt-3">
+                        <small class="text-muted">${app.playbook_count || 0} playbook(s)</small>
+                        <button class="btn btn-sm btn-outline-primary" onclick="viewApp('${app.name}')">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderPermissionsMatrix() {
+    const tbody = document.querySelector('#permissions-matrix tbody');
+    
+    tbody.innerHTML = allRoles.map(role => {
+        const perms = role.permissions.join(', ') || 'None';
+        const uiConfig = JSON.stringify(role.ui_config || {});
+        
+        return `
+            <tr>
+                <td><strong>${role.name}</strong></td>
+                <td><span class="badge bg-${role.role_type === 'global' ? 'primary' : 'success'}">${role.role_type}</span></td>
+                <td><small>${perms}</small></td>
+                <td><small><code>${uiConfig}</code></small></td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// ===== Actions =====
+
+function showCreateAppModal() {
+    new bootstrap.Modal(document.getElementById('createAppModal')).show();
+}
+
+async function createApp() {
+    const name = document.getElementById('app-name').value.trim();
+    const displayName = document.getElementById('app-display-name').value.trim();
+    const description = document.getElementById('app-description').value.trim();
+    const icon = document.getElementById('app-icon').value;
+    const color = document.getElementById('app-color').value;
+    
+    if (!name || !displayName) {
+        showToast('Name and display name are required', 'error');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/rbac/apps', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, display_name: displayName, description, icon, color })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to create app');
+        }
+        
+        bootstrap.Modal.getInstance(document.getElementById('createAppModal')).hide();
+        showToast('App created successfully', 'success');
+        loadApps();
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+function showAssignRolesModal() {
+    if (!selectedUsername) return;
+    
+    document.getElementById('assign-username').textContent = selectedUsername;
+    
+    const rolesHtml = allRoles.map(role => `
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" value="${role.name}" id="role-${role.id}">
+            <label class="form-check-label" for="role-${role.id}">
+                ${role.name} <small class="text-muted">(${role.description})</small>
+            </label>
+        </div>
+    `).join('');
+    
+    document.getElementById('available-roles-list').innerHTML = rolesHtml;
+    new bootstrap.Modal(document.getElementById('assignRolesModal')).show();
+}
+
+async function assignRoles() {
+    const checkboxes = document.querySelectorAll('#available-roles-list input:checked');
+    const roleNames = Array.from(checkboxes).map(cb => cb.value);
+    
+    if (roleNames.length === 0) {
+        showToast('Select at least one role', 'error');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/rbac/users/assign-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: selectedUsername, role_names: roleNames })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to assign roles');
+        }
+        
+        bootstrap.Modal.getInstance(document.getElementById('assignRolesModal')).hide();
+        showToast('Roles assigned successfully', 'success');
+        loadUserRoles();
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function removeUserRole(username, roleName) {
+    if (!confirm(`Remove role "${roleName}" from ${username}?`)) return;
+    
+    try {
+        // Get current roles
+        const response = await fetch(`/api/rbac/users/${username}/permissions`);
+        const data = await response.json();
+        const remainingRoles = data.roles.filter(r => r !== roleName);
+        
+        // Assign remaining roles
+        const assignResponse = await fetch('/api/rbac/users/assign-roles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, role_names: remainingRoles })
+        });
+        
+        if (!assignResponse.ok) throw new Error('Failed to remove role');
+        
+        showToast('Role removed successfully', 'success');
+        loadUserRoles();
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+function viewApp(appName) {
+    showToast(`Viewing app: ${appName}`, 'info');
+    // Could navigate to app detail page
+}
+
+function showToast(message, type = 'info') {
+    if (typeof window.showToast === 'function') {
+        window.showToast(message, type);
+    } else {
+        alert(message);
+    }
+}
+</script>
+{% endblock %}

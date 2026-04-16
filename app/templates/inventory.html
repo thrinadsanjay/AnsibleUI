@@ -617,9 +617,19 @@ async function addHost() {
             throw new Error(result.detail || 'Failed to add host');
         }
         
-        bootstrap.Modal.getInstance(document.getElementById('addHostModal')).hide();
-        showToast('Host added successfully', 'success');
-        loadMasterInventory();
+        // Close modal properly
+        const modalEl = document.getElementById('addHostModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) {
+            modal.hide();
+        }
+        
+        // Wait for modal to fully close, then reload
+        modalEl.addEventListener('hidden.bs.modal', function handler() {
+            modalEl.removeEventListener('hidden.bs.modal', handler);
+            loadMasterInventory();
+            showToast('Host added successfully', 'success');
+        }, { once: true });
         
     } catch (error) {
         showToast(error.message, 'error');
@@ -655,9 +665,19 @@ async function updateHost() {
             throw new Error(result.detail || 'Failed to update host');
         }
         
-        bootstrap.Modal.getInstance(document.getElementById('editHostModal')).hide();
-        showToast('Host updated successfully', 'success');
-        loadMasterInventory();
+        // Close modal properly
+        const modalEl = document.getElementById('editHostModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) {
+            modal.hide();
+        }
+        
+        // Wait for modal to fully close, then reload
+        modalEl.addEventListener('hidden.bs.modal', function handler() {
+            modalEl.removeEventListener('hidden.bs.modal', handler);
+            loadMasterInventory();
+            showToast('Host updated successfully', 'success');
+        }, { once: true });
         
     } catch (error) {
         showToast(error.message, 'error');
@@ -712,9 +732,19 @@ async function addGroup() {
             throw new Error(result.detail || 'Failed to add group');
         }
         
-        bootstrap.Modal.getInstance(document.getElementById('addGroupModal')).hide();
-        showToast('Group added successfully', 'success');
-        loadMasterInventory();
+        // Close modal properly
+        const modalEl = document.getElementById('addGroupModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) {
+            modal.hide();
+        }
+        
+        // Wait for modal to fully close, then reload
+        modalEl.addEventListener('hidden.bs.modal', function handler() {
+            modalEl.removeEventListener('hidden.bs.modal', handler);
+            loadMasterInventory();
+            showToast('Group added successfully', 'success');
+        }, { once: true });
         
     } catch (error) {
         showToast(error.message, 'error');

@@ -210,6 +210,11 @@ __marimo__/
 *.bkp
 *.bak
 
+# Persistent data directories (Docker volumes)
+# These contain runtime data that should not be committed
+data/
+config/
+ansible_data/
 
 # Secrets and local configuration
 #  These files may contain sensitive information such as API keys, database credentials, or

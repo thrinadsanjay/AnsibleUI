@@ -11,6 +11,8 @@ from fastapi.responses import RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .utils import verify_session_token, SessionData
+from .models import User, SessionLocal
+from .rbac import get_user_permissions
 
 
 # Routes that don't require authentication
@@ -178,3 +180,56 @@ def require_auth(func):
         return await func(request, *args, **kwargs)
     
     return wrapper
+
+
+def get_user_context(request: Request) -> dict:
+    """
+    Get full user context including permissions for templates.
+    This is NOT a FastAPI dependency - call it directly in routes.
+    
+    Returns:
+        dict with: username, is_admin, permissions, is_guest
+    """
+    session_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not session_token:
+        # Check Keycloak session
+        try:
+            if 'session' in request.scope and request.session.get('user'):
+                username = request.session.get('user')
+            else:
+                return None
+        except Exception:
+            return None
+    else:
+        session = verify_session_token(session_token)
+        if not session:
+            return None
+        username = session.username
+    
+    # Get user from database
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.username == username).first()
+        
+        if not user:
+            # Guest or legacy user without DB entry
+            return {
+                "username": username,
+                "is_admin": False,
+                "is_guest": username == "guest",
+                "permissions": set(),
+                "has_permission": lambda p: False
+            }
+        
+        # Get permissions
+        permissions = get_user_permissions(username, db)
+        
+        return {
+            "username": username,
+            "is_admin": user.is_admin,
+            "is_guest": username == "guest",
+            "permissions": permissions,
+            "has_permission": lambda p: user.is_admin or p in permissions or "manage_all" in permissions
+        }
+    finally:
+        db.close()

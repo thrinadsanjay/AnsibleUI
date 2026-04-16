@@ -1,0 +1,61 @@
+---
+# Default Variables for {{name}}
+# These values can be overridden at runtime through the UI or command line
+
+# =============================================================================
+# Basic Configuration
+# =============================================================================
+
+# Example text variable
+# service_name: "my-service"
+
+# Example number variable
+# port_number: 8080
+
+# Example boolean variable
+# enable_ssl: false
+
+# Example list variable
+# allowed_hosts:
+#   - "192.168.1.10"
+#   - "192.168.1.11"
+#   - "192.168.1.12"
+
+# Example dictionary variable
+# service_config:
+#   timeout: 30
+#   max_connections: 100
+#   log_level: "INFO"
+
+# =============================================================================
+# Advanced Configuration
+# =============================================================================
+
+# Example environment variables
+# environment_variables: |
+#   VAR1=value1
+#   VAR2=value2
+
+# Example custom paths
+# working_directory: "/opt/service"
+# log_directory: "/var/log/service"
+
+# =============================================================================
+# Notes
+# =============================================================================
+# - Variables defined in ui_schema.yml will be populated from the UI form
+# - Default values here are used if not provided through UI
+# - Sensitive values should use Ansible Vault (type: vault in ui_schema.yml)
+# - Use YAML anchors and aliases for complex configurations:
+#
+#   common_settings: &common
+#     timeout: 30
+#     retries: 3
+#
+#   dev_settings:
+#     <<: *common
+#     environment: dev
+#
+#   prod_settings:
+#     <<: *common
+#     environment: production

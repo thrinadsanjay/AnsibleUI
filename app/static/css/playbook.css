@@ -95,14 +95,91 @@ input:checked + .toggle-slider:before {
 }
 
 /* ============================================================================
-   Variables Grid
+   Tag Checklist
    ============================================================================ */
-.variables-grid {
+.tag-checklist {
+    border: 1px solid #dee2e6;
+    border-radius: 0.375rem;
+    padding: 0.75rem;
+    background: white;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.tag-checkbox-item {
+    display: flex;
+    align-items: center;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.25rem;
+    transition: background 0.2s;
+}
+
+.tag-checkbox-item:hover {
+    background: #f8f9fa;
+}
+
+.tag-checkbox-item input[type="checkbox"] {
+    margin-right: 0.5rem;
+    cursor: pointer;
+}
+
+.tag-checkbox-item label {
+    cursor: pointer;
+    margin: 0;
+    font-size: 0.875rem;
+    flex: 1;
+    user-select: none;
+}
+
+.tag-checkbox-item.checked-include {
+    background: #e7f1ff;
+}
+
+.tag-checkbox-item.checked-skip {
+    background: #f8d7da;
+}
+
+/* Empty state */
+.tag-checklist-empty {
+    text-align: center;
+    padding: 1.5rem;
+    color: #6c757d;
+}
+
+.tag-checklist-empty i {
+    font-size: 2rem;
+    opacity: 0.3;
+    display: block;
+    margin-bottom: 0.5rem;
+}
+
+/* Execution Controls */
+.execution-controls-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 1rem;
 }
+
+@media (max-width: 768px) {
+    .execution-controls-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ============================================================================
+   Variables Grid
+   ============================================================================ */
+.variables-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+}
 @media (max-width: 992px) {
+    .variables-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+@media (max-width: 768px) {
     .variables-grid {
         grid-template-columns: 1fr;
     }

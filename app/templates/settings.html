@@ -235,9 +235,18 @@
           </div>
 
           <div class="d-flex gap-2 mb-4">
-            <button type="button" class="btn btn-primary" onclick="saveSettings()"><i class="bi bi-save me-1"></i>Save Settings</button>
-            <button type="button" class="btn btn-outline-secondary" onclick="loadSettings()"><i class="bi bi-arrow-clockwise me-1"></i>Reload</button>
-            <button type="button" class="btn btn-outline-danger" onclick="resetSettings()"><i class="bi bi-trash me-1"></i>Reset to Defaults</button>
+            <button type="button" class="btn btn-primary" onclick="saveAndApplySettings()">
+              <i class="bi bi-check-circle me-1"></i>Save & Apply
+            </button>
+            <button type="button" class="btn btn-outline-primary" onclick="saveSettings()">
+              <i class="bi bi-save me-1"></i>Save Only
+            </button>
+            <button type="button" class="btn btn-outline-secondary" onclick="loadSettings()">
+              <i class="bi bi-arrow-clockwise me-1"></i>Reload
+            </button>
+            <button type="button" class="btn btn-outline-danger" onclick="resetSettings()">
+              <i class="bi bi-trash me-1"></i>Reset to Defaults
+            </button>
           </div>
 
         </div><!-- /col-lg-8 -->
@@ -324,7 +333,12 @@
           </div>
 
           <div class="d-flex gap-2 mb-4">
-            <button type="button" class="btn btn-primary" onclick="saveSettings()"><i class="bi bi-save me-1"></i>Save Settings</button>
+            <button type="button" class="btn btn-primary" onclick="saveAndApplySettings()">
+              <i class="bi bi-check-circle me-1"></i>Save & Apply
+            </button>
+            <button type="button" class="btn btn-outline-primary" onclick="saveSettings()">
+              <i class="bi bi-save me-1"></i>Save Only
+            </button>
           </div>
 
         </div><!-- /col-lg-8 -->
@@ -621,7 +635,7 @@ async function loadSettings() {
     }
 }
 
-async function saveSettings() {
+async function saveSettings(applyImmediately = false) {
     const g = id => { const el = document.getElementById(id); return el ? el.value : ''; };
     const c = id => { const el = document.getElementById(id); return el ? el.checked : false; };
     const settings = {
@@ -660,9 +674,36 @@ async function saveSettings() {
     try {
         const r = await fetch('/api/settings', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(settings) });
         const result = await r.json();
-        if (r.ok) { showToast('Settings saved! Restart app to apply changes.', 'success'); loadSettings(); }
-        else        showToast(result.detail || 'Error saving settings', 'error');
-    } catch(e) { showToast('Error saving settings', 'error'); }
+        if (!r.ok) {
+            showToast(result.detail || 'Error saving settings', 'error');
+            return false;
+        }
+        
+        if (applyImmediately) {
+            // Apply settings immediately without restart
+            const applyResp = await fetch('/api/settings/apply', { method:'POST' });
+            const applyResult = await applyResp.json();
+            if (applyResult.success) {
+                showToast(`Settings applied! Mode: ${applyResult.current_mode}. Found ${applyResult.playbooks_found} playbooks, ${applyResult.roles_found} roles.`, 'success');
+                // Reload the page to update the header badge and panels
+                setTimeout(() => location.reload(), 1500);
+            } else {
+                showToast(`Settings saved but apply failed: ${applyResult.message}`, 'warning');
+            }
+        } else {
+            showToast('Settings saved! Click "Save & Apply" to activate without restart.', 'success');
+        }
+        
+        loadSettings();
+        return true;
+    } catch(e) { 
+        showToast('Error saving settings: ' + e.message, 'error');
+        return false;
+    }
+}
+
+async function saveAndApplySettings() {
+    await saveSettings(true);
 }
 
 async function testConnection() {

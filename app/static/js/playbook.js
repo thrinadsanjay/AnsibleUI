@@ -21,6 +21,11 @@ let _includeTags  = new Set();
 let _skipTags     = new Set();
 let _insightsBodyVisible = true;
 
+// Tag management
+let availableTags = [];
+let selectedIncludeTags = new Set();
+let selectedSkipTags = new Set();
+
 // Last run params — used for Rerun
 let _lastRunParams = null;
 
@@ -35,6 +40,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     loadInsights();
     initVaultFields();
     initSshSection();
+    await loadAvailableTags();
 });
 
 // ============================================================================
@@ -43,7 +49,29 @@ document.addEventListener('DOMContentLoaded', async function() {
 
 function toggleSection(sectionId) {
     const section = document.getElementById(sectionId);
+    if (!section) {
+        console.error('Section not found:', sectionId);
+        return;
+    }
+    
+    const wasCollapsed = section.classList.contains('collapsed');
     section.classList.toggle('collapsed');
+    
+    // Update chevron icon
+    const chevron = section.querySelector('.section-toggle');
+    if (chevron) {
+        if (wasCollapsed) {
+            // Was collapsed, now expanding
+            chevron.classList.remove('bi-chevron-down', 'bi-chevron-right');
+            chevron.classList.add('bi-chevron-up');
+        } else {
+            // Was expanded, now collapsing
+            chevron.classList.remove('bi-chevron-up');
+            chevron.classList.add('bi-chevron-down');
+        }
+    }
+    
+    console.log('Toggled section:', sectionId, 'collapsed:', !wasCollapsed);
 }
 
 function collapseAllSections() {
@@ -70,6 +98,145 @@ function toggleFormVisibility() {
         document.getElementById('toggle-form-btn').innerHTML = '<i class="bi bi-pencil-square me-1"></i>Edit Inputs';
     }
 }
+
+// ============================================================================
+// Tag Management
+// ============================================================================
+
+/**
+ * Load available tags from playbook metadata
+ */
+async function loadAvailableTags() {
+    try {
+        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/metadata`);
+        if (!response.ok) {
+            renderEmptyTagsList();
+            return;
+        }
+        
+        const metadata = await response.json();
+        availableTags = metadata.tags || [];
+        console.log(`Loaded ${availableTags.length} tags from playbook`);
+        
+        if (availableTags.length === 0) {
+            renderEmptyTagsList();
+        } else {
+            renderTagChecklists();
+        }
+    } catch (error) {
+        console.warn('Failed to load tags:', error);
+        renderEmptyTagsList();
+    }
+}
+
+/**
+ * Render empty tags message
+ */
+function renderEmptyTagsList() {
+    const emptyHtml = `
+        <div class="tag-checklist-empty">
+            <i class="bi bi-tags"></i>
+            <div class="small">No tags found</div>
+            <div class="text-muted" style="font-size: 0.75rem;">Add tags to your playbook tasks</div>
+        </div>
+    `;
+    document.getElementById('include-tags-checklist').innerHTML = emptyHtml;
+    document.getElementById('skip-tags-checklist').innerHTML = emptyHtml;
+}
+
+/**
+ * Render tag checklists
+ */
+function renderTagChecklists() {
+    renderTagChecklist('include');
+    renderTagChecklist('skip');
+}
+
+/**
+ * Render a single tag checklist
+ */
+function renderTagChecklist(type) {
+    const container = document.getElementById(`${type}-tags-checklist`);
+    const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
+    const otherTags = type === 'include' ? selectedSkipTags : selectedIncludeTags;
+    
+    container.innerHTML = availableTags.map(tag => {
+        const isChecked = tags.has(tag);
+        const isDisabled = otherTags.has(tag);
+        const itemClass = isChecked ? `tag-checkbox-item checked-${type}` : 'tag-checkbox-item';
+        
+        return `
+            <div class="${itemClass}">
+                <input type="checkbox" 
+                       id="${type}-tag-${tag}" 
+                       value="${tag}"
+                       ${isChecked ? 'checked' : ''}
+                       ${isDisabled ? 'disabled' : ''}
+                       onchange="handleTagCheckboxChange('${type}', '${tag}', this.checked)">
+                <label for="${type}-tag-${tag}">${tag}</label>
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Handle tag checkbox change
+ */
+function handleTagCheckboxChange(type, tag, checked) {
+    const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
+    
+    if (checked) {
+        tags.add(tag);
+    } else {
+        tags.delete(tag);
+    }
+    
+    updateTagCount(type);
+    updateHiddenTagInput(type);
+    
+    // Re-render both checklists to update disabled states
+    renderTagChecklists();
+}
+
+/**
+ * Update tag count badge
+ */
+function updateTagCount(type) {
+    const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
+    const badge = document.getElementById(`${type}-tags-count`);
+    if (badge) {
+        badge.textContent = tags.size;
+    }
+}
+
+/**
+ * Update hidden input with tag values
+ */
+function updateHiddenTagInput(type) {
+    const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
+    document.getElementById(`${type}-tags`).value = Array.from(tags).join(',');
+}
+
+/**
+ * Toggle become options
+ */
+function toggleBecomeOptions() {
+    const become = document.getElementById('become').checked;
+    const advControls = document.getElementById('advanced-exec-controls');
+    const becomeUserSection = document.getElementById('become-user-section');
+    
+    if (become) {
+        advControls.style.display = 'flex';
+        becomeUserSection.style.display = 'block';
+    } else {
+        if (selectedIncludeTags.size === 0 && selectedSkipTags.size === 0 && 
+            !document.getElementById('limit-hosts').value) {
+            advControls.style.display = 'none';
+        }
+        becomeUserSection.style.display = 'none';
+    }
+}
+
 
 // ============================================================================
 // Inventory Management
@@ -342,7 +509,12 @@ function getTargetSelection() {
 
 async function loadInsights() {
     try {
-        const ins = await fetch(`/api/insights/${PLAYBOOK_NAME}`).then(r => r.json());
+        const response = await fetch(`/api/insights/${PLAYBOOK_NAME}`);
+        if (!response.ok) {
+            console.warn('[insights] API not available (404), skipping insights');
+            return;
+        }
+        const ins = await response.json();
         _insights = ins;
 
         const panel = document.getElementById('insights-panel');
@@ -1387,5 +1559,78 @@ async function executePlaybook(event) {
         document.getElementById('console-footer').style.display = 'flex';
         isExecuting = false;
         abortController = null;
+    }
+}
+// ============================================================================
+// YAML Editor Functions
+// ============================================================================
+
+/**
+ * Show the YAML editor modal and load current playbook content
+ */
+async function showEditYAMLModal() {
+    const modal = new bootstrap.Modal(document.getElementById('editYAMLModal'));
+    const editor = document.getElementById('yaml-editor');
+    const errorDiv = document.getElementById('yaml-error');
+    
+    errorDiv.classList.add('d-none');
+    
+    try {
+        // Load current YAML content
+        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/raw`);
+        if (!response.ok) {
+            throw new Error('Failed to load playbook YAML');
+        }
+        
+        const yamlContent = await response.text();
+        editor.value = yamlContent;
+        
+        modal.show();
+    } catch (error) {
+        errorDiv.textContent = `Error loading YAML: ${error.message}`;
+        errorDiv.classList.remove('d-none');
+    }
+}
+
+/**
+ * Save the edited YAML content
+ */
+async function savePlaybookYAML() {
+    const editor = document.getElementById('yaml-editor');
+    const errorDiv = document.getElementById('yaml-error');
+    
+    errorDiv.classList.add('d-none');
+    
+    try {
+        const yamlContent = editor.value;
+        
+        // Save YAML
+        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/raw`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'text/yaml'
+            },
+            body: yamlContent
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to save playbook');
+        }
+        
+        // Close modal
+        bootstrap.Modal.getInstance(document.getElementById('editYAMLModal')).hide();
+        
+        // Show success message
+        showToast('Playbook YAML saved successfully', 'success');
+        
+        // Optionally reload page to reflect changes
+        setTimeout(() => {
+            location.reload();
+        }, 1000);
+        
+    } catch (error) {
+        errorDiv.textContent = error.message;
+        errorDiv.classList.remove('d-none');
     }
 }

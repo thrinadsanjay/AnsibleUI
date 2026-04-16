@@ -1,0 +1,352 @@
+/**
+ * Schema Builder - Compact & Clean Styles
+ */
+
+/* Compact table styling */
+#schema-table {
+    font-size: 0.875rem;
+}
+
+#schema-table thead th {
+    padding: 0.4rem 0.3rem;
+    font-weight: 600;
+    background-color: #f8f9fa;
+    border-bottom: 2px solid #dee2e6;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+#schema-table tbody td {
+    padding: 0.3rem 0.25rem;
+    vertical-align: middle;
+}
+
+/* Compact inputs */
+#schema-table input[type="text"],
+#schema-table input[type="number"],
+#schema-table select,
+#schema-table textarea {
+    font-size: 0.813rem;
+    padding: 0.25rem 0.5rem;
+    height: auto;
+    min-height: 28px;
+}
+
+#schema-table select {
+    padding: 0.25rem 0.3rem;
+    font-size: 0.75rem;
+}
+
+#schema-table textarea {
+    min-height: 50px;
+    resize: vertical;
+}
+
+/* Row status color coding */
+.row-status-new {
+    background-color: #d1f2eb !important;
+    border-left: 3px solid #198754;
+}
+
+.row-status-existing {
+    background-color: #ffffff;
+}
+
+.row-status-removed {
+    background-color: #f8d7da !important;
+    border-left: 3px solid #dc3545;
+}
+
+.row-status-removed td {
+    text-decoration: line-through;
+    opacity: 0.7;
+}
+
+/* Variable name with source icon */
+.variable-name-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.variable-name-text {
+    font-family: 'Courier New', monospace;
+    font-weight: 500;
+}
+
+.source-info-icon {
+    cursor: help;
+    color: #6c757d;
+    font-size: 0.875rem;
+}
+
+.source-info-icon:hover {
+    color: #0d6efd;
+}
+
+/* Tooltip for source info */
+.source-tooltip {
+    position: relative;
+}
+
+/* Integrated value input with mode selector inside */
+.value-input-integrated {
+    position: relative;
+    display: flex;
+}
+
+.value-input-integrated input,
+.value-input-integrated textarea {
+    flex: 1;
+    padding-right: 100px;
+}
+
+.value-mode-select {
+    position: absolute;
+    right: 1px;
+    top: 1px;
+    bottom: 1px;
+    width: 96px;
+    font-size: 0.7rem;
+    padding: 0 0.4rem;
+    border: none;
+    border-left: 1px solid #dee2e6;
+    background: #f8f9fa;
+    border-radius: 0 0.25rem 0.25rem 0;
+    cursor: pointer;
+    color: #6c757d;
+    font-weight: 500;
+    height: 100%;
+}
+
+.value-mode-select:hover {
+    background: #e9ecef;
+}
+
+.value-mode-select:focus {
+    outline: none;
+    background: #e2e6ea;
+    border-left-color: #0d6efd;
+}
+
+/* Highlight auto-detected values */
+.value-input-integrated input[value]:not([value=""]),
+.value-input-integrated textarea:not(:empty) {
+    background-color: #f8f9fa;
+}
+
+.value-input-integrated input:focus,
+.value-input-integrated textarea:focus {
+    background-color: #ffffff;
+}
+
+/* Compact checkbox styling */
+.form-check-input-compact {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+}
+
+/* Inline options like Ansible tags */
+.options-inline-container {
+    width: 100%;
+}
+
+.options-input-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.3rem 0.4rem;
+    border: 1px solid #dee2e6;
+    border-radius: 0.25rem;
+    min-height: 32px;
+    background: white;
+    cursor: text;
+    align-items: center;
+}
+
+.options-input-wrapper:focus-within {
+    border-color: #86b7fe;
+    box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+}
+
+.option-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.15rem 0.4rem;
+    font-size: 0.75rem;
+    background-color: #e7f1ff;
+    color: #0a58ca;
+    border: 1px solid #b6d4fe;
+    border-radius: 0.2rem;
+    white-space: nowrap;
+}
+
+.option-tag i {
+    cursor: pointer;
+    font-size: 0.8rem;
+    opacity: 0.7;
+    margin-left: 0.2rem;
+}
+
+.option-tag i:hover {
+    opacity: 1;
+    color: #dc3545;
+}
+
+.options-inline-input {
+    border: none;
+    outline: none;
+    flex: 1;
+    min-width: 80px;
+    padding: 0.15rem 0.25rem;
+    font-size: 0.813rem;
+}
+
+.options-inline-input::placeholder {
+    color: #adb5bd;
+}
+
+/* Action buttons */
+.action-btn-compact {
+    padding: 0.2rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1;
+}
+
+/* Label with description tooltip */
+.label-with-tooltip {
+    position: relative;
+    display: inline-block;
+}
+
+.label-with-tooltip .description-icon {
+    margin-left: 0.3rem;
+    cursor: help;
+    color: #6c757d;
+    font-size: 0.75rem;
+}
+
+.label-with-tooltip .description-icon:hover {
+    color: #0d6efd;
+}
+
+/* Empty state styling */
+.empty-state {
+    text-align: center;
+    padding: 3rem 2rem;
+    color: #6c757d;
+}
+
+.empty-state i {
+    font-size: 3rem;
+    opacity: 0.3;
+    margin-bottom: 1rem;
+}
+
+.empty-state h5 {
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.empty-state p {
+    margin-bottom: 1.5rem;
+}
+
+/* Success toast */
+.toast-success {
+    background-color: #d1f2eb;
+    border-left: 4px solid #198754;
+    color: #0f5132;
+}
+
+/* Search highlight */
+.search-highlight {
+    background-color: #fff3cd;
+}
+
+/* Sticky header fix */
+.modal-body {
+    overflow-y: auto;
+}
+
+#schema-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+/* Collapsible section styling */
+.collapsible-header {
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.2s;
+    padding: 0.75rem 1rem;
+    background-color: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 0.375rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.collapsible-header:hover {
+    background-color: #e9ecef;
+}
+
+.collapsible-header .chevron {
+    transition: transform 0.3s ease;
+    font-size: 0.875rem;
+    color: #6c757d;
+}
+
+.collapsible-header .chevron.expanded {
+    transform: rotate(90deg);
+}
+
+.collapsible-content {
+    overflow: hidden;
+    transition: max-height 0.3s ease, opacity 0.3s ease;
+}
+
+.collapsible-content.collapsed {
+    max-height: 0;
+    opacity: 0;
+}
+
+.collapsible-content.expanded {
+    max-height: 2000px;
+    opacity: 1;
+}
+
+/* Label and Description stacked vertically */
+.label-description-stacked {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.description-header {
+    font-size: 0.7rem;
+    color: #6c757d;
+    font-weight: 500;
+    margin-top: 0.2rem;
+    margin-bottom: -0.1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 1200px) {
+    #schema-table {
+        font-size: 0.813rem;
+    }
+    
+    #schema-table input,
+    #schema-table select,
+    #schema-table textarea {
+        font-size: 0.75rem;
+    }
+}

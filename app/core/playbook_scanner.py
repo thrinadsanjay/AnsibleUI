@@ -24,6 +24,7 @@ class PlaybookField:
     options: List[str] = field(default_factory=list)
     placeholder: Optional[str] = None
     description: Optional[str] = None
+    advanced: bool = False
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -35,7 +36,8 @@ class PlaybookField:
             "default": self.default,
             "options": self.options,
             "placeholder": self.placeholder,
-            "description": self.description
+            "description": self.description,
+            "advanced": self.advanced
         }
 
 
@@ -258,7 +260,25 @@ class PlaybookScanner:
                 default=field_data.get("default"),
                 options=field_data.get("options", []),
                 placeholder=field_data.get("placeholder"),
-                description=field_data.get("description")
+                description=field_data.get("description"),
+                advanced=field_data.get("advanced", False)
+            )
+            if field.name:
+                playbook.fields.append(field)
+        
+        # Parse advanced fields
+        advanced_fields_data = schema.get("advanced_fields", [])
+        for field_data in advanced_fields_data:
+            field = PlaybookField(
+                name=field_data.get("name", ""),
+                field_type=field_data.get("type", "text"),
+                required=field_data.get("required", False),
+                label=field_data.get("label"),
+                default=field_data.get("default"),
+                options=field_data.get("options", []),
+                placeholder=field_data.get("placeholder"),
+                description=field_data.get("description"),
+                advanced=True  # Mark as advanced
             )
             if field.name:
                 playbook.fields.append(field)

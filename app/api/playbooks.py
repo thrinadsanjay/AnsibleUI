@@ -11,6 +11,8 @@ import os
 import shutil
 import datetime
 import yaml
+import re
+import pathlib
 
 from ..auth.middleware import get_current_user
 from ..core.licensing import require_feature
@@ -78,6 +80,82 @@ class PlaybookSchema(BaseModel):
     main_file: str = "main.yml"
 
 
+class CreatePlaybookRequest(BaseModel):
+    """Request model for creating a new playbook."""
+    name: str
+    description: Optional[str] = "Auto-generated playbook"
+    author: Optional[str] = "Ansible UI"
+
+
+def _validate_name(name: str) -> str:
+    """Validate and sanitize playbook/role name."""
+    # Remove special characters, keep only alphanumeric, underscore, hyphen
+    sanitized = re.sub(r'[^a-zA-Z0-9_-]', '', name)
+    if not sanitized:
+        raise HTTPException(status_code=400, detail="Invalid name: must contain alphanumeric characters")
+    if sanitized != name:
+        raise HTTPException(status_code=400, detail=f"Invalid name: contains special characters. Use: {sanitized}")
+    return sanitized
+
+
+def _template_dir() -> str:
+    """Return absolute path to templates_ansible directory."""
+    return os.path.join(os.path.dirname(os.path.dirname(__file__)), 'templates_ansible')
+
+
+def _render_template_file(template_path: str, context: dict) -> str:
+    """Read template file and replace placeholders with context values."""
+    with open(template_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    # Simple template replacement
+    for key, value in context.items():
+        content = content.replace(f"{{{{{key}}}}}", str(value))
+    
+    return content
+
+
+def _create_from_template(template_type: str, target_path: str, name: str, description: str, author: str):
+    """Create playbook or role from template."""
+    template_dir = os.path.join(_template_dir(), template_type)
+    
+    if not os.path.exists(template_dir):
+        raise HTTPException(status_code=500, detail=f"Template directory not found: {template_dir}")
+    
+    # Context for template rendering
+    context = {
+        "name": name,
+        "description": description,
+        "author": author,
+        "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    }
+    
+    # Create target directory
+    os.makedirs(target_path, exist_ok=False)
+    
+    # Copy and render template files
+    for root, dirs, files in os.walk(template_dir):
+        # Calculate relative path from template_dir
+        rel_path = os.path.relpath(root, template_dir)
+        target_subdir = target_path if rel_path == '.' else os.path.join(target_path, rel_path)
+        
+        # Create subdirectories
+        for dir_name in dirs:
+            os.makedirs(os.path.join(target_subdir, dir_name), exist_ok=True)
+        
+        # Copy and render files
+        for file_name in files:
+            template_file = os.path.join(root, file_name)
+            target_file = os.path.join(target_subdir, file_name)
+            
+            # Render template
+            content = _render_template_file(template_file, context)
+            
+            # Write to target
+            with open(target_file, 'w', encoding='utf-8') as f:
+                f.write(content)
+
+
 @router.get("", response_model=List[PlaybookSummary])
 async def list_playbooks(user: str = Depends(get_current_user)):
     """
@@ -90,6 +168,56 @@ async def list_playbooks(user: str = Depends(get_current_user)):
     
     playbooks = scanner.get_all_playbooks()
     return playbooks
+
+
+@router.post("/create", dependencies=[Depends(require_feature("playbook_create"))])
+async def create_playbook(request: CreatePlaybookRequest, user: str = Depends(get_current_user)):
+    """
+    Create a new playbook from template.
+    
+    Creates a complete playbook structure with:
+    - main.yml (main playbook file)
+    - ui_schema.yml (comprehensive form schema)
+    - vars.yml (default variables)
+    - README.md (documentation)
+    """
+    # Validate and sanitize name
+    name = _validate_name(request.name)
+    
+    # Check if playbook already exists
+    playbooks_dir = _playbooks_dir()
+    target_path = os.path.join(playbooks_dir, name)
+    
+    if os.path.exists(target_path):
+        raise HTTPException(status_code=409, detail=f"Playbook '{name}' already exists")
+    
+    try:
+        # Create from template
+        _create_from_template(
+            template_type="playbook",
+            target_path=target_path,
+            name=name,
+            description=request.description,
+            author=request.author
+        )
+        
+        # Refresh scanner to pick up new playbook
+        if scanner:
+            scanner.refresh()
+        
+        return {
+            "message": f"Playbook '{name}' created successfully",
+            "name": name,
+            "path": target_path
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        # Cleanup on failure
+        if os.path.exists(target_path):
+            shutil.rmtree(target_path)
+        raise HTTPException(status_code=500, detail=f"Failed to create playbook: {str(e)}")
 
 
 @router.get("/refresh")
@@ -185,6 +313,688 @@ async def save_playbook_raw(name: str, body: str = Body(..., media_type='text/ya
     with open(main_yml, 'w', encoding='utf-8') as f:
         f.write(body)
     return {"message": "Playbook saved"}
+
+
+@router.get("/{name}/variables")
+async def detect_playbook_variables(name: str, user: str = Depends(get_current_user)):
+    """Scan playbook and extract all variables."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    main_yml = os.path.join(pb_dir, 'main.yml')
+    
+    if not os.path.isfile(main_yml):
+        raise HTTPException(status_code=404, detail="main.yml not found")
+    
+    try:
+        with open(main_yml, 'r', encoding='utf-8') as f:
+            content = f.read()
+        
+        # Parse YAML
+        playbook_data = yaml.safe_load(content)
+        
+        # Detect variables
+        variables = _extract_variables_from_playbook(content, playbook_data)
+        
+        return {
+            "variables": sorted(list(variables)),
+            "count": len(variables)
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to parse playbook: {str(e)}")
+
+
+@router.get("/{name}/ui_schema", response_class=PlainTextResponse)
+async def get_ui_schema(name: str, user: str = Depends(get_current_user)):
+    """Get raw ui_schema.yml content."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    schema_file = os.path.join(pb_dir, 'ui_schema.yml')
+    
+    if not os.path.isfile(schema_file):
+        # Return empty schema if doesn't exist
+        return "# UI Schema\n# Use the Schema Builder to generate fields\n\nfields: []\n"
+    
+    with open(schema_file, 'r', encoding='utf-8') as f:
+        return f.read()
+
+
+@router.post("/{name}/ui_schema", dependencies=[Depends(require_feature("playbook_edit"))])
+async def save_ui_schema(name: str, body: str = Body(..., media_type='text/yaml'), user: str = Depends(get_current_user)):
+    """Save ui_schema.yml with backup."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    schema_file = os.path.join(pb_dir, 'ui_schema.yml')
+    
+    # Validate YAML
+    try:
+        yaml.safe_load(body)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid YAML: {str(e)}")
+    
+    # Create backup if file exists
+    if os.path.isfile(schema_file):
+        backup_dir = os.path.join(pb_dir, '.backup')
+        os.makedirs(backup_dir, exist_ok=True)
+        timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        backup_file = os.path.join(backup_dir, f"ui_schema_{timestamp}.yml")
+        shutil.copy2(schema_file, backup_file)
+    
+    # Save new content
+    with open(schema_file, 'w', encoding='utf-8') as f:
+        f.write(body)
+    
+    # Refresh scanner to pick up changes
+    if scanner:
+        scanner.refresh()
+    
+    return {"message": "UI Schema saved successfully"}
+
+
+@router.post("/{name}/generate-schema")
+async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
+    """Generate ui_schema.yml from detected playbook variables."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    main_yml = os.path.join(pb_dir, 'main.yml')
+    schema_file = os.path.join(pb_dir, 'ui_schema.yml')
+    
+    if not os.path.isfile(main_yml):
+        raise HTTPException(status_code=404, detail="main.yml not found")
+    
+    try:
+        # Read playbook
+        with open(main_yml, 'r', encoding='utf-8') as f:
+            content = f.read()
+        playbook_data = yaml.safe_load(content)
+        
+        # Detect variables with source tracking
+        detected_vars = _extract_all_variables(pb_dir, content, playbook_data)
+        
+        # Load existing schema if it exists
+        existing_schema = {}
+        existing_vars = {}
+        if os.path.isfile(schema_file):
+            with open(schema_file, 'r', encoding='utf-8') as f:
+                existing_schema = yaml.safe_load(f.read()) or {}
+                # Index existing fields by name
+                for field in existing_schema.get('fields', []):
+                    existing_vars[field.get('name')] = field
+                for field in existing_schema.get('advanced_fields', []):
+                    existing_vars[field.get('name')] = field
+        
+        # Build schema data with status and source
+        schema_data = []
+        for var_name, var_info in detected_vars.items():
+            if var_name in existing_vars:
+                # Existing variable - preserve user settings
+                field = existing_vars[var_name].copy()
+                field['status'] = 'existing'
+                field['source'] = var_info['source']
+                
+                # Add detected default for reference (shown in tooltip)
+                if var_info.get('default') is not None:
+                    field['detected_default'] = var_info['default']
+                
+                # DO NOT override user's default/placeholder if already set
+                # Only update detected_default for informational purposes
+                # User values take precedence over auto-detection
+                
+            else:
+                # New variable - create with auto-detected defaults
+                field = {
+                    'name': var_name,
+                    'type': _infer_field_type(var_info.get('raw_default')),
+                    'label': _variable_to_label(var_name),
+                    'required': False,
+                    'status': 'new',
+                    'source': var_info['source']
+                }
+                
+                # Auto-populate with detected default
+                if var_info.get('default') is not None:
+                    field['detected_default'] = var_info['default']
+                    field['default'] = var_info['default']
+                    
+                    # For complex types, set appropriate field type
+                    if isinstance(var_info.get('raw_default'), list):
+                        field['type'] = 'select' if all(isinstance(x, str) for x in var_info['raw_default'][:5]) else 'textarea'
+                        if field['type'] == 'select':
+                            field['options'] = [str(x) for x in var_info['raw_default']]
+                            field['default'] = ''  # Let user choose
+                    elif isinstance(var_info.get('raw_default'), dict):
+                        field['type'] = 'textarea'
+                
+            schema_data.append(field)
+        
+        # Sort by name
+        schema_data.sort(key=lambda x: x['name'])
+        
+        # Mark removed variables
+        for var_name, field in existing_vars.items():
+            if var_name not in detected_vars:
+                field = field.copy()
+                field['status'] = 'removed'
+                field['source'] = field.get('source', 'unknown')
+                schema_data.append(field)
+        
+        return {
+            "schema": schema_data,
+            "detected_count": len(detected_vars),
+            "existing_count": len(existing_vars),
+            "new_count": sum(1 for f in schema_data if f.get('status') == 'new'),
+            "removed_count": sum(1 for f in schema_data if f.get('status') == 'removed')
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to generate schema: {str(e)}")
+
+
+def _extract_all_variables(pb_dir: str, content: str, playbook_data: any) -> dict:
+    """
+    Extract all variables from playbook and roles with source tracking and default values.
+    
+    Priority Order (highest to lowest):
+    1. Playbook vars (highest priority)
+    2. Role vars
+    3. Role defaults (lowest priority)
+    
+    Returns:
+        dict: {var_name: {'source': str, 'default': any, 'priority': int}}
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    variables = {}  # {var_name: {'source': str, 'default': value, 'priority': int}}
+    
+    # Priority levels
+    PRIORITY_ROLE_DEFAULTS = 1
+    PRIORITY_ROLE_VARS = 2
+    PRIORITY_PLAYBOOK = 3
+    
+    # Extract roles used in playbook first
+    roles = _extract_roles_from_playbook(playbook_data)
+    roles_path = get_settings().roles_path
+    
+    # Step 1: Scan role defaults (lowest priority)
+    for role_name in roles:
+        role_dir = os.path.join(roles_path, role_name)
+        defaults_file = os.path.join(role_dir, 'defaults', 'main.yml')
+        
+        if os.path.isfile(defaults_file):
+            try:
+                with open(defaults_file, 'r', encoding='utf-8') as f:
+                    defaults_data = yaml.safe_load(f.read())
+                    if isinstance(defaults_data, dict):
+                        for var_name, var_value in defaults_data.items():
+                            var_value_str = _serialize_variable_value(var_value)
+                            variables[var_name] = {
+                                'source': f'role:{role_name}:defaults',
+                                'default': var_value_str,
+                                'raw_default': var_value,
+                                'priority': PRIORITY_ROLE_DEFAULTS
+                            }
+                            logger.info(f"Detected default for '{var_name}' from role/{role_name}/defaults: {var_value_str}")
+            except Exception as e:
+                logger.warning(f"Failed to read role defaults {defaults_file}: {e}")
+    
+    # Step 2: Scan role vars (medium priority, overrides defaults)
+    for role_name in roles:
+        role_dir = os.path.join(roles_path, role_name)
+        vars_file = os.path.join(role_dir, 'vars', 'main.yml')
+        
+        if os.path.isfile(vars_file):
+            try:
+                with open(vars_file, 'r', encoding='utf-8') as f:
+                    vars_data = yaml.safe_load(f.read())
+                    if isinstance(vars_data, dict):
+                        for var_name, var_value in vars_data.items():
+                            # Override if priority is lower or equal
+                            if var_name not in variables or variables[var_name]['priority'] <= PRIORITY_ROLE_DEFAULTS:
+                                var_value_str = _serialize_variable_value(var_value)
+                                old_source = variables.get(var_name, {}).get('source', 'none')
+                                variables[var_name] = {
+                                    'source': f'role:{role_name}:vars',
+                                    'default': var_value_str,
+                                    'raw_default': var_value,
+                                    'priority': PRIORITY_ROLE_VARS
+                                }
+                                logger.info(f"Detected default for '{var_name}' from role/{role_name}/vars: {var_value_str} (overriding {old_source})")
+            except Exception as e:
+                logger.warning(f"Failed to read role vars {vars_file}: {e}")
+    
+    # Step 3: Extract from vars_files (high priority, before playbook vars)
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict) and 'vars_files' in play:
+                vars_files = play['vars_files']
+                if not isinstance(vars_files, list):
+                    vars_files = [vars_files]
+                
+                for vars_file in vars_files:
+                    # Handle string paths
+                    if isinstance(vars_file, str):
+                        # Resolve relative to playbook directory
+                        vars_file_path = os.path.join(pb_dir, vars_file)
+                        
+                        if os.path.isfile(vars_file_path):
+                            try:
+                                with open(vars_file_path, 'r', encoding='utf-8') as f:
+                                    vars_file_data = yaml.safe_load(f.read())
+                                    if isinstance(vars_file_data, dict):
+                                        for var_name, var_value in vars_file_data.items():
+                                            # vars_files have high priority, override role vars
+                                            if var_name not in variables or variables[var_name]['priority'] <= PRIORITY_ROLE_VARS:
+                                                var_value_str = _serialize_variable_value(var_value)
+                                                old_source = variables.get(var_name, {}).get('source', 'none')
+                                                variables[var_name] = {
+                                                    'source': f'vars_files:{os.path.basename(vars_file)}',
+                                                    'default': var_value_str,
+                                                    'raw_default': var_value,
+                                                    'priority': PRIORITY_PLAYBOOK  # Same priority as playbook vars
+                                                }
+                                                logger.info(f"Detected default for '{var_name}' from vars_files/{os.path.basename(vars_file)}: {var_value_str} (overriding {old_source})")
+                            except Exception as e:
+                                logger.warning(f"Failed to read vars file {vars_file_path}: {e}")
+    
+    # Step 4: Extract from playbook vars (highest priority)
+    playbook_vars = _extract_variables_from_playbook(content, playbook_data)
+    playbook_defaults = {}
+    
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict) and 'vars' in play:
+                if isinstance(play['vars'], dict):
+                    playbook_defaults.update(play['vars'])
+    
+    for var_name in playbook_vars:
+        var_value = playbook_defaults.get(var_name)
+        var_value_str = _serialize_variable_value(var_value) if var_value is not None else None
+        
+        # Playbook vars always override (highest priority)
+        old_source = variables.get(var_name, {}).get('source', 'none')
+        variables[var_name] = {
+            'source': 'playbook:vars',
+            'default': var_value_str,
+            'raw_default': var_value,
+            'priority': PRIORITY_PLAYBOOK
+        }
+        if var_value is not None:
+            logger.info(f"Detected default for '{var_name}' from playbook vars: {var_value_str} (overriding {old_source})")
+        else:
+            logger.info(f"Detected variable '{var_name}' from playbook (no default value)")
+    
+    return variables
+
+
+def _serialize_variable_value(value):
+    """
+    Serialize variable value for UI display.
+    
+    - Simple types (str, int, bool) → return as-is
+    - Lists/Dicts → convert to JSON string
+    - Jinja expressions → preserve as-is (don't evaluate)
+    """
+    if value is None:
+        return None
+    
+    # Simple types
+    if isinstance(value, (str, int, float, bool)):
+        return str(value)
+    
+    # Complex types (lists, dicts)
+    if isinstance(value, (list, dict)):
+        import json
+        return json.dumps(value, indent=2)
+    
+    # Fallback
+    return str(value)
+
+
+def _infer_field_type(value):
+    """
+    Infer appropriate field type from variable value.
+    
+    Returns:
+        str: Field type (text, number, checkbox, textarea, select)
+    """
+    if value is None:
+        return 'text'
+    
+    # Boolean → checkbox
+    if isinstance(value, bool):
+        return 'checkbox'
+    
+    # Integer/Float → number
+    if isinstance(value, (int, float)):
+        return 'number'
+    
+    # List → select or textarea depending on content
+    if isinstance(value, list):
+        # If all items are simple strings, use select
+        if all(isinstance(x, str) for x in value[:10]):
+            return 'select'
+        return 'textarea'
+    
+    # Dict → textarea (JSON)
+    if isinstance(value, dict):
+        return 'textarea'
+    
+    # String → check length and content
+    if isinstance(value, str):
+        # Multi-line string → textarea
+        if '\n' in value or len(value) > 100:
+            return 'textarea'
+        
+        # Jinja expression → text
+        if '{{' in value or '{%' in value:
+            return 'text'
+        
+        # Password-like patterns
+        if any(keyword in value.lower() for keyword in ['password', 'secret', 'token', 'key']):
+            return 'password'
+    
+    # Default
+    return 'text'
+
+
+def _extract_roles_from_playbook(playbook_data: any) -> list:
+    """Extract list of role names used in playbook."""
+    roles = set()
+    
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict):
+                # Check roles section
+                if 'roles' in play:
+                    role_list = play['roles']
+                    if isinstance(role_list, list):
+                        for role in role_list:
+                            if isinstance(role, str):
+                                roles.add(role)
+                            elif isinstance(role, dict) and 'role' in role:
+                                roles.add(role['role'])
+    
+    return list(roles)
+
+
+def _extract_variables_from_playbook(content: str, playbook_data: any) -> set:
+    """Extract all variable names from playbook content and structure."""
+    variables = set()
+    
+    # Pattern 1: {{ variable }} in content
+    import re
+    jinja_pattern = r'\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)'
+    for match in re.finditer(jinja_pattern, content):
+        var_name = match.group(1)
+        # Exclude Jinja2 built-ins and common filters
+        if var_name not in ['item', 'ansible_facts', 'hostvars', 'groups', 'inventory_hostname']:
+            variables.add(var_name)
+    
+    # Pattern 2: vars blocks
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict):
+                if 'vars' in play and isinstance(play['vars'], dict):
+                    variables.update(play['vars'].keys())
+                
+                # Check tasks for set_fact
+                for task in play.get('tasks', []):
+                    if isinstance(task, dict):
+                        if 'set_fact' in task:
+                            if isinstance(task['set_fact'], dict):
+                                variables.update(task['set_fact'].keys())
+    
+    return variables
+
+
+def _variable_to_label(var_name: str) -> str:
+    """Convert variable_name to 'Variable Name' label."""
+    # Replace underscores with spaces and capitalize each word
+    return ' '.join(word.capitalize() for word in var_name.split('_'))
+
+
+@router.get("/{name}/metadata")
+async def get_playbook_metadata(name: str, user: str = Depends(get_current_user)):
+    """Get comprehensive metadata about the playbook."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    main_yml = os.path.join(pb_dir, 'main.yml')
+    schema_file = os.path.join(pb_dir, 'ui_schema.yml')
+    
+    if not os.path.isfile(main_yml):
+        raise HTTPException(status_code=404, detail="main.yml not found")
+    
+    try:
+        # Read playbook
+        with open(main_yml, 'r', encoding='utf-8') as f:
+            content = f.read()
+        playbook_data = yaml.safe_load(content)
+        
+        # Extract roles
+        roles = _extract_roles_from_playbook(playbook_data)
+        
+        # Extract tags (from playbook and role task files)
+        tags = _extract_tags_from_playbook(playbook_data, pb_dir, roles)
+        
+        # Count tasks
+        task_count = _count_tasks(playbook_data)
+        
+        # Detect variables
+        variables_info = _extract_all_variables(pb_dir, content, playbook_data)
+        
+        # Count schema mapped variables
+        schema_mapped = 0
+        if os.path.isfile(schema_file):
+            with open(schema_file, 'r', encoding='utf-8') as f:
+                schema_data = yaml.safe_load(f.read()) or {}
+                schema_mapped = len(schema_data.get('fields', [])) + len(schema_data.get('advanced_fields', []))
+        
+        # Detect warnings
+        warnings = []
+        
+        # Check for risky tasks
+        risky_modules = _find_risky_tasks(playbook_data)
+        if risky_modules:
+            warnings.append({
+                'type': 'risky_tasks',
+                'message': f"Found {len(risky_modules)} risky task(s) using: {', '.join(risky_modules)}",
+                'details': risky_modules
+            })
+        
+        # Check for unmapped variables
+        unmapped = len(variables_info) - schema_mapped
+        if unmapped > 0:
+            warnings.append({
+                'type': 'unmapped_variables',
+                'message': f"{unmapped} variable(s) not mapped in UI schema",
+                'count': unmapped
+            })
+        
+        # Detect vault references
+        vault_refs = _detect_vault_usage(content)
+        
+        # Get file stats
+        file_stat = os.stat(main_yml)
+        last_modified = datetime.datetime.fromtimestamp(file_stat.st_mtime)
+        
+        # Group variables by source
+        var_sources = {}
+        for var_name, var_info in variables_info.items():
+            source = var_info['source']
+            if source not in var_sources:
+                var_sources[source] = []
+            var_sources[source].append(var_name)
+        
+        return {
+            "name": name,
+            "path": main_yml,
+            "last_modified": last_modified.isoformat(),
+            "roles": roles,
+            "tags": sorted(list(tags)),
+            "task_count": task_count,
+            "variables": {
+                "total": len(variables_info),
+                "by_source": {k: len(v) for k, v in var_sources.items()},
+                "schema_mapped": schema_mapped,
+                "unmapped": unmapped
+            },
+            "warnings": warnings,
+            "vault_usage": vault_refs,
+            "file_size": file_stat.st_size
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get metadata: {str(e)}")
+
+
+def _extract_tags_from_playbook(playbook_data: any, playbook_dir: str = None, roles: list = None) -> set:
+    """Extract all tags from playbook including tasks, blocks, roles, and role task files."""
+    tags = set()
+    
+    def extract_tags_from_item(item):
+        """Recursively extract tags from an item (task, block, etc)."""
+        if not isinstance(item, dict):
+            return
+        
+        # Extract tags from current item
+        if 'tags' in item:
+            if isinstance(item['tags'], list):
+                tags.update(item['tags'])
+            elif isinstance(item['tags'], str):
+                tags.add(item['tags'])
+        
+        # Check blocks
+        if 'block' in item and isinstance(item['block'], list):
+            for block_task in item['block']:
+                extract_tags_from_item(block_task)
+        
+        # Check rescue
+        if 'rescue' in item and isinstance(item['rescue'], list):
+            for rescue_task in item['rescue']:
+                extract_tags_from_item(rescue_task)
+        
+        # Check always
+        if 'always' in item and isinstance(item['always'], list):
+            for always_task in item['always']:
+                extract_tags_from_item(always_task)
+    
+    # Extract tags from playbook tasks
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict):
+                # Play-level tags
+                extract_tags_from_item(play)
+                
+                # Roles with tags
+                if 'roles' in play and isinstance(play['roles'], list):
+                    for role in play['roles']:
+                        if isinstance(role, dict):
+                            extract_tags_from_item(role)
+                
+                # Tasks, pre_tasks, post_tasks
+                for task_section in ['tasks', 'pre_tasks', 'post_tasks']:
+                    for task in play.get(task_section, []):
+                        extract_tags_from_item(task)
+    
+    # Extract tags from role task files
+    if playbook_dir and roles:
+        roles_path = get_settings().roles_path
+        
+        for role_name in roles:
+            # Try finding role in roles_path
+            role_task_file = os.path.join(roles_path, role_name, 'tasks', 'main.yml')
+            
+            # If not found, try relative to playbook directory
+            if not os.path.isfile(role_task_file):
+                role_task_file = os.path.join(playbook_dir, 'roles', role_name, 'tasks', 'main.yml')
+            
+            # If still not found, try parent directory roles
+            if not os.path.isfile(role_task_file):
+                role_task_file = os.path.join(os.path.dirname(playbook_dir), 'roles', role_name, 'tasks', 'main.yml')
+            
+            if os.path.isfile(role_task_file):
+                try:
+                    with open(role_task_file, 'r', encoding='utf-8') as f:
+                        role_tasks = yaml.safe_load(f.read())
+                    
+                    if isinstance(role_tasks, list):
+                        for task in role_tasks:
+                            extract_tags_from_item(task)
+                            
+                            # Also scan imported/included task files
+                            if isinstance(task, dict):
+                                for import_key in ['import_tasks', 'include_tasks']:
+                                    if import_key in task:
+                                        imported_file = task[import_key]
+                                        if isinstance(imported_file, str):
+                                            imported_path = os.path.join(
+                                                os.path.dirname(role_task_file), 
+                                                imported_file
+                                            )
+                                            if os.path.isfile(imported_path):
+                                                try:
+                                                    with open(imported_path, 'r', encoding='utf-8') as imp_f:
+                                                        imported_tasks = yaml.safe_load(imp_f.read())
+                                                    if isinstance(imported_tasks, list):
+                                                        for imported_task in imported_tasks:
+                                                            extract_tags_from_item(imported_task)
+                                                except Exception:
+                                                    pass  # Skip if can't read imported file
+                except Exception:
+                    pass  # Skip if can't read role tasks
+    
+    return tags
+
+
+def _count_tasks(playbook_data: any) -> int:
+    """Count total tasks in playbook."""
+    count = 0
+    
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict):
+                tasks = play.get('tasks', [])
+                if isinstance(tasks, list):
+                    count += len(tasks)
+                
+                pre_tasks = play.get('pre_tasks', [])
+                if isinstance(pre_tasks, list):
+                    count += len(pre_tasks)
+                
+                post_tasks = play.get('post_tasks', [])
+                if isinstance(post_tasks, list):
+                    count += len(post_tasks)
+    
+    return count
+
+
+def _find_risky_tasks(playbook_data: any) -> list:
+    """Find tasks using potentially risky modules."""
+    risky_modules = set()
+    risky = ['shell', 'command', 'raw', 'script']
+    
+    if isinstance(playbook_data, list):
+        for play in playbook_data:
+            if isinstance(play, dict):
+                for task_list_key in ['tasks', 'pre_tasks', 'post_tasks']:
+                    for task in play.get(task_list_key, []):
+                        if isinstance(task, dict):
+                            for module in risky:
+                                if module in task:
+                                    risky_modules.add(module)
+    
+    return list(risky_modules)
+
+
+def _detect_vault_usage(content: str) -> dict:
+    """Detect vault references in playbook."""
+    vault_pattern = r'!vault\s*\|'
+    vault_file_pattern = r'ansible_vault_password_file'
+    
+    has_vault_vars = bool(re.search(vault_pattern, content))
+    has_vault_file = bool(re.search(vault_file_pattern, content))
+    
+    return {
+        "uses_vault": has_vault_vars or has_vault_file,
+        "inline_vault": has_vault_vars,
+        "vault_file_ref": has_vault_file
+    }
 
 
 @router.post("/{name}/delete", dependencies=[Depends(require_feature("playbook_delete"))])

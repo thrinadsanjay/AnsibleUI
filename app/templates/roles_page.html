@@ -1,0 +1,497 @@
+{% extends "base.html" %}
+
+{% block title %}Roles - Ansible UI{% endblock %}
+
+{% block page_header %}
+<div class="d-flex align-items-center justify-content-between">
+    <div>
+        <h4 class="mb-1">
+            <i class="bi bi-puzzle me-2"></i>Ansible Roles
+        </h4>
+        <p class="text-muted mb-0">Manage reusable Ansible roles</p>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" onclick="refreshRolesList()">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+        <button class="btn btn-primary" onclick="showCreateRoleModal()">
+            <i class="bi bi-plus-lg me-1"></i>Create Role
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <!-- Search and Filter -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-8">
+                        <div class="input-group">
+                            <span class="input-group-text">
+                                <i class="bi bi-search"></i>
+                            </span>
+                            <input type="text" 
+                                   class="form-control" 
+                                   id="roles-search" 
+                                   placeholder="Search roles by name or description..."
+                                   oninput="filterRoles()">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <select class="form-select" id="roles-view" onchange="toggleRolesView()">
+                            <option value="grid">Grid View</option>
+                            <option value="list">List View</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Roles Grid View -->
+        <div id="roles-grid" class="row g-3">
+            <!-- Roles will be loaded here -->
+            <div class="col-12 text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="text-muted mt-2">Loading roles...</p>
+            </div>
+        </div>
+
+        <!-- Roles List View -->
+        <div id="roles-list" style="display: none;">
+            <div class="card">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th><i class="bi bi-puzzle me-1"></i>Name</th>
+                                <th><i class="bi bi-card-text me-1"></i>Description</th>
+                                <th><i class="bi bi-person me-1"></i>Author</th>
+                                <th><i class="bi bi-box me-1"></i>Components</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="roles-table-body">
+                            <!-- Table rows will be loaded here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Role Modal -->
+<div class="modal fade" id="createRoleModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-plus-circle me-2"></i>Create New Role
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Role Name <span class="text-danger">*</span></label>
+                    <input type="text" 
+                           class="form-control" 
+                           id="new-role-name" 
+                           placeholder="e.g., webserver">
+                    <div class="form-text">Use lowercase letters, numbers, underscores, and hyphens only</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" 
+                              id="new-role-description" 
+                              rows="2"
+                              placeholder="Brief description of this role"></textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Author</label>
+                    <input type="text" 
+                           class="form-control" 
+                           id="new-role-author" 
+                           value="{{ user }}"
+                           placeholder="Your name">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createRole()">
+                    <i class="bi bi-plus me-1"></i>Create Role
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let allRoles = [];
+let currentView = 'grid';
+
+// Load roles on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadRolesList();
+});
+
+/**
+ * Load roles from API
+ */
+async function loadRolesList() {
+    try {
+        const response = await fetch('/api/roles');
+        if (!response.ok) throw new Error('Failed to load roles');
+        
+        allRoles = await response.json();
+        renderRoles();
+    } catch (error) {
+        console.error('Error loading roles:', error);
+        showErrorState();
+    }
+}
+
+/**
+ * Render roles in current view
+ */
+function renderRoles(roles = allRoles) {
+    if (currentView === 'grid') {
+        renderGridView(roles);
+    } else {
+        renderListView(roles);
+    }
+}
+
+/**
+ * Render grid view
+ */
+function renderGridView(roles) {
+    const grid = document.getElementById('roles-grid');
+    
+    if (!roles || roles.length === 0) {
+        grid.innerHTML = `
+            <div class="col-12">
+                <div class="text-center py-5">
+                    <i class="bi bi-puzzle display-1 text-muted"></i>
+                    <p class="text-muted mt-3">No roles found</p>
+                    <button class="btn btn-primary" onclick="showCreateRoleModal()">
+                        <i class="bi bi-plus me-1"></i>Create Your First Role
+                    </button>
+                </div>
+            </div>
+        `;
+        return;
+    }
+    
+    grid.innerHTML = roles.map(role => {
+        const hasVars = role.has_variables || false;
+        const hasHandlers = role.has_handlers || false;
+        const hasTemplates = role.has_templates || false;
+        const hasFiles = role.has_files || false;
+        
+        return `
+            <div class="col-md-6 col-lg-4 col-xl-3">
+                <div class="card h-100 role-card">
+                    <div class="card-body">
+                        <div class="d-flex align-items-start justify-content-between mb-2">
+                            <div class="role-icon">
+                                <i class="bi bi-puzzle"></i>
+                            </div>
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-icon" data-bs-toggle="dropdown">
+                                    <i class="bi bi-three-dots-vertical"></i>
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li>
+                                        <a class="dropdown-item" href="/role/${encodeURIComponent(role.name)}">
+                                            <i class="bi bi-eye me-2"></i>View Details
+                                        </a>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <a class="dropdown-item text-danger" href="#" onclick="deleteRole('${role.name}'); return false;">
+                                            <i class="bi bi-trash me-2"></i>Delete
+                                        </a>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        
+                        <h6 class="card-title mb-1">
+                            <a href="/role/${encodeURIComponent(role.name)}" class="text-decoration-none text-dark">
+                                ${escapeHtml(role.name)}
+                            </a>
+                        </h6>
+                        
+                        ${role.description ? `
+                            <p class="card-text text-muted small mb-2">
+                                ${escapeHtml(role.description.substring(0, 80))}${role.description.length > 80 ? '...' : ''}
+                            </p>
+                        ` : '<p class="card-text text-muted small mb-2 fst-italic">No description</p>'}
+                        
+                        ${role.author ? `
+                            <div class="small text-muted mb-2">
+                                <i class="bi bi-person me-1"></i>${escapeHtml(role.author)}
+                            </div>
+                        ` : ''}
+                        
+                        <div class="d-flex gap-1 flex-wrap">
+                            ${hasVars ? '<span class="badge bg-primary"><i class="bi bi-sliders me-1"></i>Vars</span>' : ''}
+                            ${hasHandlers ? '<span class="badge bg-success"><i class="bi bi-lightning me-1"></i>Handlers</span>' : ''}
+                            ${hasTemplates ? '<span class="badge bg-info"><i class="bi bi-file-earmark-text me-1"></i>Templates</span>' : ''}
+                            ${hasFiles ? '<span class="badge bg-warning"><i class="bi bi-files me-1"></i>Files</span>' : ''}
+                        </div>
+                    </div>
+                    <div class="card-footer bg-transparent">
+                        <a href="/role/${encodeURIComponent(role.name)}" class="btn btn-sm btn-outline-primary w-100">
+                            <i class="bi bi-eye me-1"></i>View Details
+                        </a>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Render list view
+ */
+function renderListView(roles) {
+    const tbody = document.getElementById('roles-table-body');
+    
+    if (!roles || roles.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" class="text-center py-5">
+                    <i class="bi bi-puzzle display-4 text-muted"></i>
+                    <p class="text-muted mt-2">No roles found</p>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+    
+    tbody.innerHTML = roles.map(role => {
+        const components = [];
+        if (role.has_variables) components.push('<span class="badge bg-primary me-1">Vars</span>');
+        if (role.has_handlers) components.push('<span class="badge bg-success me-1">Handlers</span>');
+        if (role.has_templates) components.push('<span class="badge bg-info me-1">Templates</span>');
+        if (role.has_files) components.push('<span class="badge bg-warning me-1">Files</span>');
+        
+        return `
+            <tr>
+                <td>
+                    <a href="/role/${encodeURIComponent(role.name)}" class="text-decoration-none">
+                        <i class="bi bi-puzzle me-2"></i>${escapeHtml(role.name)}
+                    </a>
+                </td>
+                <td>${role.description ? escapeHtml(role.description.substring(0, 100)) : '<span class="text-muted fst-italic">No description</span>'}</td>
+                <td>${role.author ? escapeHtml(role.author) : '<span class="text-muted">-</span>'}</td>
+                <td>${components.join('') || '<span class="text-muted">-</span>'}</td>
+                <td class="text-end">
+                    <div class="btn-group btn-group-sm">
+                        <a href="/role/${encodeURIComponent(role.name)}" class="btn btn-outline-primary">
+                            <i class="bi bi-eye"></i>
+                        </a>
+                        <button class="btn btn-outline-danger" onclick="deleteRole('${role.name}')">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+/**
+ * Show error state
+ */
+function showErrorState() {
+    document.getElementById('roles-grid').innerHTML = `
+        <div class="col-12">
+            <div class="alert alert-danger">
+                <i class="bi bi-exclamation-triangle me-2"></i>
+                Failed to load roles. Please try again.
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Filter roles based on search
+ */
+function filterRoles() {
+    const search = document.getElementById('roles-search').value.toLowerCase();
+    const filtered = allRoles.filter(role => 
+        role.name.toLowerCase().includes(search) || 
+        (role.description && role.description.toLowerCase().includes(search)) ||
+        (role.author && role.author.toLowerCase().includes(search))
+    );
+    renderRoles(filtered);
+}
+
+/**
+ * Toggle between grid and list view
+ */
+function toggleRolesView() {
+    currentView = document.getElementById('roles-view').value;
+    
+    const grid = document.getElementById('roles-grid');
+    const list = document.getElementById('roles-list');
+    
+    if (currentView === 'grid') {
+        grid.style.display = '';
+        list.style.display = 'none';
+    } else {
+        grid.style.display = 'none';
+        list.style.display = '';
+    }
+    
+    renderRoles();
+}
+
+/**
+ * Refresh roles list
+ */
+async function refreshRolesList() {
+    try {
+        await fetch('/api/roles/refresh');
+        await loadRolesList();
+        showToast('Roles refreshed', 'success');
+    } catch (error) {
+        console.error('Error refreshing roles:', error);
+        showToast('Failed to refresh roles', 'error');
+    }
+}
+
+/**
+ * Show create role modal
+ */
+function showCreateRoleModal() {
+    document.getElementById('new-role-name').value = '';
+    document.getElementById('new-role-description').value = '';
+    new bootstrap.Modal(document.getElementById('createRoleModal')).show();
+}
+
+/**
+ * Create new role
+ */
+async function createRole() {
+    const name = document.getElementById('new-role-name').value.trim();
+    const description = document.getElementById('new-role-description').value.trim();
+    const author = document.getElementById('new-role-author').value.trim();
+    
+    if (!name) {
+        showToast('Role name is required', 'error');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/roles/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, description, author })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to create role');
+        }
+        
+        bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
+        showToast('Role created successfully', 'success');
+        
+        await refreshRolesList();
+    } catch (error) {
+        console.error('Error creating role:', error);
+        showToast(error.message, 'error');
+    }
+}
+
+/**
+ * Delete role
+ */
+async function deleteRole(roleName) {
+    if (!confirm(`Are you sure you want to delete role "${roleName}"?`)) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/roles/${encodeURIComponent(roleName)}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Failed to delete role');
+        }
+        
+        showToast('Role deleted successfully', 'success');
+        await loadRolesList();
+    } catch (error) {
+        console.error('Error deleting role:', error);
+        showToast(error.message, 'error');
+    }
+}
+
+/**
+ * Escape HTML
+ */
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+/**
+ * Show toast notification
+ */
+function showToast(message, type = 'info') {
+    if (typeof window.showToast === 'function') {
+        window.showToast(message, type);
+    } else {
+        alert(message);
+    }
+}
+</script>
+
+<style>
+.role-card {
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.role-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.role-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 24px;
+}
+
+.btn-icon {
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    color: #6c757d;
+}
+
+.btn-icon:hover {
+    background: rgba(0,0,0,0.05);
+    border-radius: 4px;
+}
+</style>
+{% endblock %}

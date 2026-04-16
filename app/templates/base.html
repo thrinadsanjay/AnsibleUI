@@ -48,11 +48,10 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a href="#" class="nav-link {% if active_page == 'role' or active_page == 'roles' %}active{% endif %}" 
-                           data-tooltip="Roles" data-panel="roles" onclick="toggleSecondaryPanel(event, 'roles')">
+                        <a href="/roles" class="nav-link {% if active_page == 'roles' %}active{% endif %}" 
+                           data-tooltip="Roles" onclick="closePanelsAndNavigate(event, '/roles')">
                             <i class="bi bi-puzzle"></i>
                             <span class="nav-text">Roles</span>
-                            <i class="bi bi-chevron-right nav-arrow"></i>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -106,6 +105,17 @@
                             <span class="nav-text">Vault</span>
                         </a>
                     </li>
+                    {% if user_context and (user_context.is_admin or user_context.has_permission('manage_users') or user_context.has_permission('manage_roles')) %}
+                    <li class="nav-item">
+                        <a href="/access-control" class="nav-link {% if active_page == 'access_control' %}active{% endif %}" 
+                           data-tooltip="Access Control" onclick="closePanelsAndNavigate(event, '/access-control')">
+                            <i class="bi bi-shield-check"></i>
+                            <span class="nav-text">Access Control</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    <!-- Legacy pages - kept for backward compatibility -->
+                    <!--
                     <li class="nav-item">
                         <a href="/users" class="nav-link {% if active_page == 'users' %}active{% endif %}" 
                            data-tooltip="Users" onclick="closePanelsAndNavigate(event, '/users')">
@@ -114,12 +124,22 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a href="/rbac" class="nav-link {% if active_page == 'rbac' %}active{% endif %}" 
+                           data-tooltip="RBAC" onclick="closePanelsAndNavigate(event, '/rbac')">
+                            <i class="bi bi-shield-lock"></i>
+                            <span class="nav-text">RBAC</span>
+                        </a>
+                    </li>
+                    -->
+                    {% if user_context and (user_context.is_admin or user_context.has_permission('manage_settings')) %}
+                    <li class="nav-item">
                         <a href="/settings" class="nav-link {% if active_page == 'settings' %}active{% endif %}" 
                            data-tooltip="Settings" onclick="closePanelsAndNavigate(event, '/settings')">
                             <i class="bi bi-gear"></i>
                             <span class="nav-text">Settings</span>
                         </a>
                     </li>
+                    {% endif %}
                 </ul>
             </div>
             
@@ -139,9 +159,14 @@
                     <h5 class="panel-title">
                         <i class="bi bi-journal-code me-2"></i>Playbooks
                     </h5>
-                    <button class="btn btn-sm btn-icon" onclick="refreshPlaybooks()" title="Refresh">
-                        <i class="bi bi-arrow-clockwise"></i>
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); showCreatePlaybookModal()" title="Add Playbook">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                        <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); refreshPlaybooks()" title="Refresh">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="panel-search">
                     <div class="search-input-wrapper">
@@ -166,9 +191,14 @@
                     <h5 class="panel-title">
                         <i class="bi bi-puzzle me-2"></i>Roles
                     </h5>
-                    <button class="btn btn-sm btn-icon" onclick="refreshRoles()" title="Refresh">
-                        <i class="bi bi-arrow-clockwise"></i>
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); showCreateRoleModal()" title="Add Role">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                        <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); refreshRoles()" title="Refresh">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="panel-search">
                     <div class="search-input-wrapper">
@@ -326,6 +356,99 @@
             </div>
         </div>
     </div>
+
+    <!-- Create Playbook Modal -->
+    <div class="modal fade" id="createPlaybookModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-2">
+                    <div>
+                        <h5 class="modal-title mb-1">
+                            <i class="bi bi-journal-plus text-primary me-2"></i>Create New Playbook
+                        </h5>
+                        <div class="small text-muted">Generate a new playbook from template</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="createPlaybookForm">
+                        <div class="mb-3">
+                            <label for="playbook-name" class="form-label">
+                                Playbook Name <span class="text-danger">*</span>
+                            </label>
+                            <input type="text" class="form-control" id="playbook-name" name="name" 
+                                   placeholder="my_playbook" required pattern="[a-zA-Z0-9_-]+">
+                            <div class="form-text">Alphanumeric, underscore, and hyphen only</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="playbook-description" class="form-label">Description</label>
+                            <input type="text" class="form-control" id="playbook-description" name="description" 
+                                   placeholder="Brief description of playbook purpose">
+                        </div>
+                        <div class="mb-3">
+                            <label for="playbook-author" class="form-label">Author</label>
+                            <input type="text" class="form-control" id="playbook-author" name="author" 
+                                   placeholder="Your name">
+                        </div>
+                        <div id="create-playbook-error" class="alert alert-danger py-2 px-3 small d-none"></div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="createPlaybook()">
+                        <i class="bi bi-plus-lg me-1"></i>Create Playbook
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Role Modal -->
+    <div class="modal fade" id="createRoleModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-2">
+                    <div>
+                        <h5 class="modal-title mb-1">
+                            <i class="bi bi-puzzle text-primary me-2"></i>Create New Role
+                        </h5>
+                        <div class="small text-muted">Generate a new role from template</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="createRoleForm">
+                        <div class="mb-3">
+                            <label for="role-name" class="form-label">
+                                Role Name <span class="text-danger">*</span>
+                            </label>
+                            <input type="text" class="form-control" id="role-name" name="name" 
+                                   placeholder="my_role" required pattern="[a-zA-Z0-9_-]+">
+                            <div class="form-text">Alphanumeric, underscore, and hyphen only</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="role-description" class="form-label">Description</label>
+                            <input type="text" class="form-control" id="role-description" name="description" 
+                                   placeholder="Brief description of role purpose">
+                        </div>
+                        <div class="mb-3">
+                            <label for="role-author" class="form-label">Author</label>
+                            <input type="text" class="form-control" id="role-author" name="author" 
+                                   placeholder="Your name">
+                        </div>
+                        <div id="create-role-error" class="alert alert-danger py-2 px-3 small d-none"></div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="createRole()">
+                        <i class="bi bi-plus-lg me-1"></i>Create Role
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     {% endblock %}
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <!-- Custom JS -->
