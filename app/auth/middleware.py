@@ -206,13 +206,26 @@ def get_user_context(request: Request) -> dict:
             return None
         username = session.username
     
+    # Check if user is in the legacy in-memory store (e.g., admin user)
+    from .utils import user_store
+    legacy_user = user_store.get_user(username)
+    if legacy_user and legacy_user.get('role') == 'admin':
+        # Legacy admin has full access
+        return {
+            "username": username,
+            "is_admin": True,
+            "is_guest": False,
+            "permissions": {"manage_all"},
+            "has_permission": lambda p: True
+        }
+    
     # Get user from database
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.username == username).first()
         
         if not user:
-            # Guest or legacy user without DB entry
+            # Guest or user without DB entry
             return {
                 "username": username,
                 "is_admin": False,
