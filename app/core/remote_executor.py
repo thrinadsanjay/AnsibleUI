@@ -4,6 +4,7 @@ Executes Ansible playbooks on a remote Ansible control node via SSH.
 """
 
 import asyncio
+import io
 import json
 import uuid
 from datetime import datetime
@@ -39,6 +40,14 @@ class RemoteExecutor:
         username: str = "ansible",
         key_file: Optional[str] = None,
         password: Optional[str] = None,
+        use_jump_host: bool = False,
+        jump_host: Optional[str] = None,
+        jump_port: int = 22,
+        jump_user: Optional[str] = None,
+        jump_auth_type: str = "key",
+        jump_key_file: Optional[str] = None,
+        jump_key_content: Optional[str] = None,
+        jump_password: Optional[str] = None,
         remote_base_path: str = "/opt/ansible",
         timeout: int = 300,
         # Configurable directory structure (relative to remote_base_path)
@@ -55,6 +64,14 @@ class RemoteExecutor:
         self.username = username
         self.key_file = key_file
         self.password = password
+        self.use_jump_host = use_jump_host
+        self.jump_host = jump_host
+        self.jump_port = jump_port
+        self.jump_user = jump_user or username
+        self.jump_auth_type = jump_auth_type
+        self.jump_key_file = jump_key_file
+        self.jump_key_content = jump_key_content
+        self.jump_password = jump_password
         self.remote_base_path = remote_base_path
         self.timeout = timeout
         self.executions: Dict[str, ExecutionResult] = {}
@@ -66,6 +83,12 @@ class RemoteExecutor:
         self.group_vars_file = group_vars_file
         
         self._client: Optional[paramiko.SSHClient] = None
+        self._jump_client: Optional[paramiko.SSHClient] = None
+
+    @staticmethod
+    def _build_paramiko_pkey(key_content: str):
+        key_file = io.StringIO(key_content)
+        return paramiko.RSAKey.from_private_key(key_file)
     
     def _get_client(self) -> paramiko.SSHClient:
         """Get or create SSH client connection."""
@@ -93,8 +116,48 @@ class RemoteExecutor:
             connect_kwargs["key_filename"] = self.key_file
         elif self.password:
             connect_kwargs["password"] = self.password
-        
-        client.connect(**connect_kwargs)
+
+        if self.use_jump_host and self.jump_host:
+            jump_client = paramiko.SSHClient()
+            jump_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            jump_kwargs = {
+                "hostname": self.jump_host,
+                "port": self.jump_port,
+                "username": self.jump_user,
+                "timeout": 30,
+            }
+            if self.jump_auth_type == "key":
+                if self.jump_key_file:
+                    jump_kwargs["key_filename"] = self.jump_key_file
+                elif self.jump_key_content:
+                    jump_kwargs["pkey"] = self._build_paramiko_pkey(self.jump_key_content)
+                elif self.key_file:
+                    jump_kwargs["key_filename"] = self.key_file
+            else:
+                jump_kwargs["password"] = self.jump_password or self.password
+
+            jump_client.connect(**jump_kwargs)
+            jump_transport = jump_client.get_transport()
+            if not jump_transport:
+                jump_client.close()
+                raise RuntimeError("Jump host transport is unavailable")
+
+            jump_channel = jump_transport.open_channel(
+                "direct-tcpip",
+                (self.host, self.port),
+                ("127.0.0.1", 0),
+            )
+            connect_kwargs["sock"] = jump_channel
+
+            try:
+                client.connect(**connect_kwargs)
+            except Exception:
+                jump_client.close()
+                raise
+            self._jump_client = jump_client
+        else:
+            client.connect(**connect_kwargs)
+
         self._client = client
         return client
     
@@ -106,6 +169,12 @@ class RemoteExecutor:
             except Exception:
                 pass
             self._client = None
+        if self._jump_client:
+            try:
+                self._jump_client.close()
+            except Exception:
+                pass
+            self._jump_client = None
     
     def _build_remote_command(
         self,

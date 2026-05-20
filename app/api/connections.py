@@ -6,12 +6,13 @@ Manage saved SSH/Ansible server connections with status checking.
 import socket
 import asyncio
 from typing import Dict, Any, List, Optional
+import io
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from datetime import datetime
 
 from ..auth.middleware import get_current_user
-from ..auth.models import SavedConnection, SessionLocal
+from ..auth.models import SavedConnection, SavedProxy, SessionLocal
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
@@ -29,6 +30,15 @@ class ConnectionCreateRequest(BaseModel):
     key_path: Optional[str] = None
     key_content: Optional[str] = None
     password: Optional[str] = None
+    proxy_id: Optional[int] = None
+    use_jump_host: bool = False
+    jump_host: Optional[str] = None
+    jump_port: int = Field(default=22, ge=1, le=65535)
+    jump_user: Optional[str] = None
+    jump_auth_type: str = Field(default="key", pattern="^(key|password)$")
+    jump_key_path: Optional[str] = None
+    jump_key_content: Optional[str] = None
+    jump_password: Optional[str] = None
     base_path: str = Field(default="/opt/ansible")
     playbooks_dir: str = Field(default="playbooks")
     roles_dir: str = Field(default="roles")
@@ -48,6 +58,15 @@ class ConnectionUpdateRequest(BaseModel):
     key_path: Optional[str] = None
     key_content: Optional[str] = None
     password: Optional[str] = None
+    proxy_id: Optional[int] = None
+    use_jump_host: Optional[bool] = None
+    jump_host: Optional[str] = None
+    jump_port: Optional[int] = Field(None, ge=1, le=65535)
+    jump_user: Optional[str] = None
+    jump_auth_type: Optional[str] = Field(None, pattern="^(key|password)$")
+    jump_key_path: Optional[str] = None
+    jump_key_content: Optional[str] = None
+    jump_password: Optional[str] = None
     base_path: Optional[str] = None
     playbooks_dir: Optional[str] = None
     roles_dir: Optional[str] = None
@@ -104,10 +123,126 @@ def check_host_status(host: str, port: int, timeout: float = 3.0) -> Dict[str, A
         }
 
 
+def check_host_status_via_jump(
+    target_host: str,
+    target_port: int,
+    jump_host: str,
+    jump_port: int,
+    jump_user: str,
+    jump_auth_type: str,
+    jump_key_path: Optional[str] = None,
+    jump_key_content: Optional[str] = None,
+    jump_password: Optional[str] = None,
+    timeout: float = 6.0,
+) -> Dict[str, Any]:
+    """Check host reachability through SSH jump host (direct-tcpip tunnel)."""
+    try:
+        import paramiko
+
+        start_time = datetime.now()
+
+        jump_client = paramiko.SSHClient()
+        jump_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        connect_kwargs = {
+            "hostname": jump_host,
+            "port": jump_port,
+            "username": jump_user,
+            "timeout": timeout,
+        }
+
+        if jump_auth_type == "key":
+            if jump_key_path:
+                connect_kwargs["key_filename"] = jump_key_path
+            elif jump_key_content:
+                key_file = io.StringIO(jump_key_content)
+                connect_kwargs["pkey"] = paramiko.RSAKey.from_private_key(key_file)
+        elif jump_password:
+            connect_kwargs["password"] = jump_password
+
+        jump_client.connect(**connect_kwargs)
+        jump_transport = jump_client.get_transport()
+        if not jump_transport:
+            jump_client.close()
+            return {
+                "online": False,
+                "latency_ms": None,
+                "message": "Jump host transport unavailable",
+            }
+
+        channel = jump_transport.open_channel(
+            "direct-tcpip",
+            (target_host, target_port),
+            ("127.0.0.1", 0),
+            timeout=timeout,
+        )
+        channel.close()
+        jump_client.close()
+
+        latency_ms = (datetime.now() - start_time).total_seconds() * 1000
+        return {
+            "online": True,
+            "latency_ms": round(latency_ms, 1),
+            "message": "Connection successful via jump host",
+        }
+    except ImportError:
+        return {
+            "online": False,
+            "latency_ms": None,
+            "message": "paramiko not installed",
+        }
+    except Exception as e:
+        return {
+            "online": False,
+            "latency_ms": None,
+            "message": f"Via jump host failed: {str(e)}",
+        }
+
+
+def check_saved_connection_status(conn: SavedConnection, timeout: float = 3.0) -> Dict[str, Any]:
+    """Check connection status, routing through proxy/jump host when configured."""
+    if conn.proxy_id and conn.proxy:
+        proxy = conn.proxy
+        return check_host_status_via_jump(
+            target_host=conn.host,
+            target_port=conn.port,
+            jump_host=proxy.host,
+            jump_port=proxy.port or 22,
+            jump_user=proxy.username or conn.username,
+            jump_auth_type=proxy.auth_type or "key",
+            jump_key_path=proxy.key_path,
+            jump_key_content=proxy.key_content,
+            jump_password=proxy.password,
+            timeout=timeout,
+        )
+
+    if conn.use_jump_host and conn.jump_host:
+        return check_host_status_via_jump(
+            target_host=conn.host,
+            target_port=conn.port,
+            jump_host=conn.jump_host,
+            jump_port=conn.jump_port or 22,
+            jump_user=conn.jump_user or conn.username,
+            jump_auth_type=conn.jump_auth_type or "key",
+            jump_key_path=conn.jump_key_path,
+            jump_key_content=conn.jump_key_content,
+            jump_password=conn.jump_password,
+            timeout=timeout,
+        )
+
+    return check_host_status(conn.host, conn.port, timeout)
+
+
 async def check_host_status_async(host: str, port: int, timeout: float = 3.0) -> Dict[str, Any]:
     """Async wrapper for host status check."""
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, check_host_status, host, port, timeout)
+
+
+async def check_connection_status_async(conn: SavedConnection, timeout: float = 3.0) -> Dict[str, Any]:
+    """Async wrapper for per-connection status check (proxy-aware)."""
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, check_saved_connection_status, conn, timeout)
 
 
 # ─── API Endpoints ─────────────────────────────────────────────────────────────
@@ -135,7 +270,7 @@ async def list_connections_with_status(user: str = Depends(get_current_user)) ->
         results = []
         # Check status for each connection concurrently
         status_tasks = [
-            check_host_status_async(conn.host, conn.port)
+            check_connection_status_async(conn)
             for conn in connections
         ]
         statuses = await asyncio.gather(*status_tasks)
@@ -172,7 +307,7 @@ async def check_connection_status(
         if not conn:
             raise HTTPException(status_code=404, detail="Connection not found")
         
-        status = await check_host_status_async(conn.host, conn.port)
+        status = await check_connection_status_async(conn)
         return {
             "id": conn.id,
             "name": conn.name,
@@ -197,6 +332,11 @@ async def create_connection(
         # If this is set as default, unset other defaults
         if request.is_default:
             session.query(SavedConnection).filter_by(is_default=True).update({"is_default": False})
+
+        if request.proxy_id is not None:
+            proxy = session.query(SavedProxy).filter_by(id=request.proxy_id).first()
+            if not proxy:
+                raise HTTPException(status_code=400, detail="Selected proxy does not exist")
         
         conn = SavedConnection(
             name=request.name,
@@ -208,6 +348,15 @@ async def create_connection(
             key_path=request.key_path,
             key_content=request.key_content,
             password=request.password,
+            proxy_id=request.proxy_id,
+            use_jump_host=request.use_jump_host,
+            jump_host=request.jump_host,
+            jump_port=request.jump_port,
+            jump_user=request.jump_user,
+            jump_auth_type=request.jump_auth_type,
+            jump_key_path=request.jump_key_path,
+            jump_key_content=request.jump_key_content,
+            jump_password=request.jump_password,
             base_path=request.base_path,
             playbooks_dir=request.playbooks_dir,
             roles_dir=request.roles_dir,
@@ -247,12 +396,16 @@ async def update_connection(
                 SavedConnection.id != connection_id,
                 SavedConnection.is_default == True
             ).update({"is_default": False})
+
+        if request.proxy_id is not None:
+            proxy = session.query(SavedProxy).filter_by(id=request.proxy_id).first()
+            if not proxy:
+                raise HTTPException(status_code=400, detail="Selected proxy does not exist")
         
         # Update fields
         update_data = request.model_dump(exclude_unset=True)
         for field, value in update_data.items():
-            if value is not None:
-                setattr(conn, field, value)
+            setattr(conn, field, value)
         
         conn.updated_at = datetime.utcnow()
         session.commit()

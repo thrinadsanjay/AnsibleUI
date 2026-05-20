@@ -4,6 +4,7 @@ Handles reading and writing application settings to a config file.
 """
 
 import json
+import io
 from pathlib import Path
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field, asdict
@@ -31,6 +32,16 @@ class AnsibleSettings:
     remote_key_path: str = ""
     remote_key_content: str = ""  # Store key content directly (encrypted)
     remote_password: str = ""
+    remote_connection_id: Optional[int] = None
+    remote_proxy_id: Optional[int] = None
+    remote_use_jump_host: bool = False
+    remote_jump_host: str = ""
+    remote_jump_port: int = 22
+    remote_jump_user: str = ""
+    remote_jump_auth_type: str = "key"
+    remote_jump_key_path: str = ""
+    remote_jump_key_content: str = ""
+    remote_jump_password: str = ""
     remote_base_path: str = "/opt/ansible"
     # Remote directory overrides (if different from local_* settings)
     remote_playbooks_dir: str = ""  # Empty = use local_playbooks_dir
@@ -63,6 +74,10 @@ class AnsibleSettings:
             data["remote_password"] = "********"
         if data.get("remote_key_content"):
             data["remote_key_content"] = "********"
+        if data.get("remote_jump_password"):
+            data["remote_jump_password"] = "********"
+        if data.get("remote_jump_key_content"):
+            data["remote_jump_key_content"] = "********"
         if data.get("keycloak_client_secret"):
             data["keycloak_client_secret"] = "********"
         if data.get("keycloak_admin_password"):
@@ -176,18 +191,60 @@ class SettingsManager:
                 "username": settings.remote_user,
                 "timeout": 10,
             }
-            
-            if settings.remote_auth_type == "key":
-                if settings.remote_key_path:
-                    connect_kwargs["key_filename"] = settings.remote_key_path
-                elif settings.remote_key_content:
-                    # Load key from content
-                    import io
-                    key_file = io.StringIO(settings.remote_key_content)
-                    pkey = paramiko.RSAKey.from_private_key(key_file)
-                    connect_kwargs["pkey"] = pkey
-            else:
-                connect_kwargs["password"] = settings.remote_password
+
+            def _apply_auth(
+                kwargs: Dict[str, Any],
+                auth_type: str,
+                key_path: str,
+                key_content: str,
+                password: str,
+            ):
+                if auth_type == "key":
+                    if key_path:
+                        kwargs["key_filename"] = key_path
+                    elif key_content:
+                        key_file = io.StringIO(key_content)
+                        pkey = paramiko.RSAKey.from_private_key(key_file)
+                        kwargs["pkey"] = pkey
+                else:
+                    kwargs["password"] = password
+
+            _apply_auth(
+                connect_kwargs,
+                settings.remote_auth_type,
+                settings.remote_key_path,
+                settings.remote_key_content,
+                settings.remote_password,
+            )
+
+            jump_client = None
+            if settings.remote_use_jump_host and settings.remote_jump_host:
+                jump_client = paramiko.SSHClient()
+                jump_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                jump_kwargs = {
+                    "hostname": settings.remote_jump_host,
+                    "port": settings.remote_jump_port or 22,
+                    "username": settings.remote_jump_user or settings.remote_user,
+                    "timeout": 10,
+                }
+                _apply_auth(
+                    jump_kwargs,
+                    settings.remote_jump_auth_type or settings.remote_auth_type,
+                    settings.remote_jump_key_path,
+                    settings.remote_jump_key_content,
+                    settings.remote_jump_password,
+                )
+                jump_client.connect(**jump_kwargs)
+
+                jump_transport = jump_client.get_transport()
+                if not jump_transport:
+                    raise RuntimeError("Jump host SSH transport is unavailable")
+
+                connect_kwargs["sock"] = jump_transport.open_channel(
+                    "direct-tcpip",
+                    (settings.remote_host, settings.remote_port),
+                    ("127.0.0.1", 0),
+                )
             
             client.connect(**connect_kwargs)
             
@@ -203,6 +260,8 @@ class SettingsManager:
             path_exists = "exists" in stdout.read().decode("utf-8")
             
             client.close()
+            if jump_client:
+                jump_client.close()
             
             return {
                 "status": "connected",

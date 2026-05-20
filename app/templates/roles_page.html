@@ -474,7 +474,7 @@ function showToast(message, type = 'info') {
     width: 48px;
     height: 48px;
     border-radius: 12px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -486,11 +486,11 @@ function showToast(message, type = 'info') {
     background: none;
     border: none;
     padding: 4px 8px;
-    color: #6c757d;
+    color: var(--text-secondary);
 }
 
 .btn-icon:hover {
-    background: rgba(0,0,0,0.05);
+    background: var(--sidebar-hover);
     border-radius: 4px;
 }
 </style>

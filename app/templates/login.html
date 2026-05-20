@@ -1,220 +1,466 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - Ansible Playbook Manager</title>
-    
-    <!-- Bootstrap CSS -->
+    <title>Login – Ansible UI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
-    
     <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /* BACKGROUND */
         body {
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
+            background: linear-gradient(135deg, #020617 0%, #0f172a 60%, #1a0a0a 100%);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            position: relative;
         }
-        
-        .login-container {
+        body::before {
+            content: '';
+            position: fixed;
+            top: -20%;
+            left: -10%;
+            width: 55vw;
+            height: 55vw;
+            background: radial-gradient(circle, rgba(122,28,28,0.18) 0%, transparent 65%);
+            pointer-events: none;
+            animation: blobDrift 18s ease-in-out infinite alternate;
+        }
+        body::after {
+            content: '';
+            position: fixed;
+            bottom: -15%;
+            right: -10%;
+            width: 50vw;
+            height: 50vw;
+            background: radial-gradient(circle, rgba(90,20,20,0.14) 0%, transparent 65%);
+            pointer-events: none;
+            animation: blobDrift 22s ease-in-out infinite alternate-reverse;
+        }
+        @keyframes blobDrift {
+            0%   { transform: translate(0, 0) scale(1); }
+            100% { transform: translate(3%, 4%) scale(1.04); }
+        }
+        .bg-grid {
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.012) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.012) 1px, transparent 1px);
+            background-size: 48px 48px;
+            pointer-events: none;
+        }
+
+        /* WRAPPER */
+        .login-wrapper {
+            position: relative;
+            z-index: 10;
             width: 100%;
-            max-width: 420px;
-            padding: 15px;
+            max-width: 440px;
+            padding: 1.25rem;
         }
-        
-        .login-card {
-            background: rgba(255, 255, 255, 0.95);
-            border-radius: 16px;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+
+        /* GLASS CARD */
+        .glass-card {
+            background: rgba(10, 15, 30, 0.72);
+            backdrop-filter: blur(20px) saturate(160%);
+            -webkit-backdrop-filter: blur(20px) saturate(160%);
+            border: 1px solid rgba(255,255,255,0.07);
+            border-radius: 20px;
+            box-shadow:
+                0 24px 64px rgba(0,0,0,0.65),
+                0 0 0 1px rgba(122,28,28,0.12) inset,
+                0 0 80px rgba(122,28,28,0.08);
             overflow: hidden;
         }
-        
-        .login-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 2rem;
+        .card-accent {
+            height: 3px;
+            background: linear-gradient(90deg, #7a1c1c 0%, #b33a3a 50%, #7a1c1c 100%);
+        }
+
+        /* HEADER */
+        .card-header-section {
+            padding: 2.25rem 2.25rem 1.5rem;
+            text-align: center;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .brand-icon-wrap {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(122,28,28,0.5) 0%, rgba(90,20,20,0.7) 100%);
+            border: 1px solid rgba(179,58,58,0.35);
+            box-shadow: 0 0 28px rgba(122,28,28,0.3);
+            margin-bottom: 1.25rem;
+        }
+        .brand-icon-wrap i { font-size: 28px; color: #f87171; }
+        .brand-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #f1f5f9;
+            letter-spacing: -0.3px;
+            margin-bottom: 0.3rem;
+        }
+        .brand-subtitle { font-size: 0.825rem; color: #64748b; letter-spacing: 0.02em; }
+        .badge-strip {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+        .pill-badge {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 0.2rem 0.65rem;
+            border-radius: 20px;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .pill-badge.maroon { background: rgba(122,28,28,0.25); color: #f87171; border: 1px solid rgba(122,28,28,0.4); }
+        .pill-badge.slate  { background: rgba(255,255,255,0.05); color: #64748b; border: 1px solid rgba(255,255,255,0.07); }
+
+        /* BODY */
+        .card-body-section { padding: 1.75rem 2.25rem 2.25rem; }
+
+        /* ALERT */
+        .alert-glass {
+            background: rgba(220,38,38,0.1);
+            border: 1px solid rgba(220,38,38,0.25);
+            border-radius: 10px;
+            color: #fca5a5;
+            font-size: 0.825rem;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* LABELS */
+        .field-label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #94a3b8;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 0.4rem;
+            display: block;
+        }
+
+        /* INPUTS */
+        .input-glass-wrap { position: relative; margin-bottom: 1.125rem; }
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #475569;
+            font-size: 15px;
+            pointer-events: none;
+            transition: color 0.2s;
+        }
+        .input-glass {
+            width: 100%;
+            padding: 0.7rem 1rem 0.7rem 2.5rem;
+            background: rgba(0,0,0,0.35);
+            border: 1px solid rgba(255,255,255,0.07);
+            border-radius: 10px;
+            color: #e2e8f0;
+            font-size: 0.875rem;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            -webkit-appearance: none;
+        }
+        .input-glass::placeholder { color: #475569; }
+        .input-glass:focus {
+            border-color: rgba(122,28,28,0.7);
+            box-shadow: 0 0 0 3px rgba(122,28,28,0.2), 0 0 16px rgba(122,28,28,0.15);
+            background: rgba(0,0,0,0.45);
+        }
+        .input-glass-wrap:focus-within .input-icon { color: #b33a3a; }
+        .pw-toggle {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: #475569;
+            cursor: pointer;
+            padding: 0;
+            font-size: 15px;
+            transition: color 0.2s;
+        }
+        .pw-toggle:hover { color: #94a3b8; }
+        .input-glass.has-toggle { padding-right: 2.5rem; }
+
+        /* FORM META */
+        .form-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+        }
+        .remember-label {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-size: 0.8rem;
+            color: #64748b;
+            cursor: pointer;
+            user-select: none;
+        }
+        .remember-check { width: 15px; height: 15px; accent-color: #7a1c1c; cursor: pointer; }
+        .forgot-link { font-size: 0.8rem; color: #b33a3a; text-decoration: none; transition: color 0.2s; }
+        .forgot-link:hover { color: #f87171; }
+
+        /* SUBMIT BUTTON */
+        .btn-signin {
+            width: 100%;
+            padding: 0.8rem 1.5rem;
+            background: linear-gradient(135deg, #7a1c1c 0%, #5a1414 100%);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 10px;
+            color: #fff;
+            font-size: 0.9rem;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            cursor: pointer;
+            transition: transform 0.18s, box-shadow 0.18s, background 0.18s;
+            box-shadow: 0 4px 20px rgba(122,28,28,0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        .btn-signin:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 28px rgba(122,28,28,0.5);
+            background: linear-gradient(135deg, #8b2020 0%, #6b1818 100%);
+        }
+        .btn-signin:active { transform: translateY(0); }
+        .btn-signin .spinner {
+            display: none;
+            width: 16px; height: 16px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        .btn-signin.loading .btn-text { display: none; }
+        .btn-signin.loading .spinner { display: block; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* DIVIDER */
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin: 1rem 0;
+            color: #334155;
+            font-size: 0.75rem;
+        }
+        .divider::before, .divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: rgba(255,255,255,0.06);
+        }
+
+        /* ALT BUTTONS */
+        .btn-alt {
+            width: 100%;
+            padding: 0.7rem 1.25rem;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.07);
+            border-radius: 10px;
+            color: #94a3b8;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.18s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            text-decoration: none;
+            margin-bottom: 0.625rem;
+        }
+        .btn-alt:hover {
+            background: rgba(122,28,28,0.12);
+            border-color: rgba(122,28,28,0.35);
+            color: #f1f5f9;
+        }
+
+        /* FOOTER */
+        .card-footer-section {
+            padding: 0.875rem 2.25rem;
+            background: rgba(0,0,0,0.2);
+            border-top: 1px solid rgba(255,255,255,0.04);
             text-align: center;
         }
-        
-        .login-header h1 {
-            font-size: 1.75rem;
-            margin-bottom: 0.5rem;
-        }
-        
-        .login-header p {
-            opacity: 0.9;
-            margin-bottom: 0;
-        }
-        
-        .login-header .icon {
-            font-size: 3rem;
-            margin-bottom: 1rem;
-        }
-        
-        .login-body {
-            padding: 2rem;
-        }
-        
-        .form-floating {
-            margin-bottom: 1rem;
-        }
-        
-        .form-control {
-            border-radius: 8px;
-            border: 2px solid #e2e8f0;
-            padding: 0.75rem 1rem;
-        }
-        
-        .form-control:focus {
-            border-color: #667eea;
-            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.25);
-        }
-        
-        .btn-login {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            border: none;
-            border-radius: 8px;
-            padding: 0.75rem 1.5rem;
-            font-weight: 600;
-            width: 100%;
-            transition: transform 0.2s, box-shadow 0.2s;
-        }
-        
-        .btn-login:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 20px -10px rgba(102, 126, 234, 0.5);
-        }
-        
-        .alert {
-            border-radius: 8px;
-            margin-bottom: 1rem;
-        }
-        
-        .input-group-text {
-            background: #f8fafc;
-            border: 2px solid #e2e8f0;
-            border-right: none;
-            border-radius: 8px 0 0 8px;
-        }
-        
-        .input-group .form-control {
-            border-left: none;
-            border-radius: 0 8px 8px 0;
-        }
-        
-        .input-group .form-control:focus {
-            border-left: none;
-        }
-        
-        .input-group:focus-within .input-group-text {
-            border-color: #667eea;
+        .footer-text { font-size: 0.72rem; color: #334155; letter-spacing: 0.03em; }
+        .footer-text span { color: #7a1c1c; font-weight: 600; }
+
+        /* VERSION TAG */
+        .version-tag {
+            position: fixed;
+            bottom: 1.25rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.7rem;
+            color: #1e293b;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+            z-index: 10;
         }
     </style>
 </head>
 <body>
-    <div class="login-container">
-        <div class="login-card">
-            <div class="login-header">
-                <div class="icon">
+    <div class="bg-grid"></div>
+
+    <div class="login-wrapper">
+        <div class="glass-card">
+            <div class="card-accent"></div>
+
+            <div class="card-header-section">
+                <div class="brand-icon-wrap">
                     <i class="bi bi-terminal-fill"></i>
                 </div>
-                <h1>Ansible Playbook Manager</h1>
-                <p>Sign in to continue</p>
+                <div class="brand-title">Ansible UI</div>
+                <div class="brand-subtitle">Enterprise Automation Platform</div>
+                <div class="badge-strip">
+                    <span class="pill-badge maroon">DevOps</span>
+                    <span class="pill-badge slate">v2.0</span>
+                    <span class="pill-badge slate">Secure</span>
+                </div>
             </div>
-            
-            <div class="login-body">
+
+            <div class="card-body-section">
                 {% if error %}
-                <div class="alert alert-danger d-flex align-items-center" role="alert">
-                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                    <div>{{ error }}</div>
+                <div class="alert-glass">
+                    <i class="bi bi-shield-exclamation"></i>
+                    {{ error }}
                 </div>
                 {% endif %}
-                
-                <form method="POST" action="/login">
+
+                <form method="POST" action="/login" id="login-form">
                     <input type="hidden" name="next" value="{{ next }}">
-                    
-                    <div class="input-group mb-3">
-                        <span class="input-group-text">
-                            <i class="bi bi-person"></i>
-                        </span>
-                        <input type="text" 
-                               class="form-control" 
-                               name="username" 
-                               placeholder="Username" 
-                               required 
-                               autofocus>
+
+                    <div>
+                        <label class="field-label">Username</label>
+                        <div class="input-glass-wrap">
+                            <i class="bi bi-person input-icon"></i>
+                            <input type="text" class="input-glass" name="username"
+                                   placeholder="Enter your username" required autofocus
+                                   autocomplete="username">
+                        </div>
                     </div>
-                    
-                    <div class="input-group mb-4">
-                        <span class="input-group-text">
-                            <i class="bi bi-lock"></i>
-                        </span>
-                        <input type="password" 
-                               class="form-control" 
-                               name="password" 
-                               placeholder="Password" 
-                               required>
+
+                    <div>
+                        <label class="field-label">Password</label>
+                        <div class="input-glass-wrap">
+                            <i class="bi bi-lock input-icon"></i>
+                            <input type="password" class="input-glass has-toggle"
+                                   name="password" id="password-field"
+                                   placeholder="Enter your password" required
+                                   autocomplete="current-password">
+                            <button type="button" class="pw-toggle" onclick="togglePassword()" aria-label="Toggle password">
+                                <i class="bi bi-eye" id="pw-eye-icon"></i>
+                            </button>
+                        </div>
                     </div>
-                    
-                    <button type="submit" class="btn btn-primary btn-login">
-                        <i class="bi bi-box-arrow-in-right me-2"></i>Sign In
+
+                    <div class="form-meta">
+                        <label class="remember-label">
+                            <input type="checkbox" class="remember-check" name="remember">
+                            Remember me
+                        </label>
+                        <a href="#" class="forgot-link">Forgot password?</a>
+                    </div>
+
+                    <button type="submit" class="btn-signin" id="signin-btn">
+                        <span class="btn-text">
+                            <i class="bi bi-box-arrow-in-right"></i>
+                            Sign In
+                        </span>
+                        <div class="spinner"></div>
                     </button>
                 </form>
-                
-                <!-- Guest Mode Login (shown only when enabled) -->
-                <div id="guest-login" style="display: none;">
-                    <div class="text-center my-3">
-                        <span class="text-muted">— OR —</span>
-                    </div>
-                    <a href="/guest" class="btn btn-outline-secondary w-100">
-                        <i class="bi bi-eye me-2"></i>Continue as Guest (Read-Only)
+
+                <div id="guest-login" style="display:none;">
+                    <div class="divider">or continue as</div>
+                    <a href="/guest" class="btn-alt">
+                        <i class="bi bi-eye"></i>
+                        Guest Access (Read-Only)
                     </a>
                 </div>
-                
-                <!-- Keycloak SSO Login (shown only when enabled) -->
-                <div id="keycloak-login" style="display: none;">
-                    <div class="text-center my-3" id="sso-divider" style="display: none;">
-                        <span class="text-muted">— OR —</span>
-                    </div>
-                    <a href="/auth/keycloak/login" class="btn btn-outline-primary w-100">
-                        <i class="bi bi-shield-lock me-2"></i>Sign in with SSO
+
+                <div id="keycloak-login" style="display:none;">
+                    <div class="divider" id="sso-divider" style="display:none;">or sign in with</div>
+                    <a href="/auth/keycloak/login" class="btn-alt">
+                        <i class="bi bi-shield-lock"></i>
+                        Single Sign-On (SSO)
                     </a>
+                </div>
+            </div>
+
+            <div class="card-footer-section">
+                <div class="footer-text">
+                    Protected by <span>Ansible UI</span> &middot; All access is logged and monitored
                 </div>
             </div>
         </div>
     </div>
-    
-    <!-- Bootstrap JS -->
+
+    <div class="version-tag">ANSIBLE UI &nbsp;&middot;&nbsp; ENTERPRISE EDITION</div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    
-    <!-- Check authentication options -->
     <script>
-        // Check Guest Mode
+        function togglePassword() {
+            const field = document.getElementById('password-field');
+            const icon  = document.getElementById('pw-eye-icon');
+            if (field.type === 'password') {
+                field.type = 'text';
+                icon.className = 'bi bi-eye-slash';
+            } else {
+                field.type = 'password';
+                icon.className = 'bi bi-eye';
+            }
+        }
+
+        document.getElementById('login-form').addEventListener('submit', function () {
+            const btn = document.getElementById('signin-btn');
+            btn.classList.add('loading');
+            btn.disabled = true;
+        });
+
         fetch('/api/auth/config')
-            .then(response => response.json())
-            .then(config => {
-                if (config.guest_mode) {
-                    document.getElementById('guest-login').style.display = 'block';
-                }
-            })
-            .catch(err => console.log('Auth config not available'));
-        
-        // Check Keycloak SSO
+            .then(r => r.json())
+            .then(cfg => { if (cfg.guest_mode) document.getElementById('guest-login').style.display = 'block'; })
+            .catch(() => {});
+
         fetch('/auth/keycloak/config')
-            .then(response => response.json())
-            .then(config => {
-                if (config.enabled && config.server_url && config.client_id) {
+            .then(r => r.json())
+            .then(cfg => {
+                if (cfg.enabled && cfg.server_url && cfg.client_id) {
                     document.getElementById('keycloak-login').style.display = 'block';
-                    // Show SSO divider only if guest login is not shown
                     if (document.getElementById('guest-login').style.display === 'none') {
-                        document.getElementById('sso-divider').style.display = 'block';
+                        document.getElementById('sso-divider').style.display = 'flex';
                     }
                 }
             })
-            .catch(err => console.log('SSO not available'));
+            .catch(() => {});
     </script>
 </body>
 </html>

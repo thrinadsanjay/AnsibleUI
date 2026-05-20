@@ -231,6 +231,15 @@ class SavedConnection(Base):
     key_path = Column(String(500), nullable=True)
     key_content = Column(String(5000), nullable=True)  # Encrypted in practice
     password = Column(String(500), nullable=True)  # Encrypted in practice
+    proxy_id = Column(Integer, ForeignKey('saved_proxies.id'), nullable=True)
+    use_jump_host = Column(Boolean, default=False)
+    jump_host = Column(String(255), nullable=True)
+    jump_port = Column(Integer, default=22)
+    jump_user = Column(String(100), nullable=True)
+    jump_auth_type = Column(String(20), default='key')  # 'key' or 'password'
+    jump_key_path = Column(String(500), nullable=True)
+    jump_key_content = Column(String(5000), nullable=True)
+    jump_password = Column(String(500), nullable=True)
     
     # Remote paths
     base_path = Column(String(500), default='/opt/ansible')
@@ -244,6 +253,7 @@ class SavedConnection(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     created_by = Column(String(100), nullable=True)
+    proxy = relationship('SavedProxy', lazy='joined', foreign_keys=[proxy_id])
     
     def to_dict(self, include_sensitive=False):
         data = {
@@ -255,6 +265,13 @@ class SavedConnection(Base):
             'username': self.username,
             'auth_type': self.auth_type,
             'key_path': self.key_path,
+            'proxy_id': self.proxy_id,
+            'use_jump_host': self.use_jump_host,
+            'jump_host': self.jump_host,
+            'jump_port': self.jump_port,
+            'jump_user': self.jump_user,
+            'jump_auth_type': self.jump_auth_type,
+            'jump_key_path': self.jump_key_path,
             'base_path': self.base_path,
             'playbooks_dir': self.playbooks_dir,
             'roles_dir': self.roles_dir,
@@ -264,6 +281,50 @@ class SavedConnection(Base):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'created_by': self.created_by
+        }
+        if self.proxy is not None:
+            data['proxy'] = self.proxy.to_dict(include_sensitive=include_sensitive)
+        if include_sensitive:
+            data['key_content'] = self.key_content
+            data['password'] = self.password
+            data['jump_key_content'] = self.jump_key_content
+            data['jump_password'] = self.jump_password
+        return data
+
+
+class SavedProxy(Base):
+    """Saved proxy/jump-host profiles."""
+    __tablename__ = 'saved_proxies'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), nullable=False, unique=True)
+    description = Column(String(255), nullable=True)
+    host = Column(String(255), nullable=False)
+    port = Column(Integer, default=22)
+    username = Column(String(100), nullable=False)
+    auth_type = Column(String(20), default='key')  # 'key' or 'password'
+    key_path = Column(String(500), nullable=True)
+    key_content = Column(String(5000), nullable=True)
+    password = Column(String(500), nullable=True)
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_by = Column(String(100), nullable=True)
+
+    def to_dict(self, include_sensitive=False):
+        data = {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'host': self.host,
+            'port': self.port,
+            'username': self.username,
+            'auth_type': self.auth_type,
+            'key_path': self.key_path,
+            'is_default': self.is_default,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_by': self.created_by,
         }
         if include_sensitive:
             data['key_content'] = self.key_content
@@ -299,6 +360,49 @@ AsyncSessionLocal = async_sessionmaker(
 def init_db():
     """Initialize the database and create tables."""
     Base.metadata.create_all(bind=engine)
+
+    # Lightweight migration for existing SQLite deployments.
+    with engine.begin() as conn:
+        columns = {
+            row[1]
+            for row in conn.exec_driver_sql("PRAGMA table_info(saved_connections)").fetchall()
+        }
+        if "use_jump_host" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN use_jump_host BOOLEAN DEFAULT 0"
+            )
+        if "jump_host" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_host VARCHAR(255)"
+            )
+        if "jump_port" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_port INTEGER DEFAULT 22"
+            )
+        if "jump_user" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_user VARCHAR(100)"
+            )
+        if "proxy_id" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN proxy_id INTEGER"
+            )
+        if "jump_auth_type" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_auth_type VARCHAR(20) DEFAULT 'key'"
+            )
+        if "jump_key_path" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_key_path VARCHAR(500)"
+            )
+        if "jump_key_content" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_key_content VARCHAR(5000)"
+            )
+        if "jump_password" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE saved_connections ADD COLUMN jump_password VARCHAR(500)"
+            )
     
     # Create default app
     with SessionLocal() as session:

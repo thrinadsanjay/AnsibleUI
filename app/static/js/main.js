@@ -37,21 +37,19 @@ function initializeNavigation(activePage, activeItem = '') {
     AppState.activePage = activePage;
     AppState.activeItem = activeItem;
     
-    // If on playbook or role page, open the corresponding panel
+    // Load playbooks and roles into collapsible menus
+    loadPlaybooksSubmenu();
+    loadRolesSubmenu();
+    
+    // Open relevant submenu if on playbook/role page
     if (activePage === 'playbook' || activePage === 'playbooks') {
-        openSecondaryPanel('playbooks', false);
-        loadPlaybooks();
+        openNavSubmenu('playbooks');
     } else if (activePage === 'role' || activePage === 'roles') {
-        openSecondaryPanel('roles', false);
-        loadRoles();
-    } else {
-        // Preload data for quick access
-        loadPlaybooks();
-        loadRoles();
+        openNavSubmenu('roles');
     }
     
-    // Highlight active panel item
-    setTimeout(() => highlightActiveItem(), 100);
+    // Highlight active item
+    setTimeout(() => highlightActiveSubmenuItem(), 100);
 }
 
 /**
@@ -217,6 +215,153 @@ function updateNavActiveStates(activePanel) {
             link.classList.remove('active');
         }
     });
+}
+
+// ============================================================
+// Collapsible Navigation
+// ============================================================
+
+/**
+ * Toggle navigation collapse
+ */
+function toggleNavCollapse(event, type) {
+    event.preventDefault();
+    const navItem = event.target.closest('.nav-collapse');
+    const submenu = document.getElementById(`submenu-${type}`);
+    
+    if (!navItem || !submenu) return;
+    
+    const isOpen = navItem.classList.contains('open');
+    
+    // Close all other open submenus
+    document.querySelectorAll('.nav-collapse.open').forEach(item => {
+        if (item !== navItem) {
+            item.classList.remove('open');
+            const otherSubmenu = item.querySelector('.nav-submenu');
+            if (otherSubmenu) {
+                otherSubmenu.classList.remove('open');
+                otherSubmenu.style.display = 'none';
+            }
+        }
+    });
+    
+    // Toggle current submenu
+    if (isOpen) {
+        navItem.classList.remove('open');
+        submenu.classList.remove('open');
+        submenu.style.display = 'none';
+    } else {
+        navItem.classList.add('open');
+        submenu.style.display = 'block';
+        setTimeout(() => submenu.classList.add('open'), 10);
+        
+        // Load data if not loaded
+        if (type === 'playbooks' && AppState.data.playbooks.length === 0) {
+            loadPlaybooksSubmenu();
+        } else if (type === 'roles' && AppState.data.roles.length === 0) {
+            loadRolesSubmenu();
+        }
+    }
+}
+
+/**
+ * Open a navigation submenu programmatically
+ */
+function openNavSubmenu(type) {
+    const navItem = document.querySelector(`.nav-collapse .nav-link[onclick*="${type}"]`)?.closest('.nav-collapse');
+    const submenu = document.getElementById(`submenu-${type}`);
+    
+    if (navItem && submenu) {
+        navItem.classList.add('open');
+        submenu.style.display = 'block';
+        setTimeout(() => submenu.classList.add('open'), 10);
+    }
+}
+
+/**
+ * Load playbooks into submenu
+ */
+async function loadPlaybooksSubmenu() {
+    const submenu = document.getElementById('submenu-playbooks');
+    if (!submenu) return;
+    
+    submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #94a3b8;"><i class="bi bi-arrow-clockwise spinner-border spinner-border-sm me-2"></i>Loading...</li>';
+    
+    try {
+        const response = await fetch('/api/playbooks');
+        const playbooks = await response.json();
+        AppState.data.playbooks = playbooks;
+        
+        if (playbooks.length === 0) {
+            submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #94a3b8;"><i class="bi bi-inbox me-2"></i>No playbooks</li>';
+            return;
+        }
+        
+        submenu.innerHTML = playbooks.map(p => `
+            <li>
+                <a href="/playbook/${p.name}" class="${AppState.activeItem === p.name ? 'active' : ''}" 
+                   onclick="closePanelsAndNavigate(event, '/playbook/${p.name}')">
+                    <i class="bi bi-play-circle"></i>
+                    ${p.name}
+                </a>
+            </li>
+        `).join('');
+    } catch (error) {
+        console.error('Error loading playbooks:', error);
+        submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #ef4444;"><i class="bi bi-exclamation-circle me-2"></i>Error loading</li>';
+    }
+}
+
+/**
+ * Load roles into submenu
+ */
+async function loadRolesSubmenu() {
+    const submenu = document.getElementById('submenu-roles');
+    if (!submenu) return;
+    
+    submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #94a3b8;"><i class="bi bi-arrow-clockwise spinner-border spinner-border-sm me-2"></i>Loading...</li>';
+    
+    try {
+        const response = await fetch('/api/roles/list');
+        const roles = await response.json();
+        AppState.data.roles = roles;
+        
+        if (roles.length === 0) {
+            submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #94a3b8;"><i class="bi bi-inbox me-2"></i>No roles</li>';
+            return;
+        }
+        
+        submenu.innerHTML = roles.map(r => `
+            <li>
+                <a href="/role/${r.name}" class="${AppState.activeItem === r.name ? 'active' : ''}"
+                   onclick="closePanelsAndNavigate(event, '/role/${r.name}')">
+                    <i class="bi bi-puzzle"></i>
+                    ${r.name}
+                </a>
+            </li>
+        `).join('');
+    } catch (error) {
+        console.error('Error loading roles:', error);
+        submenu.innerHTML = '<li style="padding: 8px 16px; font-size: 12px; color: #ef4444;"><i class="bi bi-exclamation-circle me-2"></i>Error loading</li>';
+    }
+}
+
+/**
+ * Highlight active submenu item
+ */
+function highlightActiveSubmenuItem() {
+    if (!AppState.activeItem) return;
+    
+    // Remove all active classes
+    document.querySelectorAll('.nav-submenu a').forEach(link => {
+        link.classList.remove('active');
+    });
+    
+    // Add active to current item
+    const activeLink = document.querySelector(`.nav-submenu a[href*="${AppState.activeItem}"]`);
+    if (activeLink) {
+        activeLink.classList.add('active');
+    }
 }
 
 // ============================================================

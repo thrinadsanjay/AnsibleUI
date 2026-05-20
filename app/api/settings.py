@@ -8,9 +8,60 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_user
+from ..auth.models import SavedConnection, SavedProxy, SessionLocal
 from ..core.settings_manager import settings_manager, AnsibleSettings
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+def _sync_remote_from_saved_connection(ui_settings: AnsibleSettings, updated_by: str) -> AnsibleSettings:
+    """If a saved connection is selected, sync its fields into remote settings."""
+    if ui_settings.execution_mode != "remote" or not ui_settings.remote_connection_id:
+        return ui_settings
+
+    with SessionLocal() as session:
+        conn = session.query(SavedConnection).filter_by(id=ui_settings.remote_connection_id).first()
+        if not conn:
+            return ui_settings
+
+        proxy = None
+        if conn.proxy_id:
+            proxy = session.query(SavedProxy).filter_by(id=conn.proxy_id).first()
+
+        manual_jump_host = (conn.jump_host or "").strip()
+        jump_host = manual_jump_host or (proxy.host if proxy else "")
+        jump_port = conn.jump_port or (proxy.port if proxy else 22) or 22
+        jump_user = conn.jump_user or (proxy.username if proxy else "") or ""
+        jump_auth_type = conn.jump_auth_type or (proxy.auth_type if proxy else "key") or "key"
+        jump_key_path = conn.jump_key_path or (proxy.key_path if proxy else "") or ""
+        jump_key_content = conn.jump_key_content or (proxy.key_content if proxy else "") or ""
+        jump_password = conn.jump_password or (proxy.password if proxy else "") or ""
+        use_jump_host = bool(conn.use_jump_host or jump_host)
+
+        updates = {
+            "remote_host": conn.host,
+            "remote_port": conn.port,
+            "remote_user": conn.username,
+            "remote_auth_type": conn.auth_type,
+            "remote_key_path": conn.key_path or "",
+            "remote_key_content": conn.key_content or "",
+            "remote_password": conn.password or "",
+            "remote_proxy_id": conn.proxy_id,
+            "remote_use_jump_host": use_jump_host,
+            "remote_jump_host": jump_host,
+            "remote_jump_port": jump_port,
+            "remote_jump_user": jump_user,
+            "remote_jump_auth_type": jump_auth_type,
+            "remote_jump_key_path": jump_key_path,
+            "remote_jump_key_content": jump_key_content,
+            "remote_jump_password": jump_password,
+            "remote_base_path": conn.base_path or "/opt/ansible",
+            "remote_playbooks_dir": conn.playbooks_dir or "playbooks",
+            "remote_roles_dir": conn.roles_dir or "roles",
+            "remote_inventory_file": conn.inventory_file or "inventory/inventory.ini",
+            "remote_group_vars_file": conn.group_vars_file or "vars/group_vars.yml",
+        }
+        return settings_manager.update(updates, updated_by=updated_by)
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -32,6 +83,16 @@ class SettingsUpdateRequest(BaseModel):
     remote_key_path: Optional[str] = None
     remote_key_content: Optional[str] = None
     remote_password: Optional[str] = None
+    remote_connection_id: Optional[int] = None
+    remote_proxy_id: Optional[int] = None
+    remote_use_jump_host: Optional[bool] = None
+    remote_jump_host: Optional[str] = None
+    remote_jump_port: Optional[int] = None
+    remote_jump_user: Optional[str] = None
+    remote_jump_auth_type: Optional[str] = Field(None, description="'key' or 'password'")
+    remote_jump_key_path: Optional[str] = None
+    remote_jump_key_content: Optional[str] = None
+    remote_jump_password: Optional[str] = None
     remote_base_path: Optional[str] = None
     remote_playbooks_dir: Optional[str] = None
     remote_roles_dir: Optional[str] = None
@@ -56,6 +117,15 @@ class SettingsResponse(BaseModel):
     remote_key_path: str
     remote_key_content: str
     remote_password: str
+    remote_proxy_id: Optional[int] = None
+    remote_use_jump_host: bool
+    remote_jump_host: str
+    remote_jump_port: int
+    remote_jump_user: str
+    remote_jump_auth_type: str
+    remote_jump_key_path: str
+    remote_jump_key_content: str
+    remote_jump_password: str
     remote_base_path: str
     ansible_timeout: int
     last_updated: str
@@ -102,12 +172,23 @@ async def update_settings(
                 status_code=400,
                 detail="remote_auth_type must be 'key' or 'password'"
             )
+
+    if "remote_jump_auth_type" in updates:
+        if updates["remote_jump_auth_type"] not in ["key", "password"]:
+            raise HTTPException(
+                status_code=400,
+                detail="remote_jump_auth_type must be 'key' or 'password'"
+            )
     
     # Don't overwrite passwords/keys with masked values
     if updates.get("remote_password") == "********":
         del updates["remote_password"]
     if updates.get("remote_key_content") == "********":
         del updates["remote_key_content"]
+    if updates.get("remote_jump_password") == "********":
+        del updates["remote_jump_password"]
+    if updates.get("remote_jump_key_content") == "********":
+        del updates["remote_jump_key_content"]
     
     settings = settings_manager.update(updates, updated_by=user)
     
@@ -122,6 +203,8 @@ async def test_connection(user: str = Depends(get_current_user)) -> Dict[str, An
     """
     Test connection to remote Ansible server.
     """
+    ui_settings = settings_manager.get()
+    ui_settings = _sync_remote_from_saved_connection(ui_settings, updated_by=user)
     result = settings_manager.test_remote_connection()
     return result
 
@@ -156,6 +239,7 @@ async def apply_settings(user: str = Depends(get_current_user)) -> Dict[str, Any
     from ..api.executor import set_executor
     
     ui_settings = settings_manager.get()
+    ui_settings = _sync_remote_from_saved_connection(ui_settings, updated_by=user)
     env_settings = get_settings()
     
     remote_exec = None
@@ -181,6 +265,14 @@ async def apply_settings(user: str = Depends(get_current_user)) -> Dict[str, Any
                 username=ui_settings.remote_user,
                 key_file=ui_settings.remote_key_path or None,
                 password=ui_settings.remote_password or None,
+                use_jump_host=ui_settings.remote_use_jump_host,
+                jump_host=ui_settings.remote_jump_host or None,
+                jump_port=ui_settings.remote_jump_port or 22,
+                jump_user=ui_settings.remote_jump_user or None,
+                jump_auth_type=ui_settings.remote_jump_auth_type or "key",
+                jump_key_file=ui_settings.remote_jump_key_path or None,
+                jump_key_content=ui_settings.remote_jump_key_content or None,
+                jump_password=ui_settings.remote_jump_password or None,
                 remote_base_path=ui_settings.remote_base_path,
                 timeout=ui_settings.ansible_timeout,
                 # Pass directory structure

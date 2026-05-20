@@ -49,6 +49,7 @@ from .api.approvals import router as approvals_router
 from .api.license import router as license_router
 from .api.vault_ansible import router as vault_router
 from .api.connections import router as connections_router
+from .api.proxies import router as proxies_router
 from .api.playbooks import set_scanner
 from .api.inventory import set_parser
 from .api.executor import set_executor
@@ -87,6 +88,29 @@ async def lifespan(app: FastAPI):
     # Load settings from settings_manager (database) first, fall back to .env
     ui_settings = settings_manager.get()
     
+    # If remote mode with a saved connection, sync jump host settings from database
+    if ui_settings.execution_mode == "remote" and ui_settings.remote_connection_id:
+        from .auth.models import SavedConnection, SavedProxy, SessionLocal
+        with SessionLocal() as session:
+            conn = session.query(SavedConnection).filter_by(id=ui_settings.remote_connection_id).first()
+            if conn:
+                print(f"[Startup] Syncing remote connection ID {ui_settings.remote_connection_id} with jump host settings")
+                proxy = None
+                if conn.proxy_id:
+                    proxy = session.query(SavedProxy).filter_by(id=conn.proxy_id).first()
+
+                manual_jump_host = (conn.jump_host or "").strip()
+                jump_host = manual_jump_host or (proxy.host if proxy else "")
+
+                ui_settings.remote_use_jump_host = bool(conn.use_jump_host or jump_host)
+                ui_settings.remote_jump_host = jump_host
+                ui_settings.remote_jump_port = conn.jump_port or (proxy.port if proxy else 22) or 22
+                ui_settings.remote_jump_user = conn.jump_user or (proxy.username if proxy else "") or ""
+                ui_settings.remote_jump_auth_type = conn.jump_auth_type or (proxy.auth_type if proxy else "key") or "key"
+                ui_settings.remote_jump_key_path = conn.jump_key_path or (proxy.key_path if proxy else "") or ""
+                ui_settings.remote_jump_key_content = conn.jump_key_content or (proxy.key_content if proxy else "") or ""
+                ui_settings.remote_jump_password = conn.jump_password or (proxy.password if proxy else "") or ""
+    
     # Determine if remote mode is enabled
     # Priority: UI settings (database) > .env file
     is_remote_mode = False
@@ -118,6 +142,14 @@ async def lifespan(app: FastAPI):
                     username=ui_settings.remote_user,
                     key_file=ui_settings.remote_key_path or None,
                     password=ui_settings.remote_password or None,
+                    use_jump_host=ui_settings.remote_use_jump_host,
+                    jump_host=ui_settings.remote_jump_host or None,
+                    jump_port=ui_settings.remote_jump_port or 22,
+                    jump_user=ui_settings.remote_jump_user or None,
+                    jump_auth_type=ui_settings.remote_jump_auth_type or "key",
+                    jump_key_file=ui_settings.remote_jump_key_path or None,
+                    jump_key_content=ui_settings.remote_jump_key_content or None,
+                    jump_password=ui_settings.remote_jump_password or None,
                     remote_base_path=ui_settings.remote_base_path or settings.ansible_remote_base_path,
                     timeout=ui_settings.ansible_timeout or settings.ansible_timeout,
                     # Pass directory structure settings
@@ -316,6 +348,7 @@ app.include_router(approvals_router)
 app.include_router(license_router)
 app.include_router(vault_router)
 app.include_router(connections_router)
+app.include_router(proxies_router)
 
 # RBAC router
 from app.api.rbac_api import router as rbac_router

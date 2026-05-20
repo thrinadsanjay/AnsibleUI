@@ -46,6 +46,8 @@ services:
     image: ${DOCKERHUB_USERNAME:-automationbuilder}/ansible-orchestrator-ui:${ANSIBLE_UI_VERSION:-latest}
     container_name: ansible-ui
     restart: unless-stopped
+    dns: 
+      - 10.101.2.18
 
     ports:
       - "8088:8888"

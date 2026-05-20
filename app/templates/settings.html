@@ -18,6 +18,13 @@
     </li>
 
     <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-connections"
+              onclick="loadSavedConnections(); loadSavedProxies()">
+        <i class="bi bi-diagram-3 me-1"></i>Connections
+      </button>
+    </li>
+
+    <li class="nav-item">
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-auth">
         <i class="bi bi-shield-lock me-1"></i>Authentication
       </button>
@@ -57,7 +64,7 @@
                     <input class="form-check-input" type="radio" name="execution_mode" id="mode-local" value="local" checked>
                     <label class="form-check-label w-100" for="mode-local">
                       <strong><i class="bi bi-pc-display me-2"></i>Local Execution</strong>
-                      <p class="text-muted mb-0 small mt-1">Run Ansible directly on this server.</p>
+                      <p class="text-muted mb-0 small mt-1">Run Ansible directly on this Container.</p>
                     </label>
                   </div>
                 </div>
@@ -101,120 +108,52 @@
             </div>
           </div>
 
-          <!-- Saved Connections (visible when Remote mode selected) -->
-          <div class="card mb-4" id="saved-connections-card" style="display:none">
+          <!-- Active Ansible Server (visible when Remote mode selected) -->
+          <div class="card mb-4" id="active-server-card" style="display:none">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-              <h5 class="card-title mb-0"><i class="bi bi-collection me-2"></i>Saved Connections</h5>
+              <h5 class="card-title mb-0"><i class="bi bi-hdd-network me-2"></i>Active Ansible Server</h5>
               <div>
-                <button type="button" class="btn btn-sm btn-outline-secondary me-2" onclick="refreshConnectionStatuses()" title="Refresh statuses">
+                <button type="button" class="btn btn-sm btn-outline-secondary me-2"
+                        onclick="loadSavedConnections()" title="Refresh">
                   <i class="bi bi-arrow-clockwise"></i>
                 </button>
-                <button type="button" class="btn btn-sm btn-primary" onclick="showAddConnectionModal()">
-                  <i class="bi bi-plus-lg me-1"></i>Save Current
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="testConnection()">
+                  <i class="bi bi-plug me-1"></i>Test
                 </button>
               </div>
             </div>
-            <div class="card-body p-0">
-              <div id="saved-connections-list" class="list-group list-group-flush">
-                <div class="text-center py-4 text-muted">
-                  <i class="bi bi-cloud-slash fs-1 d-block mb-2"></i>
-                  <p class="mb-0">No saved connections yet</p>
-                  <small>Configure your remote server above and click "Save Current"</small>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Remote Settings -->
-          <div class="card mb-4" id="remote-settings-card" style="display:none">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center">
-              <h5 class="card-title mb-0"><i class="bi bi-cloud-arrow-up me-2"></i>Remote Server Settings</h5>
-              <button type="button" class="btn btn-sm btn-outline-primary" onclick="testConnection()">
-                <i class="bi bi-plug me-1"></i>Test Connection
-              </button>
-            </div>
             <div class="card-body">
-              <!-- Connection Name (for saving) -->
-              <div class="mb-3" id="connection-name-field" style="display:none">
-                <label class="form-label" for="connection_name">Connection Name</label>
-                <input type="text" class="form-control" id="connection_name" placeholder="My Ansible Server">
-                <div class="form-text">Give this connection a friendly name for quick access.</div>
-              </div>
-              <div class="row">
-                <div class="col-md-8 mb-3">
-                  <label class="form-label" for="remote_host">Server IP / Hostname <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="remote_host" placeholder="192.168.1.100">
-                </div>
-                <div class="col-md-4 mb-3">
-                  <label class="form-label" for="remote_port">SSH Port</label>
-                  <input type="number" class="form-control" id="remote_port" value="22">
-                </div>
-              </div>
-              <div class="row">
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_user">Username <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="remote_user" placeholder="ansible">
-                </div>
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_base_path">Remote Base Path</label>
-                  <input type="text" class="form-control" id="remote_base_path" placeholder="/opt/ansible">
-                </div>
-              </div>
-              <hr class="my-4">
-              <h6 class="mb-3">Authentication</h6>
               <div class="mb-3">
-                <div class="btn-group" role="group">
-                  <input type="radio" class="btn-check" name="remote_auth_type" id="auth-key" value="key" checked>
-                  <label class="btn btn-outline-primary" for="auth-key"><i class="bi bi-key me-1"></i>SSH Key</label>
-                  <input type="radio" class="btn-check" name="remote_auth_type" id="auth-password" value="password">
-                  <label class="btn btn-outline-primary" for="auth-password"><i class="bi bi-lock me-1"></i>Password</label>
+                <label class="form-label fw-medium" for="active_connection_id">Select Ansible Server</label>
+                <div class="input-group">
+                  <select class="form-select" id="active_connection_id" onchange="onActiveConnectionChanged()">
+                    <option value="">— No server selected —</option>
+                  </select>
+                  <button class="btn btn-outline-secondary" type="button"
+                          onclick="showAddServerModal()" title="Add new server">
+                    <i class="bi bi-plus-lg"></i>
+                  </button>
+                </div>
+                <div class="form-text">
+                  Manage servers and proxies in the
+                  <a href="#" onclick="event.preventDefault(); document.querySelector('[data-bs-target=\'#tab-connections\']').click()">Connections tab</a>.
                 </div>
               </div>
-              <div id="auth-key-fields">
-                <div class="mb-3">
-                  <label class="form-label" for="remote_key_path">SSH Key File Path</label>
-                  <input type="text" class="form-control" id="remote_key_path" placeholder="/home/user/.ssh/id_rsa">
-                </div>
-                <div class="mb-3">
-                  <label class="form-label" for="remote_key_content">Or Paste SSH Private Key</label>
-                  <textarea class="form-control font-monospace" id="remote_key_content" rows="4"
-                            placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
-                </div>
-              </div>
-              <div id="auth-password-fields" style="display:none">
-                <div class="mb-3">
-                  <label class="form-label" for="remote_password">SSH Password</label>
-                  <div class="input-group">
-                    <input type="password" class="form-control" id="remote_password">
-                    <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility()">
-                      <i class="bi bi-eye" id="password-toggle-icon"></i>
-                    </button>
+              <div id="active-server-info" style="display:none">
+                <div class="border rounded p-3 bg-light small">
+                  <div class="d-flex align-items-center mb-1">
+                    <span id="active-server-status-icon" class="me-2"></span>
+                    <strong id="active-server-name"></strong>
+                    <span id="active-server-default-badge" class="ms-2"></span>
                   </div>
+                  <div class="text-muted"><i class="bi bi-hdd me-1"></i><span id="active-server-host-info"></span></div>
+                  <div class="text-muted mt-1" id="active-server-proxy-info" style="display:none"></div>
+                  <div class="text-muted mt-1" id="active-server-path-info"></div>
                 </div>
               </div>
-              
-              <!-- Remote Path Settings -->
-              <hr class="my-4">
-              <h6 class="mb-3"><i class="bi bi-folder2-open me-2"></i>Remote Paths</h6>
-              <div class="row">
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_playbooks_dir">Playbooks Directory</label>
-                  <input type="text" class="form-control" id="remote_playbooks_dir" placeholder="playbooks">
-                </div>
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_roles_dir">Roles Directory</label>
-                  <input type="text" class="form-control" id="remote_roles_dir" placeholder="roles">
-                </div>
-              </div>
-              <div class="row">
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_inventory_file">Inventory File</label>
-                  <input type="text" class="form-control" id="remote_inventory_file" placeholder="inventory/inventory.ini">
-                </div>
-                <div class="col-md-6 mb-3">
-                  <label class="form-label" for="remote_group_vars_file">Group Vars File</label>
-                  <input type="text" class="form-control" id="remote_group_vars_file" placeholder="vars/group_vars.yml">
-                </div>
+              <div id="active-server-empty" class="alert alert-warning mb-0 mt-2 small py-2">
+                <i class="bi bi-exclamation-triangle me-2"></i>
+                No server selected. <a href="#" onclick="event.preventDefault(); showAddServerModal()">Add a server</a> or select one above.
               </div>
             </div>
           </div>
@@ -266,6 +205,61 @@
         </div>
       </div><!-- /row -->
     </div><!-- /tab-general -->
+
+    <!-- ═══════════════════ CONNECTIONS TAB ═══════════════════ -->
+    <div class="tab-pane fade" id="tab-connections">
+      <div class="row">
+        <div class="col-lg-6">
+          <div class="card mb-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+              <h5 class="card-title mb-0"><i class="bi bi-router me-2"></i>Saved Proxies</h5>
+              <div>
+                <button type="button" class="btn btn-sm btn-outline-secondary me-2"
+                        onclick="loadSavedProxies()" title="Refresh statuses">
+                  <i class="bi bi-arrow-clockwise"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="showAddProxyModal()">
+                  <i class="bi bi-plus-lg me-1"></i>Add Proxy
+                </button>
+              </div>
+            </div>
+            <div class="card-body p-0">
+              <div id="saved-proxies-list" class="list-group list-group-flush">
+                <div class="text-center py-4 text-muted">
+                  <i class="bi bi-router fs-1 d-block mb-2"></i>
+                  <p class="mb-0">No saved proxies yet</p>
+                  <small>Add proxy/jump hosts for quick selection</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="card mb-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+              <h5 class="card-title mb-0"><i class="bi bi-hdd-network me-2"></i>Saved Ansible Servers</h5>
+              <div>
+                <button type="button" class="btn btn-sm btn-outline-secondary me-2" onclick="refreshConnectionStatuses()">
+                  <i class="bi bi-arrow-clockwise"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="showAddServerModal()">
+                  <i class="bi bi-plus-lg me-1"></i>Add Server
+                </button>
+              </div>
+            </div>
+            <div class="card-body p-0">
+              <div id="saved-connections-list-tab" class="list-group list-group-flush">
+                <div class="text-center py-4 text-muted">
+                  <i class="bi bi-cloud-slash fs-1 d-block mb-2"></i>
+                  <p class="mb-0">No saved connections yet</p>
+                  <small>Save server profiles and assign a proxy profile</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><!-- /tab-connections -->
 
     <!-- ═══════════════════ AUTHENTICATION TAB ═══════════════════ -->
     <div class="tab-pane fade" id="tab-auth">
@@ -454,37 +448,169 @@
   </div><!-- /tab-content -->
 </div>
 
-<!-- Save Connection Modal -->
+<!-- Ansible Server Form Modal (Add / Edit) -->
 <div class="modal fade" id="saveConnectionModal" tabindex="-1">
-  <div class="modal-dialog">
+  <div class="modal-dialog modal-xl">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-save me-2"></i><span id="save-conn-modal-title">Save Connection</span></h5>
+        <h5 class="modal-title"><i class="bi bi-hdd-network me-2"></i><span id="save-conn-modal-title">Add Ansible Server</span></h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="edit_connection_id">
-        <div class="mb-3">
-          <label class="form-label" for="save_conn_name">Connection Name <span class="text-danger">*</span></label>
-          <input type="text" class="form-control" id="save_conn_name" placeholder="Production Ansible Server">
+        <!-- Name & Description -->
+        <div class="row mb-3">
+          <div class="col-md-8">
+            <label class="form-label" for="save_conn_name">Server Name <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="save_conn_name" placeholder="Production Ansible Server">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="save_conn_description">Description</label>
+            <input type="text" class="form-control" id="save_conn_description" placeholder="Main prod server">
+          </div>
         </div>
-        <div class="mb-3">
-          <label class="form-label" for="save_conn_description">Description</label>
-          <input type="text" class="form-control" id="save_conn_description" placeholder="Main production server">
+
+        <!-- SSH Connection -->
+        <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-plug me-2"></i>SSH Connection</h6>
+        <div class="row">
+          <div class="col-md-8 mb-3">
+            <label class="form-label" for="conn_host">Server IP / Hostname <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="conn_host" placeholder="192.168.1.100">
+          </div>
+          <div class="col-md-2 mb-3">
+            <label class="form-label" for="conn_port">SSH Port</label>
+            <input type="number" class="form-control" id="conn_port" value="22">
+          </div>
+          <div class="col-md-2 mb-3">
+            <label class="form-label" for="conn_username">Username <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="conn_username" placeholder="ansible">
+          </div>
         </div>
-        <div class="form-check mb-3">
+
+        <!-- Authentication -->
+        <div class="mb-3">
+          <label class="form-label">Authentication</label>
+          <div class="btn-group d-flex mb-3" role="group">
+            <input type="radio" class="btn-check" name="conn_auth_type" id="conn-auth-key" value="key" checked>
+            <label class="btn btn-outline-primary" for="conn-auth-key"><i class="bi bi-key me-1"></i>SSH Key</label>
+            <input type="radio" class="btn-check" name="conn_auth_type" id="conn-auth-password" value="password">
+            <label class="btn btn-outline-primary" for="conn-auth-password"><i class="bi bi-lock me-1"></i>Password</label>
+          </div>
+          <div id="conn-auth-key-fields">
+            <div class="mb-3">
+              <label class="form-label" for="conn_key_path">SSH Key File Path</label>
+              <input type="text" class="form-control" id="conn_key_path" placeholder="/home/user/.ssh/id_rsa">
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="conn_key_content">Or Paste SSH Private Key</label>
+              <textarea class="form-control font-monospace" id="conn_key_content" rows="3"
+                        placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
+            </div>
+          </div>
+          <div id="conn-auth-password-fields" style="display:none">
+            <div class="mb-3">
+              <label class="form-label" for="conn_password">SSH Password</label>
+              <input type="password" class="form-control" id="conn_password">
+            </div>
+          </div>
+        </div>
+
+        <!-- Proxy / Jump Host -->
+        <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-router me-2"></i>Proxy / Jump Host</h6>
+        <div class="row mb-3">
+          <div class="col-md-8">
+            <label class="form-label" for="conn_proxy_id">Saved Proxy Profile</label>
+            <select class="form-select" id="conn_proxy_id" onchange="onConnProxySelected()">
+              <option value="">None (direct connection)</option>
+            </select>
+            <div class="form-text">Selecting a proxy auto-fills the jump host fields below.</div>
+          </div>
+          <div class="col-md-4 d-flex align-items-center mt-3">
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="conn_use_jump_host" onchange="toggleConnJumpHostFields()">
+              <label class="form-check-label" for="conn_use_jump_host">Manual Jump Host</label>
+            </div>
+          </div>
+        </div>
+        <div id="conn-jump-host-fields" style="display:none">
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label class="form-label" for="conn_jump_host">Jump Host</label>
+              <input type="text" class="form-control" id="conn_jump_host" placeholder="jump.example.com">
+            </div>
+            <div class="col-md-3 mb-3">
+              <label class="form-label" for="conn_jump_port">Jump Port</label>
+              <input type="number" class="form-control" id="conn_jump_port" value="22">
+            </div>
+            <div class="col-md-3 mb-3">
+              <label class="form-label" for="conn_jump_user">Jump User</label>
+              <input type="text" class="form-control" id="conn_jump_user" placeholder="ansible">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Jump Host Authentication</label>
+            <div class="btn-group d-flex mb-3" role="group">
+              <input type="radio" class="btn-check" name="conn_jump_auth_type" id="conn-jump-auth-key" value="key" checked>
+              <label class="btn btn-outline-secondary" for="conn-jump-auth-key"><i class="bi bi-key me-1"></i>SSH Key</label>
+              <input type="radio" class="btn-check" name="conn_jump_auth_type" id="conn-jump-auth-password" value="password">
+              <label class="btn btn-outline-secondary" for="conn-jump-auth-password"><i class="bi bi-lock me-1"></i>Password</label>
+            </div>
+            <div id="conn-jump-auth-key-fields">
+              <div class="mb-3">
+                <label class="form-label" for="conn_jump_key_path">Jump Key File Path</label>
+                <input type="text" class="form-control" id="conn_jump_key_path" placeholder="/home/user/.ssh/id_rsa_jump">
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="conn_jump_key_content">Or Paste Jump SSH Private Key</label>
+                <textarea class="form-control font-monospace" id="conn_jump_key_content" rows="3"
+                          placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
+              </div>
+            </div>
+            <div id="conn-jump-auth-password-fields" style="display:none">
+              <div class="mb-3">
+                <label class="form-label" for="conn_jump_password">Jump SSH Password</label>
+                <input type="password" class="form-control" id="conn_jump_password">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Remote Paths -->
+        <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-folder2-open me-2"></i>Remote Paths</h6>
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label" for="conn_base_path">Base Path</label>
+            <input type="text" class="form-control" id="conn_base_path" placeholder="/opt/ansible">
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label" for="conn_playbooks_dir">Playbooks Directory</label>
+            <input type="text" class="form-control" id="conn_playbooks_dir" placeholder="playbooks">
+          </div>
+        </div>
+        <div class="row">
+          <div class="col-md-4 mb-3">
+            <label class="form-label" for="conn_roles_dir">Roles Directory</label>
+            <input type="text" class="form-control" id="conn_roles_dir" placeholder="roles">
+          </div>
+          <div class="col-md-4 mb-3">
+            <label class="form-label" for="conn_inventory_file">Inventory File</label>
+            <input type="text" class="form-control" id="conn_inventory_file" placeholder="inventory/inventory.ini">
+          </div>
+          <div class="col-md-4 mb-3">
+            <label class="form-label" for="conn_group_vars_file">Group Vars File</label>
+            <input type="text" class="form-control" id="conn_group_vars_file" placeholder="vars/group_vars.yml">
+          </div>
+        </div>
+
+        <div class="form-check mt-1">
           <input class="form-check-input" type="checkbox" id="save_conn_default">
           <label class="form-check-label" for="save_conn_default">Set as default connection</label>
-        </div>
-        <div class="alert alert-info small mb-0">
-          <i class="bi bi-info-circle me-1"></i>
-          This will save the current connection settings from the form above.
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="saveConnection()">
-          <i class="bi bi-save me-1"></i>Save
+        <button type="button" class="btn btn-primary" onclick="saveServer()">
+          <i class="bi bi-save me-1"></i>Save Server
         </button>
       </div>
     </div>
@@ -506,6 +632,101 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
         <button type="button" class="btn btn-danger" onclick="confirmDeleteConnection()">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Save Proxy Modal -->
+<div class="modal fade" id="saveProxyModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-router me-2"></i><span id="save-proxy-modal-title">Add Proxy</span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="edit_proxy_id">
+        <div class="row mb-3">
+          <div class="col-md-6">
+            <label class="form-label" for="proxy_name">Proxy Name <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="proxy_name" placeholder="Bastion-1">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="proxy_description">Description</label>
+            <input type="text" class="form-control" id="proxy_description" placeholder="Production bastion host">
+          </div>
+        </div>
+        <div class="row">
+          <div class="col-md-8 mb-3">
+            <label class="form-label" for="proxy_host">Host <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="proxy_host" placeholder="bastion.example.com">
+          </div>
+          <div class="col-md-2 mb-3">
+            <label class="form-label" for="proxy_port">Port</label>
+            <input type="number" class="form-control" id="proxy_port" value="22">
+          </div>
+          <div class="col-md-2 mb-3">
+            <label class="form-label" for="proxy_username">Username <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="proxy_username" placeholder="ansible">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Authentication</label>
+          <div class="btn-group d-flex mb-3" role="group">
+            <input type="radio" class="btn-check" name="proxy_auth_type" id="proxy-auth-key" value="key" checked>
+            <label class="btn btn-outline-secondary" for="proxy-auth-key"><i class="bi bi-key me-1"></i>SSH Key</label>
+            <input type="radio" class="btn-check" name="proxy_auth_type" id="proxy-auth-password" value="password">
+            <label class="btn btn-outline-secondary" for="proxy-auth-password"><i class="bi bi-lock me-1"></i>Password</label>
+          </div>
+          <div id="proxy-auth-key-fields">
+            <div class="mb-3">
+              <label class="form-label" for="proxy_key_path">SSH Key File Path</label>
+              <input type="text" class="form-control" id="proxy_key_path" placeholder="/home/user/.ssh/id_rsa">
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="proxy_key_content">Or Paste SSH Private Key</label>
+              <textarea class="form-control font-monospace" id="proxy_key_content" rows="3"
+                        placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
+            </div>
+          </div>
+          <div id="proxy-auth-password-fields" style="display:none">
+            <div class="mb-3">
+              <label class="form-label" for="proxy_password">SSH Password</label>
+              <input type="password" class="form-control" id="proxy_password">
+            </div>
+          </div>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="proxy_is_default">
+          <label class="form-check-label" for="proxy_is_default">Set as default proxy</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveProxy()">
+          <i class="bi bi-save me-1"></i>Save Proxy
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Proxy Confirm Modal -->
+<div class="modal fade" id="deleteProxyModal" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title text-danger"><i class="bi bi-trash me-2"></i>Delete Proxy</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p>Are you sure you want to delete <strong id="delete-proxy-name"></strong>?</p>
+        <input type="hidden" id="delete_proxy_id">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" onclick="confirmDeleteProxy()">Delete</button>
       </div>
     </div>
   </div>
@@ -540,7 +761,11 @@
 document.addEventListener('DOMContentLoaded', function() {
     loadSettings();
     document.querySelectorAll('input[name="execution_mode"]').forEach(r => r.addEventListener('change', toggleExecutionMode));
-    document.querySelectorAll('input[name="remote_auth_type"]').forEach(r => r.addEventListener('change', toggleAuthType));
+    document.querySelectorAll('input[name="conn_auth_type"]').forEach(r => r.addEventListener('change', toggleConnAuthType));
+    document.querySelectorAll('input[name="conn_jump_auth_type"]').forEach(r => r.addEventListener('change', toggleConnJumpAuthType));
+    document.querySelectorAll('input[name="proxy_auth_type"]').forEach(r => r.addEventListener('change', toggleProxyAuthType));
+    document.getElementById('conn_use_jump_host')?.addEventListener('change', toggleConnJumpHostFields);
+    document.getElementById('conn_proxy_id')?.addEventListener('change', onConnProxySelected);
 
     // Lazy-load notifications when the tab becomes active
     document.querySelector('[data-bs-target="#tab-notifications"]')
@@ -557,28 +782,35 @@ function _lazyLoadNotifications() {
 function toggleExecutionMode() {
     const mode = document.querySelector('input[name="execution_mode"]:checked').value;
     document.getElementById('local-settings-card').style.display  = mode === 'local'  ? 'block' : 'none';
-    document.getElementById('remote-settings-card').style.display = mode === 'remote' ? 'block' : 'none';
-    document.getElementById('saved-connections-card').style.display = mode === 'remote' ? 'block' : 'none';
+    document.getElementById('active-server-card').style.display   = mode === 'remote' ? 'block' : 'none';
     document.getElementById('mode-local-card').classList.toggle('border-primary',  mode === 'local');
     document.getElementById('mode-remote-card').classList.toggle('border-primary', mode === 'remote');
-    
-    // Load saved connections when switching to remote mode
     if (mode === 'remote') {
         loadSavedConnections();
     }
 }
 
-function toggleAuthType() {
-    const t = document.querySelector('input[name="remote_auth_type"]:checked').value;
-    document.getElementById('auth-key-fields').style.display      = t === 'key'      ? 'block' : 'none';
-    document.getElementById('auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
+function toggleConnAuthType() {
+    const t = document.querySelector('input[name="conn_auth_type"]:checked')?.value || 'key';
+    document.getElementById('conn-auth-key-fields').style.display      = t === 'key'      ? 'block' : 'none';
+    document.getElementById('conn-auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
 }
 
-function togglePasswordVisibility() {
-    const input = document.getElementById('remote_password');
-    const icon  = document.getElementById('password-toggle-icon');
-    input.type  = input.type === 'password' ? 'text' : 'password';
-    icon.className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+function toggleConnJumpHostFields() {
+    const enabled = document.getElementById('conn_use_jump_host')?.checked;
+    document.getElementById('conn-jump-host-fields').style.display = enabled ? 'block' : 'none';
+}
+
+function toggleConnJumpAuthType() {
+    const t = document.querySelector('input[name="conn_jump_auth_type"]:checked')?.value || 'key';
+    document.getElementById('conn-jump-auth-key-fields').style.display      = t === 'key'      ? 'block' : 'none';
+    document.getElementById('conn-jump-auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
+}
+
+function toggleProxyAuthType() {
+    const t = document.querySelector('input[name="proxy_auth_type"]:checked')?.value || 'key';
+    document.getElementById('proxy-auth-key-fields').style.display      = t === 'key'      ? 'block' : 'none';
+    document.getElementById('proxy-auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
 }
 
 function toggleKeycloakSecret() {
@@ -601,17 +833,6 @@ async function loadSettings() {
         g('local_playbooks_dir', s.local_playbooks_dir);
         g('local_inventory_file', s.local_inventory_file);
         g('local_group_vars_file', s.local_group_vars_file);
-        g('remote_host', s.remote_host);
-        g('remote_port', s.remote_port || 22);
-        g('remote_user', s.remote_user);
-        g('remote_base_path', s.remote_base_path);
-        g('remote_key_path', s.remote_key_path);
-        g('remote_key_content', s.remote_key_content === '********' ? '' : s.remote_key_content);
-        g('remote_password', s.remote_password === '********' ? '' : s.remote_password);
-        g('remote_playbooks_dir', s.remote_playbooks_dir || 'playbooks');
-        g('remote_roles_dir', s.remote_roles_dir || 'roles');
-        g('remote_inventory_file', s.remote_inventory_file || 'inventory/inventory.ini');
-        g('remote_group_vars_file', s.remote_group_vars_file || 'vars/group_vars.yml');
         g('ansible_timeout', s.ansible_timeout || 300);
         g('keycloak_server_url', s.keycloak_server_url);
         g('keycloak_realm', s.keycloak_realm || 'master');
@@ -622,50 +843,89 @@ async function loadSettings() {
         c('keycloak_enabled', s.keycloak_enabled);
         c('keycloak_verify_ssl', s.keycloak_verify_ssl !== false);
 
-        const authEl = document.getElementById(`auth-${s.remote_auth_type}`);
-        if (authEl) authEl.checked = true;
-
         document.getElementById('last-updated-date').textContent = s.last_updated ? new Date(s.last_updated).toLocaleString() : '-';
         document.getElementById('last-updated-by').textContent   = s.updated_by || '-';
 
+        // Load connections + proxies (populates dropdown & modal selects)
+        await Promise.all([loadSavedConnections(), loadSavedProxies()]);
+
+        // Select active connection from saved settings
+        if (s.remote_connection_id) {
+            const el = document.getElementById('active_connection_id');
+            if (el) el.value = String(s.remote_connection_id);
+        }
+        updateActiveServerInfo();
         toggleExecutionMode();
-        toggleAuthType();
     } catch(e) {
         showToast('Error loading settings', 'error');
     }
 }
 
 async function saveSettings(applyImmediately = false) {
-    const g = id => { const el = document.getElementById(id); return el ? el.value : ''; };
-    const c = id => { const el = document.getElementById(id); return el ? el.checked : false; };
+    const g  = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const c  = id => { const el = document.getElementById(id); return el ? el.checked : false; };
+
+    const mode = document.querySelector('input[name="execution_mode"]:checked')?.value;
+    const activeConnId = g('active_connection_id') ? parseInt(g('active_connection_id')) : null;
+
+    if (mode === 'remote' && !activeConnId) {
+        showToast('Select an Ansible server before saving remote mode', 'warning');
+        return false;
+    }
+
+    // Fetch full connection (with sensitive fields) when one is selected
+    let activeConn = null;
+    if (activeConnId) {
+        try {
+            activeConn = await fetch(`/api/connections/${activeConnId}`).then(r => r.json());
+        } catch(e) {
+            showToast('Failed to load active connection data', 'error');
+            return false;
+        }
+    }
+
     const settings = {
-        execution_mode:       document.querySelector('input[name="execution_mode"]:checked')?.value,
-        local_base_path:      g('local_base_path'),
-        local_playbooks_dir:  g('local_playbooks_dir'),
-        local_inventory_file: g('local_inventory_file'),
-        local_group_vars_file:g('local_group_vars_file'),
-        remote_host:          g('remote_host'),
-        remote_port:          parseInt(g('remote_port')) || 22,
-        remote_user:          g('remote_user'),
-        remote_auth_type:     document.querySelector('input[name="remote_auth_type"]:checked')?.value,
-        remote_base_path:     g('remote_base_path'),
-        remote_key_path:      g('remote_key_path'),
-        remote_playbooks_dir: g('remote_playbooks_dir') || 'playbooks',
-        remote_roles_dir:     g('remote_roles_dir') || 'roles',
-        remote_inventory_file:g('remote_inventory_file') || 'inventory/inventory.ini',
-        remote_group_vars_file:g('remote_group_vars_file') || 'vars/group_vars.yml',
-        ansible_timeout:      parseInt(g('ansible_timeout')) || 300,
-        keycloak_enabled:     c('keycloak_enabled'),
-        keycloak_server_url:  g('keycloak_server_url'),
-        keycloak_realm:       g('keycloak_realm') || 'master',
-        keycloak_client_id:   g('keycloak_client_id'),
+        execution_mode:          document.querySelector('input[name="execution_mode"]:checked')?.value,
+        local_base_path:         g('local_base_path'),
+        local_playbooks_dir:     g('local_playbooks_dir'),
+        local_inventory_file:    g('local_inventory_file'),
+        local_group_vars_file:   g('local_group_vars_file'),
+        remote_connection_id:    activeConnId,
+        ansible_timeout:         parseInt(g('ansible_timeout')) || 300,
+        keycloak_enabled:        c('keycloak_enabled'),
+        keycloak_server_url:     g('keycloak_server_url'),
+        keycloak_realm:          g('keycloak_realm') || 'master',
+        keycloak_client_id:      g('keycloak_client_id'),
         keycloak_admin_username: g('keycloak_admin_username'),
-        keycloak_verify_ssl:  c('keycloak_verify_ssl'),
+        keycloak_verify_ssl:     c('keycloak_verify_ssl'),
     };
-    const keyContent = g('remote_key_content');
-    if (keyContent && keyContent !== '********') settings.remote_key_content = keyContent;
-    const pw = g('remote_password');
-    if (pw && pw !== '********') settings.remote_password = pw;
+
+    // Copy all remote fields from the active connection
+    if (activeConn) {
+        settings.remote_host             = activeConn.host || '';
+        settings.remote_port             = activeConn.port || 22;
+        settings.remote_user             = activeConn.username || '';
+        settings.remote_auth_type        = activeConn.auth_type || 'key';
+        settings.remote_base_path        = activeConn.base_path || '/opt/ansible';
+        settings.remote_key_path         = activeConn.key_path || '';
+        settings.remote_key_content      = activeConn.key_content || '';
+        settings.remote_password         = activeConn.password || '';
+        settings.remote_proxy_id         = activeConn.proxy_id || null;
+        settings.remote_use_jump_host    = !!activeConn.use_jump_host;
+        settings.remote_jump_host        = activeConn.jump_host || '';
+        settings.remote_jump_port        = activeConn.jump_port || 22;
+        settings.remote_jump_user        = activeConn.jump_user || '';
+        settings.remote_jump_auth_type   = activeConn.jump_auth_type || 'key';
+        settings.remote_jump_key_path    = activeConn.jump_key_path || '';
+        settings.remote_jump_key_content = activeConn.jump_key_content || '';
+        settings.remote_jump_password    = activeConn.jump_password || '';
+        settings.remote_playbooks_dir    = activeConn.playbooks_dir || 'playbooks';
+        settings.remote_roles_dir        = activeConn.roles_dir || 'roles';
+        settings.remote_inventory_file   = activeConn.inventory_file || 'inventory/inventory.ini';
+        settings.remote_group_vars_file  = activeConn.group_vars_file || 'vars/group_vars.yml';
+    }
+
+    // Keycloak sensitive fields
     const kcSec = g('keycloak_client_secret');
     if (kcSec && kcSec !== '********') settings.keycloak_client_secret = kcSec;
     const kcPw = g('keycloak_admin_password');
@@ -680,18 +940,16 @@ async function saveSettings(applyImmediately = false) {
         }
         
         if (applyImmediately) {
-            // Apply settings immediately without restart
             const applyResp = await fetch('/api/settings/apply', { method:'POST' });
             const applyResult = await applyResp.json();
             if (applyResult.success) {
                 showToast(`Settings applied! Mode: ${applyResult.current_mode}. Found ${applyResult.playbooks_found} playbooks, ${applyResult.roles_found} roles.`, 'success');
-                // Reload the page to update the header badge and panels
                 setTimeout(() => location.reload(), 1500);
             } else {
                 showToast(`Settings saved but apply failed: ${applyResult.message}`, 'warning');
             }
         } else {
-            showToast('Settings saved! Click "Save & Apply" to activate without restart.', 'success');
+            showToast('Settings saved! Click "Save & Apply" to activate.', 'success');
         }
         
         loadSettings();
@@ -707,11 +965,16 @@ async function saveAndApplySettings() {
 }
 
 async function testConnection() {
+    const activeConnId = document.getElementById('active_connection_id')?.value;
+    if (!activeConnId) {
+        showToast('Please select an Ansible server first', 'warning');
+        return;
+    }
     await saveSettings();
     const modal = new bootstrap.Modal(document.getElementById('connectionModal'));
     modal.show();
     const container = document.getElementById('connection-test-result');
-    container.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div><p class="mt-2 mb-0">Testing…</p></div>';
+    container.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div><p class="mt-2 mb-0">Testing connection…</p></div>';
     try {
         const r = await fetch('/api/settings/test-connection', { method:'POST' });
         const result = await r.json();
@@ -851,267 +1114,569 @@ function esc(s) {
 // ── Saved Connections ─────────────────────────────────────────────────────────
 
 let _savedConnections = [];
+let _savedProxies = [];
+
+function populateProxyDropdown(selectedId = '') {
+  const select = document.getElementById('conn_proxy_id');
+  if (!select) return;
+  const currentValue = selectedId || select.value || '';
+  select.innerHTML = '<option value="">None (direct connection)</option>';
+  _savedProxies.forEach(proxy => {
+    const opt = document.createElement('option');
+    opt.value = String(proxy.id);
+    const onlineIcon = proxy.status?.online ? '🟢 ' : '🔴 ';
+    opt.textContent = `${onlineIcon}${proxy.name} (${proxy.username}@${proxy.host}:${proxy.port})`;
+    select.appendChild(opt);
+  });
+  if (currentValue) select.value = String(currentValue);
+}
+
+function populateActiveServerDropdown(selectedId = '') {
+  const select = document.getElementById('active_connection_id');
+  if (!select) return;
+  const currentValue = selectedId !== '' ? String(selectedId) : select.value;
+  select.innerHTML = '<option value="">— No server selected —</option>';
+  _savedConnections.forEach(conn => {
+    const opt = document.createElement('option');
+    opt.value = String(conn.id);
+    const onlineIcon = conn.status?.online ? '🟢 ' : '🔴 ';
+    opt.textContent = `${onlineIcon}${conn.name} (${conn.username}@${conn.host}:${conn.port})${conn.is_default ? ' ★' : ''}`;
+    select.appendChild(opt);
+  });
+  if (currentValue) {
+    select.value = currentValue;
+  } else {
+    const defaultConn = _savedConnections.find(c => c.is_default) || _savedConnections[0];
+    if (defaultConn) select.value = String(defaultConn.id);
+  }
+  updateActiveServerInfo();
+}
+
+function onActiveConnectionChanged() {
+  updateActiveServerInfo();
+}
+
+function updateActiveServerInfo() {
+  const select   = document.getElementById('active_connection_id');
+  const infoDiv  = document.getElementById('active-server-info');
+  const emptyDiv = document.getElementById('active-server-empty');
+  if (!select) return;
+
+  const selectedId = select.value;
+  if (!selectedId) {
+    if (infoDiv)  infoDiv.style.display  = 'none';
+    if (emptyDiv) emptyDiv.style.display = 'block';
+    return;
+  }
+
+  const conn = _savedConnections.find(c => String(c.id) === String(selectedId));
+  if (!conn) {
+    if (infoDiv)  infoDiv.style.display  = 'none';
+    if (emptyDiv) emptyDiv.style.display = 'block';
+    return;
+  }
+
+  if (emptyDiv) emptyDiv.style.display = 'none';
+  if (infoDiv)  infoDiv.style.display  = 'block';
+
+  const isOnline = conn.status?.online;
+  document.getElementById('active-server-status-icon').innerHTML = isOnline
+    ? '<i class="bi bi-circle-fill text-success" title="Online"></i>'
+    : '<i class="bi bi-circle-fill text-danger" title="Offline"></i>';
+  document.getElementById('active-server-name').textContent = conn.name;
+  document.getElementById('active-server-default-badge').innerHTML = conn.is_default
+    ? '<span class="badge bg-primary">Default</span>' : '';
+  document.getElementById('active-server-host-info').textContent =
+    `${conn.username}@${conn.host}:${conn.port}`;
+
+  const proxyInfo = document.getElementById('active-server-proxy-info');
+  if (conn.proxy) {
+    proxyInfo.innerHTML = `<i class="bi bi-router me-1"></i>via proxy: ${esc(conn.proxy.name)}`;
+    proxyInfo.style.display = '';
+  } else if (conn.use_jump_host && conn.jump_host) {
+    proxyInfo.innerHTML = `<i class="bi bi-sign-turn-right me-1"></i>via jump: ${esc(conn.jump_user || conn.username)}@${esc(conn.jump_host)}`;
+    proxyInfo.style.display = '';
+  } else {
+    proxyInfo.style.display = 'none';
+  }
+  document.getElementById('active-server-path-info').innerHTML =
+    `<i class="bi bi-folder me-1"></i>${esc(conn.base_path || '/opt/ansible')}`;
+}
+
+async function loadSavedProxies() {
+  const list = document.getElementById('saved-proxies-list');
+  if (list) {
+    list.innerHTML = `
+      <div class="text-center py-3">
+        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+        <span class="ms-2 text-muted">Loading proxies...</span>
+      </div>`;
+  }
+
+  try {
+    const proxies = await fetch('/api/proxies/with-status').then(r => r.json());
+    _savedProxies = proxies;
+    populateProxyDropdown();
+
+    if (!list) return;
+    if (!proxies.length) {
+      list.innerHTML = `
+        <div class="text-center py-4 text-muted">
+          <i class="bi bi-router fs-1 d-block mb-2"></i>
+          <p class="mb-0">No saved proxies yet</p>
+          <small>Add proxy/jump hosts for quick selection</small>
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = proxies.map(proxy => {
+      const isOnline    = proxy.status?.online;
+      const latency     = proxy.status?.latency_ms ? `(${proxy.status.latency_ms}ms)` : '';
+      const statusIcon  = isOnline
+        ? '<i class="bi bi-circle-fill text-success" title="Online"></i>'
+        : '<i class="bi bi-circle-fill text-danger" title="Offline"></i>';
+      const defaultBadge = proxy.is_default ? '<span class="badge bg-primary ms-2">Default</span>' : '';
+      return `
+        <div class="list-group-item d-flex align-items-center">
+          <div class="me-3">${statusIcon}</div>
+          <div class="flex-grow-1">
+            <div class="fw-medium">${esc(proxy.name)}${defaultBadge}</div>
+            <small class="text-muted">
+              ${esc(proxy.username)}@${esc(proxy.host)}:${proxy.port}
+              <span class="text-${isOnline ? 'success' : 'secondary'} ms-2">${latency}</span>
+            </small>
+            ${proxy.description ? `<div class="small text-muted">${esc(proxy.description)}</div>` : ''}
+          </div>
+          <div class="btn-group btn-group-sm">
+            <button class="btn btn-outline-secondary" onclick="editProxy(${proxy.id})" title="Edit">
+              <i class="bi bi-pencil"></i>
+            </button>
+            <button class="btn btn-outline-danger" onclick="deleteProxy(${proxy.id}, '${esc(proxy.name)}')" title="Delete">
+              <i class="bi bi-trash"></i>
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    if (list) {
+      list.innerHTML = `
+        <div class="text-center py-4 text-danger">
+          <i class="bi bi-exclamation-triangle fs-4 d-block mb-2"></i>
+          Error loading proxies: ${esc(e.message)}
+        </div>`;
+    }
+  }
+}
 
 async function loadSavedConnections() {
-    const container = document.getElementById('saved-connections-list');
-    container.innerHTML = `
-        <div class="text-center py-3">
-            <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-            <span class="ms-2 text-muted">Loading connections...</span>
+  const containerTab = document.getElementById('saved-connections-list-tab');
+  if (containerTab) {
+    containerTab.innerHTML = `
+      <div class="text-center py-3">
+        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+        <span class="ms-2 text-muted">Loading connections...</span>
+      </div>`;
+  }
+  try {
+    const connections = await fetch('/api/connections/with-status').then(r => r.json());
+    _savedConnections = connections;
+    populateActiveServerDropdown();
+    renderSavedConnections(connections);
+  } catch(e) {
+    if (containerTab) {
+      containerTab.innerHTML = `
+        <div class="text-center py-4 text-danger">
+          <i class="bi bi-exclamation-triangle fs-4 d-block mb-2"></i>
+          Error loading connections: ${esc(e.message)}
         </div>`;
-    
-    try {
-        const connections = await fetch('/api/connections/with-status').then(r => r.json());
-        _savedConnections = connections;
-        renderSavedConnections(connections);
-    } catch(e) {
-        container.innerHTML = `
-            <div class="text-center py-4 text-danger">
-                <i class="bi bi-exclamation-triangle fs-4 d-block mb-2"></i>
-                Error loading connections: ${esc(e.message)}
-            </div>`;
     }
+  }
 }
 
 function renderSavedConnections(connections) {
-    const container = document.getElementById('saved-connections-list');
-    
-    if (!connections || connections.length === 0) {
-        container.innerHTML = `
-            <div class="text-center py-4 text-muted">
-                <i class="bi bi-cloud-slash fs-1 d-block mb-2"></i>
-                <p class="mb-0">No saved connections yet</p>
-                <small>Configure your remote server above and click "Save Current"</small>
-            </div>`;
-        return;
-    }
-    
-    container.innerHTML = connections.map(conn => {
-        const status = conn.status || {};
-        const isOnline = status.online;
-        const statusIcon = isOnline 
-            ? '<i class="bi bi-circle-fill text-success" title="Online"></i>'
-            : '<i class="bi bi-circle-fill text-danger" title="Offline"></i>';
-        const latency = status.latency_ms ? `(${status.latency_ms}ms)` : '';
-        const defaultBadge = conn.is_default 
-            ? '<span class="badge bg-primary ms-2">Default</span>' 
-            : '';
-        
-        return `
-            <div class="list-group-item list-group-item-action d-flex align-items-center" 
-                 ondblclick="loadConnection(${conn.id})" 
-                 style="cursor:pointer" 
-                 title="Double-click to connect">
-                <div class="me-3">
-                    ${statusIcon}
-                </div>
-                <div class="flex-grow-1">
-                    <div class="fw-medium">${esc(conn.name)}${defaultBadge}</div>
-                    <small class="text-muted">
-                        ${esc(conn.username)}@${esc(conn.host)}:${conn.port}
-                        <span class="text-${isOnline ? 'success' : 'secondary'} ms-2">${latency}</span>
-                    </small>
-                    ${conn.description ? `<div class="small text-muted">${esc(conn.description)}</div>` : ''}
-                </div>
-                <div class="btn-group btn-group-sm">
-                    <button class="btn btn-outline-primary" onclick="event.stopPropagation(); loadConnection(${conn.id})" title="Use this connection">
-                        <i class="bi bi-plug"></i>
-                    </button>
-                    <button class="btn btn-outline-secondary" onclick="event.stopPropagation(); editConnection(${conn.id})" title="Edit">
-                        <i class="bi bi-pencil"></i>
-                    </button>
-                    <button class="btn btn-outline-danger" onclick="event.stopPropagation(); deleteConnection(${conn.id}, '${esc(conn.name)}')" title="Delete">
-                        <i class="bi bi-trash"></i>
-                    </button>
-                </div>
-            </div>`;
-    }).join('');
+  const container = document.getElementById('saved-connections-list-tab');
+  if (!container) return;
+
+  if (!connections || connections.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-4 text-muted">
+        <i class="bi bi-cloud-slash fs-1 d-block mb-2"></i>
+        <p class="mb-0">No saved servers yet</p>
+        <small>Click "Add Server" to configure your first Ansible server</small>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = connections.map(conn => {
+    const status    = conn.status || {};
+    const isOnline  = status.online;
+    const statusIcon = isOnline
+      ? '<i class="bi bi-circle-fill text-success" title="Online"></i>'
+      : '<i class="bi bi-circle-fill text-danger" title="Offline"></i>';
+    const latency      = status.latency_ms ? `(${status.latency_ms}ms)` : '';
+    const defaultBadge = conn.is_default ? '<span class="badge bg-primary ms-2">Default</span>' : '';
+    const jumpHint     = conn.use_jump_host && conn.jump_host
+      ? `<div class="small text-muted"><i class="bi bi-sign-turn-right me-1"></i>via ${esc(conn.jump_user || conn.username)}@${esc(conn.jump_host)}:${conn.jump_port || 22}</div>`
+      : '';
+    const proxyHint = conn.proxy
+      ? `<div class="small text-muted"><i class="bi bi-router me-1"></i>proxy: ${esc(conn.proxy.name)}</div>`
+      : '';
+    return `
+      <div class="list-group-item d-flex align-items-center">
+        <div class="me-3">${statusIcon}</div>
+        <div class="flex-grow-1">
+          <div class="fw-medium">${esc(conn.name)}${defaultBadge}</div>
+          <small class="text-muted">
+            ${esc(conn.username)}@${esc(conn.host)}:${conn.port}
+            <span class="text-${isOnline ? 'success' : 'secondary'} ms-2">${latency}</span>
+          </small>
+          ${proxyHint}${jumpHint}
+          ${conn.description ? `<div class="small text-muted">${esc(conn.description)}</div>` : ''}
+        </div>
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-outline-primary" onclick="loadConnection(${conn.id})" title="Set as active">
+            <i class="bi bi-plug"></i>
+          </button>
+          <button class="btn btn-outline-secondary" onclick="editServer(${conn.id})" title="Edit">
+            <i class="bi bi-pencil"></i>
+          </button>
+          <button class="btn btn-outline-danger" onclick="deleteConnection(${conn.id}, '${esc(conn.name)}')" title="Delete">
+            <i class="bi bi-trash"></i>
+          </button>
+        </div>
+      </div>`;
+  }).join('');
 }
 
 async function refreshConnectionStatuses() {
-    await loadSavedConnections();
-    showToast('Connection statuses refreshed', 'success');
+  await loadSavedConnections();
+  showToast('Connection statuses refreshed', 'success');
 }
 
-async function loadConnection(id) {
-    try {
-        const conn = await fetch(`/api/connections/${id}`).then(r => r.json());
-        
-        // Populate the form fields
-        document.getElementById('remote_host').value = conn.host || '';
-        document.getElementById('remote_port').value = conn.port || 22;
-        document.getElementById('remote_user').value = conn.username || '';
-        document.getElementById('remote_base_path').value = conn.base_path || '';
-        document.getElementById('remote_playbooks_dir').value = conn.playbooks_dir || 'playbooks';
-        document.getElementById('remote_roles_dir').value = conn.roles_dir || 'roles';
-        document.getElementById('remote_inventory_file').value = conn.inventory_file || 'inventory/inventory.ini';
-        document.getElementById('remote_group_vars_file').value = conn.group_vars_file || 'vars/group_vars.yml';
-        
-        // Set auth type
-        const authType = conn.auth_type || 'key';
-        document.querySelector(`input[name="remote_auth_type"][value="${authType}"]`).checked = true;
-        toggleAuthType();
-        
-        // Set auth fields
-        if (authType === 'key') {
-            document.getElementById('remote_key_path').value = conn.key_path || '';
-            document.getElementById('remote_key_content').value = conn.key_content || '';
-        } else {
-            document.getElementById('remote_password').value = conn.password || '';
-        }
-        
-        // Store the loaded connection ID
-        document.getElementById('edit_connection_id').value = id;
-        
-        // Highlight the selected connection
-        document.querySelectorAll('#saved-connections-list .list-group-item').forEach(el => {
-            el.classList.remove('active');
-        });
-        event?.target?.closest('.list-group-item')?.classList.add('active');
-        
-        showToast(`Loaded connection: ${conn.name}`, 'success');
-    } catch(e) {
-        showToast('Failed to load connection: ' + e.message, 'error');
-    }
+function loadConnection(id) {
+  const el = document.getElementById('active_connection_id');
+  if (el) el.value = String(id);
+  updateActiveServerInfo();
+  document.querySelector('[data-bs-target="#tab-general"]')?.click();
+  const conn = _savedConnections.find(c => String(c.id) === String(id));
+  showToast(`Active server: ${conn?.name || 'Server #' + id}`, 'success');
 }
 
-function showAddConnectionModal() {
-    document.getElementById('edit_connection_id').value = '';
-    document.getElementById('save_conn_name').value = '';
-    document.getElementById('save_conn_description').value = '';
-    document.getElementById('save_conn_default').checked = false;
-    document.getElementById('save-conn-modal-title').textContent = 'Save Connection';
-    
+function showAddServerModal() {
+  document.getElementById('edit_connection_id').value = '';
+  document.getElementById('save_conn_name').value = '';
+  document.getElementById('save_conn_description').value = '';
+  document.getElementById('conn_host').value = '';
+  document.getElementById('conn_port').value = '22';
+  document.getElementById('conn_username').value = '';
+  document.getElementById('conn_key_path').value = '';
+  document.getElementById('conn_key_content').value = '';
+  document.getElementById('conn_password').value = '';
+  document.getElementById('conn_base_path').value = '/opt/ansible';
+  document.getElementById('conn_playbooks_dir').value = 'playbooks';
+  document.getElementById('conn_roles_dir').value = 'roles';
+  document.getElementById('conn_inventory_file').value = 'inventory/inventory.ini';
+  document.getElementById('conn_group_vars_file').value = 'vars/group_vars.yml';
+  document.getElementById('conn_use_jump_host').checked = false;
+  document.getElementById('conn_jump_host').value = '';
+  document.getElementById('conn_jump_port').value = '22';
+  document.getElementById('conn_jump_user').value = '';
+  document.getElementById('conn_jump_key_path').value = '';
+  document.getElementById('conn_jump_key_content').value = '';
+  document.getElementById('conn_jump_password').value = '';
+  document.getElementById('conn_proxy_id').value = '';
+  document.getElementById('save_conn_default').checked = false;
+  document.getElementById('conn-auth-key').checked = true;
+  document.getElementById('conn-jump-auth-key').checked = true;
+  document.getElementById('save-conn-modal-title').textContent = 'Add Ansible Server';
+  toggleConnAuthType();
+  toggleConnJumpHostFields();
+  toggleConnJumpAuthType();
+  new bootstrap.Modal(document.getElementById('saveConnectionModal')).show();
+}
+
+async function editServer(id) {
+  try {
+    const conn = await fetch(`/api/connections/${id}`).then(r => r.json());
+    document.getElementById('edit_connection_id').value = id;
+    document.getElementById('save_conn_name').value = conn.name || '';
+    document.getElementById('save_conn_description').value = conn.description || '';
+    document.getElementById('conn_host').value = conn.host || '';
+    document.getElementById('conn_port').value = conn.port || 22;
+    document.getElementById('conn_username').value = conn.username || '';
+    document.getElementById('conn_base_path').value = conn.base_path || '/opt/ansible';
+    document.getElementById('conn_playbooks_dir').value = conn.playbooks_dir || 'playbooks';
+    document.getElementById('conn_roles_dir').value = conn.roles_dir || 'roles';
+    document.getElementById('conn_inventory_file').value = conn.inventory_file || 'inventory/inventory.ini';
+    document.getElementById('conn_group_vars_file').value = conn.group_vars_file || 'vars/group_vars.yml';
+    document.getElementById('conn_proxy_id').value = conn.proxy_id ? String(conn.proxy_id) : '';
+    document.getElementById('save_conn_default').checked = !!conn.is_default;
+
+    const authEl = document.getElementById(`conn-auth-${conn.auth_type || 'key'}`);
+    if (authEl) authEl.checked = true;
+    document.getElementById('conn_key_path').value = conn.key_path || '';
+    document.getElementById('conn_key_content').value = (conn.key_content && conn.key_content !== '********') ? conn.key_content : '';
+    document.getElementById('conn_password').value = (conn.password && conn.password !== '********') ? conn.password : '';
+
+    document.getElementById('conn_use_jump_host').checked = !!conn.use_jump_host;
+    document.getElementById('conn_jump_host').value = conn.jump_host || '';
+    document.getElementById('conn_jump_port').value = conn.jump_port || 22;
+    document.getElementById('conn_jump_user').value = conn.jump_user || '';
+    const jumpAuthEl = document.getElementById(`conn-jump-auth-${conn.jump_auth_type || 'key'}`);
+    if (jumpAuthEl) jumpAuthEl.checked = true;
+    document.getElementById('conn_jump_key_path').value = conn.jump_key_path || '';
+    document.getElementById('conn_jump_key_content').value = (conn.jump_key_content && conn.jump_key_content !== '********') ? conn.jump_key_content : '';
+    document.getElementById('conn_jump_password').value = (conn.jump_password && conn.jump_password !== '********') ? conn.jump_password : '';
+
+    document.getElementById('save-conn-modal-title').textContent = 'Edit Ansible Server';
+    toggleConnAuthType();
+    toggleConnJumpHostFields();
+    toggleConnJumpAuthType();
     new bootstrap.Modal(document.getElementById('saveConnectionModal')).show();
+  } catch(e) {
+    showToast('Failed to load server: ' + e.message, 'error');
+  }
 }
 
-async function editConnection(id) {
-    try {
-        const conn = await fetch(`/api/connections/${id}`).then(r => r.json());
-        
-        // First load the connection details into the form
-        await loadConnection(id);
-        
-        // Then open modal with pre-filled name/description
-        document.getElementById('edit_connection_id').value = id;
-        document.getElementById('save_conn_name').value = conn.name || '';
-        document.getElementById('save_conn_description').value = conn.description || '';
-        document.getElementById('save_conn_default').checked = conn.is_default || false;
-        document.getElementById('save-conn-modal-title').textContent = 'Edit Connection';
-        
-        new bootstrap.Modal(document.getElementById('saveConnectionModal')).show();
-    } catch(e) {
-        showToast('Failed to load connection: ' + e.message, 'error');
+async function saveServer() {
+  const editId   = document.getElementById('edit_connection_id').value;
+  const name     = document.getElementById('save_conn_name').value.trim();
+  if (!name) { showToast('Please enter a server name', 'warning'); return; }
+
+  const authType     = document.querySelector('input[name="conn_auth_type"]:checked')?.value || 'key';
+  const jumpAuthType = document.querySelector('input[name="conn_jump_auth_type"]:checked')?.value || 'key';
+  const useJump      = document.getElementById('conn_use_jump_host').checked;
+
+  const payload = {
+    name,
+    description:      document.getElementById('save_conn_description').value.trim() || null,
+    host:             document.getElementById('conn_host').value.trim(),
+    port:             parseInt(document.getElementById('conn_port').value) || 22,
+    username:         document.getElementById('conn_username').value.trim(),
+    auth_type:        authType,
+    key_path:         authType === 'key' ? document.getElementById('conn_key_path').value.trim() : null,
+    key_content:      authType === 'key' ? document.getElementById('conn_key_content').value.trim() : null,
+    password:         authType === 'password' ? document.getElementById('conn_password').value : null,
+    proxy_id:         document.getElementById('conn_proxy_id').value ? parseInt(document.getElementById('conn_proxy_id').value) : null,
+    use_jump_host:    useJump,
+    jump_host:        useJump ? document.getElementById('conn_jump_host').value.trim() || null : null,
+    jump_port:        parseInt(document.getElementById('conn_jump_port').value) || 22,
+    jump_user:        useJump ? document.getElementById('conn_jump_user').value.trim() || null : null,
+    jump_auth_type:   jumpAuthType,
+    jump_key_path:    (useJump && jumpAuthType === 'key') ? document.getElementById('conn_jump_key_path').value.trim() : null,
+    jump_key_content: (useJump && jumpAuthType === 'key') ? document.getElementById('conn_jump_key_content').value.trim() : null,
+    jump_password:    (useJump && jumpAuthType === 'password') ? document.getElementById('conn_jump_password').value : null,
+    base_path:        document.getElementById('conn_base_path').value.trim() || '/opt/ansible',
+    playbooks_dir:    document.getElementById('conn_playbooks_dir').value.trim() || 'playbooks',
+    roles_dir:        document.getElementById('conn_roles_dir').value.trim() || 'roles',
+    inventory_file:   document.getElementById('conn_inventory_file').value.trim() || 'inventory/inventory.ini',
+    group_vars_file:  document.getElementById('conn_group_vars_file').value.trim() || 'vars/group_vars.yml',
+    is_default:       document.getElementById('save_conn_default').checked,
+  };
+
+  if (!payload.host || !payload.username) {
+    showToast('Please fill in host and username', 'warning');
+    return;
+  }
+
+  try {
+    const response = await fetch(editId ? `/api/connections/${editId}` : '/api/connections', {
+      method: editId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (response.ok) {
+      const result = await response.json();
+      bootstrap.Modal.getInstance(document.getElementById('saveConnectionModal')).hide();
+      showToast(editId ? 'Server updated' : 'Server saved', 'success');
+      await loadSavedConnections();
+      // Auto-select the newly created server
+      if (!editId && result.connection?.id) {
+        const el = document.getElementById('active_connection_id');
+        if (el) el.value = String(result.connection.id);
+        updateActiveServerInfo();
+      }
+    } else {
+      const err = await response.json();
+      showToast('Failed: ' + (err.detail || 'Unknown error'), 'error');
     }
+  } catch(e) {
+    showToast('Error saving server: ' + e.message, 'error');
+  }
 }
 
-async function saveConnection() {
-    const editId = document.getElementById('edit_connection_id').value;
-    const name = document.getElementById('save_conn_name').value.trim();
-    const description = document.getElementById('save_conn_description').value.trim();
-    const isDefault = document.getElementById('save_conn_default').checked;
-    
-    if (!name) {
-        showToast('Please enter a connection name', 'warning');
-        return;
+function onConnProxySelected() {
+  const selected = document.getElementById('conn_proxy_id')?.value;
+  if (!selected) return;
+  const proxy = _savedProxies.find(p => String(p.id) === String(selected));
+  if (!proxy) return;
+  document.getElementById('conn_use_jump_host').checked = true;
+  document.getElementById('conn_jump_host').value = proxy.host || '';
+  document.getElementById('conn_jump_port').value = proxy.port || 22;
+  document.getElementById('conn_jump_user').value = proxy.username || '';
+  const jumpAuthEl = document.getElementById(`conn-jump-auth-${proxy.auth_type || 'key'}`);
+  if (jumpAuthEl) jumpAuthEl.checked = true;
+  document.getElementById('conn_jump_key_path').value = proxy.key_path || '';
+  toggleConnJumpHostFields();
+  toggleConnJumpAuthType();
+}
+
+function showAddProxyModal() {
+  document.getElementById('edit_proxy_id').value = '';
+  document.getElementById('proxy_name').value = '';
+  document.getElementById('proxy_description').value = '';
+  document.getElementById('proxy_host').value = '';
+  document.getElementById('proxy_port').value = '22';
+  document.getElementById('proxy_username').value = '';
+  document.getElementById('proxy_key_path').value = '';
+  document.getElementById('proxy_key_content').value = '';
+  document.getElementById('proxy_password').value = '';
+  document.getElementById('proxy_is_default').checked = false;
+  document.getElementById('proxy-auth-key').checked = true;
+  document.getElementById('save-proxy-modal-title').textContent = 'Add Proxy';
+  toggleProxyAuthType();
+  new bootstrap.Modal(document.getElementById('saveProxyModal')).show();
+}
+
+async function editProxy(id) {
+  try {
+    const proxy = await fetch(`/api/proxies/${id}`).then(r => r.json());
+    document.getElementById('edit_proxy_id').value = id;
+    document.getElementById('proxy_name').value = proxy.name || '';
+    document.getElementById('proxy_description').value = proxy.description || '';
+    document.getElementById('proxy_host').value = proxy.host || '';
+    document.getElementById('proxy_port').value = proxy.port || 22;
+    document.getElementById('proxy_username').value = proxy.username || '';
+    const authEl = document.getElementById(`proxy-auth-${proxy.auth_type || 'key'}`);
+    if (authEl) authEl.checked = true;
+    document.getElementById('proxy_key_path').value = proxy.key_path || '';
+    document.getElementById('proxy_key_content').value = (proxy.key_content && proxy.key_content !== '********') ? proxy.key_content : '';
+    document.getElementById('proxy_password').value = (proxy.password && proxy.password !== '********') ? proxy.password : '';
+    document.getElementById('proxy_is_default').checked = !!proxy.is_default;
+    document.getElementById('save-proxy-modal-title').textContent = 'Edit Proxy';
+    toggleProxyAuthType();
+    new bootstrap.Modal(document.getElementById('saveProxyModal')).show();
+  } catch(e) {
+    showToast('Failed to load proxy: ' + e.message, 'error');
+  }
+}
+
+async function saveProxy() {
+  const editId   = document.getElementById('edit_proxy_id').value;
+  const name     = document.getElementById('proxy_name').value.trim();
+  if (!name) { showToast('Please enter a proxy name', 'warning'); return; }
+
+  const authType = document.querySelector('input[name="proxy_auth_type"]:checked')?.value || 'key';
+  const payload = {
+    name,
+    description: document.getElementById('proxy_description').value.trim() || null,
+    host:        document.getElementById('proxy_host').value.trim(),
+    port:        parseInt(document.getElementById('proxy_port').value) || 22,
+    username:    document.getElementById('proxy_username').value.trim(),
+    auth_type:   authType,
+    key_path:    authType === 'key' ? document.getElementById('proxy_key_path').value.trim() : null,
+    key_content: authType === 'key' ? document.getElementById('proxy_key_content').value.trim() : null,
+    password:    authType === 'password' ? document.getElementById('proxy_password').value : null,
+    is_default:  document.getElementById('proxy_is_default').checked,
+  };
+
+  if (!payload.host || !payload.username) {
+    showToast('Please fill in proxy host and username', 'warning');
+    return;
+  }
+
+  try {
+    const response = await fetch(editId ? `/api/proxies/${editId}` : '/api/proxies', {
+      method: editId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      const err = await response.json();
+      showToast('Failed: ' + (err.detail || 'Unknown error'), 'error');
+      return;
     }
-    
-    const authType = document.querySelector('input[name="remote_auth_type"]:checked').value;
-    
-    const payload = {
-        name: name,
-        description: description || null,
-        host: document.getElementById('remote_host').value.trim(),
-        port: parseInt(document.getElementById('remote_port').value) || 22,
-        username: document.getElementById('remote_user').value.trim(),
-        auth_type: authType,
-        key_path: authType === 'key' ? document.getElementById('remote_key_path').value.trim() : null,
-        key_content: authType === 'key' ? document.getElementById('remote_key_content').value.trim() : null,
-        password: authType === 'password' ? document.getElementById('remote_password').value : null,
-        base_path: document.getElementById('remote_base_path').value.trim() || '/opt/ansible',
-        playbooks_dir: document.getElementById('remote_playbooks_dir').value.trim() || 'playbooks',
-        roles_dir: document.getElementById('remote_roles_dir').value.trim() || 'roles',
-        inventory_file: document.getElementById('remote_inventory_file').value.trim() || 'inventory/inventory.ini',
-        group_vars_file: document.getElementById('remote_group_vars_file').value.trim() || 'vars/group_vars.yml',
-        is_default: isDefault
-    };
-    
-    if (!payload.host || !payload.username) {
-        showToast('Please fill in host and username', 'warning');
-        return;
+    bootstrap.Modal.getInstance(document.getElementById('saveProxyModal')).hide();
+    await loadSavedProxies();
+    showToast(editId ? 'Proxy updated' : 'Proxy saved', 'success');
+  } catch(e) {
+    showToast('Error saving proxy: ' + e.message, 'error');
+  }
+}
+
+function toggleProxyAuthType() {
+  const t = document.querySelector('input[name="proxy_auth_type"]:checked')?.value || 'key';
+  document.getElementById('proxy-auth-key-fields').style.display      = t === 'key'      ? 'block' : 'none';
+  document.getElementById('proxy-auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
+}
+
+function deleteProxy(id, name) {
+  document.getElementById('delete_proxy_id').value = id;
+  document.getElementById('delete-proxy-name').textContent = name;
+  new bootstrap.Modal(document.getElementById('deleteProxyModal')).show();
+}
+
+async function confirmDeleteProxy() {
+  const id = document.getElementById('delete_proxy_id').value;
+  try {
+    const response = await fetch(`/api/proxies/${id}`, { method: 'DELETE' });
+    if (response.ok) {
+      bootstrap.Modal.getInstance(document.getElementById('deleteProxyModal')).hide();
+      await loadSavedProxies();
+      showToast('Proxy deleted', 'success');
+    } else {
+      const err = await response.json();
+      showToast('Failed to delete: ' + (err.detail || 'Unknown error'), 'error');
     }
-    
-    try {
-        let response;
-        if (editId) {
-            response = await fetch(`/api/connections/${editId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-        } else {
-            response = await fetch('/api/connections', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-        }
-        
-        if (response.ok) {
-            bootstrap.Modal.getInstance(document.getElementById('saveConnectionModal')).hide();
-            showToast(editId ? 'Connection updated' : 'Connection saved', 'success');
-            loadSavedConnections();
-        } else {
-            const err = await response.json();
-            showToast('Failed: ' + (err.detail || 'Unknown error'), 'error');
-        }
-    } catch(e) {
-        showToast('Error saving connection: ' + e.message, 'error');
-    }
+  } catch(e) {
+    showToast('Error deleting proxy: ' + e.message, 'error');
+  }
 }
 
 function deleteConnection(id, name) {
-    document.getElementById('delete_connection_id').value = id;
-    document.getElementById('delete-conn-name').textContent = name;
-    new bootstrap.Modal(document.getElementById('deleteConnectionModal')).show();
+  document.getElementById('delete_connection_id').value = id;
+  document.getElementById('delete-conn-name').textContent = name;
+  new bootstrap.Modal(document.getElementById('deleteConnectionModal')).show();
 }
 
 async function confirmDeleteConnection() {
-    const id = document.getElementById('delete_connection_id').value;
-    
-    try {
-        const response = await fetch(`/api/connections/${id}`, { method: 'DELETE' });
-        
-        if (response.ok) {
-            bootstrap.Modal.getInstance(document.getElementById('deleteConnectionModal')).hide();
-            showToast('Connection deleted', 'success');
-            loadSavedConnections();
-        } else {
-            const err = await response.json();
-            showToast('Failed to delete: ' + (err.detail || 'Unknown error'), 'error');
-        }
-    } catch(e) {
-        showToast('Error deleting connection: ' + e.message, 'error');
+  const id = document.getElementById('delete_connection_id').value;
+  try {
+    const response = await fetch(`/api/connections/${id}`, { method: 'DELETE' });
+    if (response.ok) {
+      bootstrap.Modal.getInstance(document.getElementById('deleteConnectionModal')).hide();
+      showToast('Connection deleted', 'success');
+      // Clear selection if the deleted connection was active
+      const activeEl = document.getElementById('active_connection_id');
+      if (activeEl && activeEl.value === String(id)) activeEl.value = '';
+      await loadSavedConnections();
+    } else {
+      const err = await response.json();
+      showToast('Failed to delete: ' + (err.detail || 'Unknown error'), 'error');
     }
+  } catch(e) {
+    showToast('Error deleting connection: ' + e.message, 'error');
+  }
 }
+
 
 </script>
 
 <style>
 .form-check-card { cursor:pointer; transition:border-color .2s; }
-.form-check-card:hover { border-color:#0d6efd !important; }
-.form-check-card.border-primary { border-color:#0d6efd !important; background:rgba(13,110,253,.05); }
+.form-check-card:hover { border-color:var(--primary) !important; }
+.form-check-card.border-primary { border-color:var(--primary) !important; background:rgba(179,58,58,.1); }
 
 /* Saved Connections List */
 #saved-connections-list .list-group-item {
     transition: background-color 0.15s ease;
 }
 #saved-connections-list .list-group-item:hover {
-    background-color: #f8f9fa;
+    background-color: var(--sidebar-hover);
 }
 #saved-connections-list .list-group-item.active {
-    background-color: #e7f1ff;
-    border-color: #b6d4fe;
+    background-color: rgba(179,58,58,.15);
+    border-color: var(--primary);
 }
 #saved-connections-list .bi-circle-fill {
     font-size: 0.6rem;

@@ -1,6 +1,5 @@
 /**
- * Playbook Page Styles
- * Styles specific to the playbook execution interface
+ * Playbook Page Styles – Theme-aware (uses vars from new-layout.css)
  */
 
 /* ============================================================================
@@ -19,11 +18,8 @@
 .toggle-slider {
     position: absolute;
     cursor: pointer;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: #ccc;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: var(--border-color);
     transition: 0.3s;
     border-radius: 24px;
 }
@@ -39,7 +35,7 @@
     border-radius: 50%;
 }
 input:checked + .toggle-slider {
-    background-color: var(--bs-primary);
+    background-color: var(--primary);
 }
 input:checked + .toggle-slider:before {
     transform: translateX(20px);
@@ -54,18 +50,14 @@ input:checked + .toggle-slider:before {
     border-radius: 50%;
     display: inline-block;
 }
-.inventory-indicator.local {
-    background-color: #198754;
-}
-.inventory-indicator.master {
-    background-color: #0d6efd;
-}
+.inventory-indicator.local { background-color: #198754; }
+.inventory-indicator.master { background-color: #0d6efd; }
 
 /* ============================================================================
    Selected Targets Preview
    ============================================================================ */
 .targets-preview {
-    background: var(--bs-gray-100);
+    background: var(--sidebar-hover);
     border-radius: 8px;
     padding: 10px 12px;
     min-height: 40px;
@@ -73,39 +65,37 @@ input:checked + .toggle-slider:before {
 .target-tag {
     display: inline-flex;
     align-items: center;
-    background: white;
-    border: 1px solid var(--bs-gray-300);
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
     border-radius: 20px;
     padding: 4px 10px;
     font-size: 0.8rem;
     margin: 2px;
+    color: var(--text-primary);
 }
 .target-tag.group-tag {
-    background: var(--bs-primary);
+    background: var(--primary);
     color: white;
-    border-color: var(--bs-primary);
+    border-color: var(--primary);
 }
 .target-tag .remove-tag {
     margin-left: 6px;
     cursor: pointer;
     opacity: 0.7;
 }
-.target-tag .remove-tag:hover {
-    opacity: 1;
-}
+.target-tag .remove-tag:hover { opacity: 1; }
 
 /* ============================================================================
    Tag Checklist
    ============================================================================ */
 .tag-checklist {
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--border-color);
     border-radius: 0.375rem;
     padding: 0.75rem;
-    background: white;
+    background: var(--card-bg);
     max-height: 200px;
     overflow-y: auto;
 }
-
 .tag-checkbox-item {
     display: flex;
     align-items: center;
@@ -113,39 +103,28 @@ input:checked + .toggle-slider:before {
     border-radius: 0.25rem;
     transition: background 0.2s;
 }
-
-.tag-checkbox-item:hover {
-    background: #f8f9fa;
-}
-
+.tag-checkbox-item:hover { background: var(--sidebar-hover); }
 .tag-checkbox-item input[type="checkbox"] {
     margin-right: 0.5rem;
     cursor: pointer;
 }
-
 .tag-checkbox-item label {
     cursor: pointer;
     margin: 0;
     font-size: 0.875rem;
     flex: 1;
     user-select: none;
+    color: var(--text-primary);
 }
-
-.tag-checkbox-item.checked-include {
-    background: #e7f1ff;
-}
-
-.tag-checkbox-item.checked-skip {
-    background: #f8d7da;
-}
+.tag-checkbox-item.checked-include { background: var(--primary-muted); }
+.tag-checkbox-item.checked-skip { background: var(--accent-red-muted); }
 
 /* Empty state */
 .tag-checklist-empty {
     text-align: center;
     padding: 1.5rem;
-    color: #6c757d;
+    color: var(--text-muted);
 }
-
 .tag-checklist-empty i {
     font-size: 2rem;
     opacity: 0.3;
@@ -159,11 +138,8 @@ input:checked + .toggle-slider:before {
     grid-template-columns: repeat(2, 1fr);
     gap: 1rem;
 }
-
 @media (max-width: 768px) {
-    .execution-controls-grid {
-        grid-template-columns: 1fr;
-    }
+    .execution-controls-grid { grid-template-columns: 1fr; }
 }
 
 /* ============================================================================
@@ -174,39 +150,32 @@ input:checked + .toggle-slider:before {
     grid-template-columns: repeat(3, 1fr);
     gap: 1rem;
 }
-@media (max-width: 992px) {
-    .variables-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-}
-@media (max-width: 768px) {
-    .variables-grid {
-        grid-template-columns: 1fr;
-    }
-}
+@media (max-width: 992px) { .variables-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 768px) { .variables-grid { grid-template-columns: 1fr; } }
+
 .variable-field-card {
-    background: var(--bs-gray-50);
-    border: 1px solid var(--bs-gray-200);
+    background: var(--sidebar-hover);
+    border: 1px solid var(--border-color);
     border-radius: 8px;
     padding: 12px;
     transition: border-color 0.2s, box-shadow 0.2s;
 }
 .variable-field-card:focus-within {
-    border-color: var(--bs-primary);
-    box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.1);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-muted);
 }
 .variable-field-card label {
     font-size: 0.85rem;
     font-weight: 500;
-    color: var(--bs-gray-700);
+    color: var(--text-secondary);
 }
 
 /* ============================================================================
    Section Cards
    ============================================================================ */
 .section-card {
-    background: white;
-    border: 1px solid var(--bs-gray-200);
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
     border-radius: 12px;
     margin-bottom: 1rem;
     transition: all 0.3s ease;
@@ -217,42 +186,33 @@ input:checked + .toggle-slider:before {
     z-index: 100;
     position: relative;
 }
-#options-section .btn-group {
-    position: static;
-}
-#options-section .dropdown-menu {
-    z-index: 9999 !important;
-    position: absolute !important;
-}
-.section-card.collapsed .section-body {
-    display: none;
-}
-.section-header {
+#options-section .btn-group { position: static; }
+#options-section .dropdown-menu { z-index: 9999 !important; position: absolute !important; }
+.section-card.collapsed .section-body { display: none; }
+.section-card .section-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 14px 18px;
-    background: var(--bs-gray-50);
-    border-bottom: 1px solid var(--bs-gray-200);
+    background: var(--sidebar-hover);
+    border-bottom: 1px solid var(--border-color);
     cursor: pointer;
 }
-.section-header h6 {
+.section-card .section-header h6 {
     margin: 0;
     font-size: 0.95rem;
     font-weight: 600;
     display: flex;
     align-items: center;
     gap: 8px;
+    color: var(--text-primary);
 }
-.section-header .section-toggle {
+.section-card .section-header .section-toggle {
     transition: transform 0.3s;
+    color: var(--text-secondary);
 }
-.section-card.collapsed .section-toggle {
-    transform: rotate(-90deg);
-}
-.section-body {
-    padding: 18px;
-}
+.section-card.collapsed .section-toggle { transform: rotate(-90deg); }
+.section-body { padding: 18px; }
 
 /* ============================================================================
    Console Section
@@ -265,8 +225,6 @@ input:checked + .toggle-slider:before {
     margin-top: 1rem;
     position: relative;
     z-index: 1;
-    /* Prevent the pre from pushing the section wider than the available
-       viewport minus the sidebar (wide=240px / compact=64px via CSS vars) */
     min-width: 0;
     max-width: 100%;
 }
@@ -305,7 +263,7 @@ input:checked + .toggle-slider:before {
     color: #d4d4d4;
     white-space: pre-wrap;
     word-wrap: break-word;
-    overflow-wrap: anywhere;   /* breaks base64 / long paths that have no spaces */
+    overflow-wrap: anywhere;
     word-break: break-word;
     margin: 0;
 }
@@ -340,28 +298,15 @@ input:checked + .toggle-slider:before {
     gap: 8px;
 }
 .status-dot {
-    width: 8px;
-    height: 8px;
+    width: 8px; height: 8px;
     border-radius: 50%;
     background: #666;
 }
-.status-dot.running {
-    background: #ffc107;
-    animation: pulse 1s infinite;
-}
-.status-dot.success {
-    background: #28a745;
-}
-.status-dot.failed {
-    background: #dc3545;
-}
-.status-dot.cancelled {
-    background: #fd7e14;
-}
-@keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
-}
+.status-dot.running { background: #ffc107; animation: pulse 1s infinite; }
+.status-dot.success { background: #28a745; }
+.status-dot.failed { background: #dc3545; }
+.status-dot.cancelled { background: #fd7e14; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 
 /* ============================================================================
    Execute Button
@@ -375,25 +320,19 @@ input:checked + .toggle-slider:before {
 }
 .execute-btn:not(:disabled):hover {
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(13, 110, 253, 0.3);
+    box-shadow: 0 4px 12px rgba(122, 28, 28, 0.3);
 }
 
 /* ============================================================================
    Focus Mode (Execution Mode)
    ============================================================================ */
-body.execution-mode .section-card:not(.console-section) {
-    opacity: 0.7;
-}
-body.execution-mode .section-card:not(.console-section):hover {
-    opacity: 1;
-}
+body.execution-mode .section-card:not(.console-section) { opacity: 0.7; }
+body.execution-mode .section-card:not(.console-section):hover { opacity: 1; }
 
 /* ============================================================================
    Smooth Transitions
    ============================================================================ */
-.fade-transition {
-    transition: opacity 0.3s ease, transform 0.3s ease;
-}
+.fade-transition { transition: opacity 0.3s ease, transform 0.3s ease; }
 
 /* ============================================================================
    Options Row
@@ -408,15 +347,13 @@ body.execution-mode .section-card:not(.console-section):hover {
     display: flex;
     align-items: center;
     gap: 8px;
+    color: var(--text-primary);
 }
 
 /* ============================================================================
    Tooltip Styling
    ============================================================================ */
-[data-tooltip] {
-    position: relative;
-    cursor: help;
-}
+[data-tooltip] { position: relative; cursor: help; }
 [data-tooltip]:hover::after {
     content: attr(data-tooltip);
     position: absolute;
@@ -424,13 +361,15 @@ body.execution-mode .section-card:not(.console-section):hover {
     left: 50%;
     transform: translateX(-50%);
     padding: 6px 10px;
-    background: #333;
-    color: white;
+    background: var(--card-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
     font-size: 0.75rem;
     border-radius: 4px;
     white-space: nowrap;
     z-index: 100;
     margin-bottom: 5px;
+    box-shadow: var(--shadow-md);
 }
 
 /* ============================================================================
@@ -453,15 +392,15 @@ body.execution-mode .section-card:not(.console-section):hover {
 .host-pill {
     display: inline-flex;
     align-items: center;
-    background: white;
-    border: 1px solid var(--bs-gray-300);
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
     border-radius: 4px;
     padding: 2px 8px;
     font-size: 0.75rem;
-    color: var(--bs-gray-700);
+    color: var(--text-secondary);
 }
 .host-pill i {
     font-size: 0.65rem;
     margin-right: 4px;
-    color: var(--bs-gray-500);
+    color: var(--text-muted);
 }
