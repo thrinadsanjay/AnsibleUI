@@ -209,6 +209,48 @@ async def test_connection(user: str = Depends(get_current_user)) -> Dict[str, An
     return result
 
 
+@router.post("/scan")
+async def scan_data(user: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """
+    Force-rescan playbooks, roles, and inventory without restarting the app.
+    """
+    from ..api.playbooks import scanner as playbook_scanner
+    from ..api.roles import scanner as role_scanner
+    from ..api.inventory import parser as inventory_parser
+    from ..api.inventory import set_parser
+    from ..core.inventory_parser import InventoryParser
+    from ..config import get_settings
+
+    if playbook_scanner is None or role_scanner is None:
+        raise HTTPException(status_code=500, detail="Scanners are not initialized")
+
+    try:
+        # Refresh playbooks and roles in-place.
+        playbook_scanner.refresh()
+        role_scanner.refresh()
+
+        # Recreate inventory parser so hosts/groups are refreshed in both local and remote modes.
+        env_settings = get_settings()
+        remote_exec = getattr(playbook_scanner, "remote_executor", None)
+        refreshed_parser = InventoryParser(env_settings.inventory_path, remote_executor=remote_exec)
+        set_parser(refreshed_parser)
+
+        ui_settings = settings_manager.get()
+        mode = ui_settings.execution_mode if ui_settings.execution_mode else "local"
+
+        return {
+            "success": True,
+            "message": "Scan completed",
+            "mode": mode,
+            "playbooks_found": len(playbook_scanner.playbooks),
+            "roles_found": len(role_scanner.roles),
+            "hosts_found": len(refreshed_parser.hosts),
+            "groups_found": len(refreshed_parser.groups),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Scan failed: {str(e)}")
+
+
 @router.post("/reset")
 async def reset_settings(user: str = Depends(get_current_user)) -> Dict[str, Any]:
     """

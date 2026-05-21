@@ -820,15 +820,24 @@ async function createPlaybook() {
         bootstrap.Modal.getInstance(document.getElementById('createPlaybookModal')).hide();
         
         // Show success message
-        showToast(`Playbook '${data.name}' created successfully`, 'success');
-        
-        // Refresh playbooks list
-        await refreshPlaybooks();
-        
-        // Navigate to new playbook
-        setTimeout(() => {
-            window.location.href = `/playbook/${encodeURIComponent(data.name)}`;
-        }, 500);
+        if (typeof showActionDialog === 'function') {
+            showActionDialog({
+                title: 'Playbook Added',
+                message: `Playbook <strong>${escapeHtml(data.name)}</strong> created successfully.`,
+                okText: 'Open Playbook',
+                closeText: 'Close',
+                onOk: async () => {
+                    await refreshPlaybooks();
+                    window.location.href = `/playbook/${encodeURIComponent(data.name)}`;
+                }
+            });
+        } else {
+            showToast(`Playbook '${data.name}' created successfully`, 'success');
+            await refreshPlaybooks();
+            setTimeout(() => {
+                window.location.href = `/playbook/${encodeURIComponent(data.name)}`;
+            }, 500);
+        }
         
     } catch (error) {
         errorDiv.textContent = error.message;
@@ -878,15 +887,24 @@ async function createRole() {
         bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
         
         // Show success message
-        showToast(`Role '${data.name}' created successfully`, 'success');
-        
-        // Refresh roles list
-        await refreshRoles();
-        
-        // Navigate to new role
-        setTimeout(() => {
-            window.location.href = `/role/${encodeURIComponent(data.name)}`;
-        }, 500);
+        if (typeof showActionDialog === 'function') {
+            showActionDialog({
+                title: 'Role Added',
+                message: `Role <strong>${escapeHtml(data.name)}</strong> created successfully.`,
+                okText: 'Open Role',
+                closeText: 'Close',
+                onOk: async () => {
+                    await refreshRoles();
+                    window.location.href = `/role/${encodeURIComponent(data.name)}`;
+                }
+            });
+        } else {
+            showToast(`Role '${data.name}' created successfully`, 'success');
+            await refreshRoles();
+            setTimeout(() => {
+                window.location.href = `/role/${encodeURIComponent(data.name)}`;
+            }, 500);
+        }
         
     } catch (error) {
         errorDiv.textContent = error.message;

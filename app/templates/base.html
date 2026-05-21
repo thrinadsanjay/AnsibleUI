@@ -189,6 +189,7 @@
             <div class="sidebar-content" id="sidebar-playbooks">
                 <!-- Quick Filters -->
                 <div class="sidebar-section sidebar-filters">
+                    <div class="filter-row">
                     <div class="filter-chips">
                         <button class="filter-chip active" data-filter="all" onclick="filterItems('all')" title="All Items">
                             <i class="bi bi-grid-3x3-gap"></i>
@@ -199,6 +200,10 @@
                         <button class="filter-chip" data-filter="favorites" onclick="filterItems('favorites')" title="Favorites">
                             <i class="bi bi-star-fill"></i>
                         </button>
+                    </div>
+                    <button class="filter-chip scan-chip" onclick="forceScanPlaybooks()" title="Scan playbooks and roles now">
+                        <i class="bi bi-arrow-repeat"></i>
+                    </button>
                     </div>
                 </div>
                 
@@ -226,6 +231,7 @@
             <div class="sidebar-content" id="sidebar-roles" style="display: none;">
                 <!-- Quick Filters -->
                 <div class="sidebar-section sidebar-filters">
+                    <div class="filter-row">
                     <div class="filter-chips">
                         <button class="filter-chip active" data-filter="all" onclick="filterItems('all')" title="All Items">
                             <i class="bi bi-grid-3x3-gap"></i>
@@ -236,6 +242,10 @@
                         <button class="filter-chip" data-filter="favorites" onclick="filterItems('favorites')" title="Favorites">
                             <i class="bi bi-star-fill"></i>
                         </button>
+                    </div>
+                    <button class="filter-chip scan-chip" onclick="forceScanPlaybooks()" title="Scan playbooks and roles now">
+                        <i class="bi bi-arrow-repeat"></i>
+                    </button>
                     </div>
                 </div>
                 
@@ -323,6 +333,40 @@
                 <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
             </div>
             <div class="toast-body" id="toast-body"></div>
+        </div>
+    </div>
+
+    <!-- Global Action Modal -->
+    <div class="modal fade" id="actionAckModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="actionAckTitle">Action Completed</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="actionAckBody"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="actionAckCloseBtn">Close</button>
+                    <button type="button" class="btn btn-primary" id="actionAckOkBtn">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Confirm Modal -->
+    <div class="modal fade" id="actionConfirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="actionConfirmTitle">Please Confirm</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="actionConfirmBody"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="actionConfirmCancelBtn">Cancel</button>
+                    <button type="button" class="btn btn-danger" id="actionConfirmYesBtn">Yes</button>
+                </div>
+            </div>
         </div>
     </div>
     

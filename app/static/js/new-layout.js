@@ -69,6 +69,142 @@ function setupKeyboardShortcuts() {
     });
 }
 
+if (typeof window.showToast !== 'function') {
+    window.showToast = function(message, type = 'info') {
+        const toastEl = document.getElementById('notification-toast');
+        if (!toastEl) {
+            return;
+        }
+
+        const toastTitle = document.getElementById('toast-title');
+        const toastBody = document.getElementById('toast-body');
+        const toastIcon = document.getElementById('toast-icon');
+
+        if (toastBody) {
+            toastBody.textContent = message;
+        }
+
+        if (toastTitle && toastIcon) {
+            if (type === 'success') {
+                toastIcon.className = 'bi bi-check-circle-fill me-2 text-success';
+                toastTitle.textContent = 'Success';
+            } else if (type === 'error') {
+                toastIcon.className = 'bi bi-x-circle-fill me-2 text-danger';
+                toastTitle.textContent = 'Error';
+            } else if (type === 'warning') {
+                toastIcon.className = 'bi bi-exclamation-triangle-fill me-2 text-warning';
+                toastTitle.textContent = 'Warning';
+            } else {
+                toastIcon.className = 'bi bi-info-circle-fill me-2 text-info';
+                toastTitle.textContent = 'Info';
+            }
+        }
+
+        bootstrap.Toast.getOrCreateInstance(toastEl, { autohide: true, delay: 4000 }).show();
+    };
+}
+
+if (typeof window.showLoading !== 'function') {
+    window.showLoading = function(message = 'Loading...') {
+        const overlay = document.getElementById('loading-overlay');
+        const messageEl = document.getElementById('loading-message');
+        if (!overlay) {
+            return;
+        }
+        if (messageEl) {
+            messageEl.textContent = message;
+        }
+        overlay.style.display = 'flex';
+    };
+}
+
+if (typeof window.hideLoading !== 'function') {
+    window.hideLoading = function() {
+        const overlay = document.getElementById('loading-overlay');
+        if (overlay) {
+            overlay.style.display = 'none';
+        }
+    };
+}
+
+// ============================================================
+// Global Dialog Helpers
+// ============================================================
+
+function showActionDialog({ title = 'Completed', message = '', okText = 'OK', closeText = 'Close', onOk = null }) {
+    const modalEl = document.getElementById('actionAckModal');
+    if (!modalEl) {
+        if (typeof onOk === 'function') onOk();
+        return;
+    }
+
+    document.getElementById('actionAckTitle').textContent = title;
+    document.getElementById('actionAckBody').innerHTML = message;
+    document.getElementById('actionAckOkBtn').textContent = okText;
+    document.getElementById('actionAckCloseBtn').textContent = closeText;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const okBtn = document.getElementById('actionAckOkBtn');
+
+    okBtn.onclick = () => {
+        modal.hide();
+        if (typeof onOk === 'function') onOk();
+    };
+
+    modal.show();
+}
+
+function showConfirmDialog({ title = 'Please Confirm', message = '', yesText = 'Yes', cancelText = 'Cancel', onYes = null }) {
+    const modalEl = document.getElementById('actionConfirmModal');
+    if (!modalEl) {
+        const answer = window.confirm(message || title);
+        if (answer && typeof onYes === 'function') onYes();
+        return;
+    }
+
+    document.getElementById('actionConfirmTitle').textContent = title;
+    document.getElementById('actionConfirmBody').innerHTML = message;
+    document.getElementById('actionConfirmYesBtn').textContent = yesText;
+    document.getElementById('actionConfirmCancelBtn').textContent = cancelText;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const yesBtn = document.getElementById('actionConfirmYesBtn');
+
+    yesBtn.onclick = () => {
+        modal.hide();
+        if (typeof onYes === 'function') onYes();
+    };
+
+    modal.show();
+}
+
+async function forceScanPlaybooks() {
+    showLoading('Scanning playbooks, roles, and inventory...');
+    try {
+        const response = await fetch('/api/settings/scan', { method: 'POST' });
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            const msg = result.detail || result.message || 'Scan failed';
+            showActionDialog({ title: 'Scan Failed', message: msg, okText: 'OK' });
+            return;
+        }
+
+        if (typeof loadApplications === 'function') await loadApplications();
+        if (typeof loadRoles === 'function') await loadRoles();
+
+        showActionDialog({
+            title: 'Scan Completed',
+            message: `Mode: <strong>${result.mode}</strong><br>Playbooks: <strong>${result.playbooks_found}</strong><br>Roles: <strong>${result.roles_found}</strong><br>Hosts: <strong>${result.hosts_found}</strong>`,
+            okText: 'OK'
+        });
+    } catch (error) {
+        showActionDialog({ title: 'Scan Error', message: error.message || 'Failed to scan', okText: 'OK' });
+    } finally {
+        hideLoading();
+    }
+}
+
 // ============================================================
 // Theme Toggle
 // ============================================================
@@ -621,7 +757,15 @@ async function createApplication() {
         const data = await response.json();
         
         if (response.ok) {
-            showToast('Application created successfully', 'success');
+            if (typeof showActionDialog === 'function') {
+                showActionDialog({
+                    title: 'Application Added',
+                    message: `Application <strong>${name}</strong> created successfully.`,
+                    okText: 'OK'
+                });
+            } else {
+                showToast('Application created successfully', 'success');
+            }
             const modalEl = document.getElementById('addApplicationModal');
             const modal = bootstrap.Modal.getInstance(modalEl);
             if (modal) modal.hide();

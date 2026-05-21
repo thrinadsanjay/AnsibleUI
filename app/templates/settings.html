@@ -773,6 +773,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 let _notificationsLoaded = false;
+let _loadedSettings = null;
 function _lazyLoadNotifications() {
     if (!_notificationsLoaded) { loadNotificationSettings(); _notificationsLoaded = true; }
 }
@@ -823,6 +824,7 @@ function toggleKeycloakSecret() {
 async function loadSettings() {
     try {
         const s = await fetch('/api/settings').then(r => r.json());
+        _loadedSettings = s;
         const g = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
         const c = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
 
@@ -931,6 +933,7 @@ async function saveSettings(applyImmediately = false) {
     const kcPw = g('keycloak_admin_password');
     if (kcPw && kcPw !== '********') settings.keycloak_admin_password = kcPw;
 
+    let showProgress = false;
     try {
         const r = await fetch('/api/settings', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(settings) });
         const result = await r.json();
@@ -938,25 +941,51 @@ async function saveSettings(applyImmediately = false) {
             showToast(result.detail || 'Error saving settings', 'error');
             return false;
         }
+
+      const modeChanged = (_loadedSettings?.execution_mode || 'local') !== settings.execution_mode;
+      const connChanged = String(_loadedSettings?.remote_connection_id || '') !== String(settings.remote_connection_id || '');
+      const shouldAutoApply = !!(modeChanged || connChanged);
+
+      showProgress = !!(applyImmediately || shouldAutoApply);
+      if (showProgress) {
+        showLoading('Applying settings and scanning playbooks...');
+      }
         
-        if (applyImmediately) {
+      if (applyImmediately || shouldAutoApply) {
             const applyResp = await fetch('/api/settings/apply', { method:'POST' });
             const applyResult = await applyResp.json();
             if (applyResult.success) {
-                showToast(`Settings applied! Mode: ${applyResult.current_mode}. Found ${applyResult.playbooks_found} playbooks, ${applyResult.roles_found} roles.`, 'success');
-                setTimeout(() => location.reload(), 1500);
+          const autoApplyNote = shouldAutoApply && !applyImmediately
+            ? '<br><small class="text-muted">Mode/server change detected, so settings were applied automatically.</small>'
+            : '';
+          showActionDialog({
+            title: 'Settings Saved',
+            message: `Mode: <strong>${applyResult.current_mode}</strong><br>Playbooks: <strong>${applyResult.playbooks_found}</strong><br>Roles: <strong>${applyResult.roles_found}</strong>${autoApplyNote}<br><br>Click OK to reload this page.`,
+            okText: 'OK',
+            closeText: 'Close',
+            onOk: () => window.location.reload()
+          });
             } else {
                 showToast(`Settings saved but apply failed: ${applyResult.message}`, 'warning');
             }
         } else {
-            showToast('Settings saved! Click "Save & Apply" to activate.', 'success');
+        showActionDialog({
+          title: 'Settings Saved',
+          message: 'Settings were saved successfully.<br><br>Click OK to reload this page.',
+          okText: 'OK',
+          closeText: 'Close',
+          onOk: () => window.location.reload()
+        });
         }
-        
-        loadSettings();
+
         return true;
     } catch(e) { 
         showToast('Error saving settings: ' + e.message, 'error');
         return false;
+    } finally {
+      if (showProgress) {
+        hideLoading();
+      }
     }
 }
 
@@ -987,12 +1016,30 @@ async function testConnection() {
 }
 
 async function resetSettings() {
-    if (!confirm('Reset all settings to defaults?')) return;
-    try {
+  showConfirmDialog({
+    title: 'Reset Settings',
+    message: 'Reset all settings to defaults?',
+    yesText: 'Yes, Reset',
+    cancelText: 'Cancel',
+    onYes: async () => {
+      try {
         const r = await fetch('/api/settings/reset', { method:'POST' });
-        if (r.ok) { showToast('Settings reset', 'success'); loadSettings(); }
-        else        showToast('Error resetting settings', 'error');
-    } catch(e) { showToast('Error', 'error'); }
+        if (r.ok) {
+          showActionDialog({
+            title: 'Settings Reset',
+            message: 'Defaults restored. Click OK to reload this page.',
+            okText: 'OK',
+            closeText: 'Close',
+            onOk: () => window.location.reload()
+          });
+        } else {
+          showToast('Error resetting settings', 'error');
+        }
+      } catch(e) {
+        showToast('Error', 'error');
+      }
+    }
+  });
 }
 
 async function testKeycloakConnection() {
@@ -1099,12 +1146,26 @@ async function loadBackups() {
 }
 
 async function restoreBackup(name) {
-    if (!confirm(`Restore backup "${name}"?`)) return;
-    try {
+  showConfirmDialog({
+    title: 'Restore Playbook Backup',
+    message: `Restore backup <strong>${esc(name)}</strong>?`,
+    yesText: 'Yes, Restore',
+    cancelText: 'Cancel',
+    onYes: async () => {
+      try {
         const r = await fetch(`/api/playbooks/backups/${encodeURIComponent(name)}/restore`, { method:'POST' });
-        if (r.ok) { showToast('Playbook restored', 'success'); loadBackups(); }
-        else { const e = await r.json(); showToast('Restore failed: ' + (e.detail || ''), 'error'); }
-    } catch(e) { showToast(e.message, 'error'); }
+        if (r.ok) {
+          showActionDialog({ title: 'Backup Restored', message: 'Playbook backup restored successfully.', okText: 'OK' });
+          loadBackups();
+        } else {
+          const e = await r.json();
+          showToast('Restore failed: ' + (e.detail || ''), 'error');
+        }
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    }
+  });
 }
 
 function esc(s) {
@@ -1488,7 +1549,11 @@ async function saveServer() {
     if (response.ok) {
       const result = await response.json();
       bootstrap.Modal.getInstance(document.getElementById('saveConnectionModal')).hide();
-      showToast(editId ? 'Server updated' : 'Server saved', 'success');
+      showActionDialog({
+        title: editId ? 'Server Updated' : 'Server Added',
+        message: `${esc(name)} was ${editId ? 'updated' : 'saved'} successfully.`,
+        okText: 'OK'
+      });
       await loadSavedConnections();
       // Auto-select the newly created server
       if (!editId && result.connection?.id) {
@@ -1598,7 +1663,11 @@ async function saveProxy() {
     }
     bootstrap.Modal.getInstance(document.getElementById('saveProxyModal')).hide();
     await loadSavedProxies();
-    showToast(editId ? 'Proxy updated' : 'Proxy saved', 'success');
+    showActionDialog({
+      title: editId ? 'Proxy Updated' : 'Proxy Added',
+      message: `${esc(name)} was ${editId ? 'updated' : 'saved'} successfully.`,
+      okText: 'OK'
+    });
   } catch(e) {
     showToast('Error saving proxy: ' + e.message, 'error');
   }
