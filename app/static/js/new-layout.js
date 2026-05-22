@@ -22,7 +22,11 @@ const AppState = {
         recent: []
     },
     activePage: '',
-    activeItem: ''
+    activeItem: '',
+    bulkClassify: {
+        currentGroupName: null,
+        currentGroupPlaybooks: []
+    }
 };
 
 // ============================================================
@@ -304,6 +308,18 @@ function filterItems(filter) {
 }
 
 function applyFilter() {
+    if (AppState.view === 'playbooks') {
+        // Re-render playbook groups so badges/counts reflect filtered playbooks only.
+        loadApplications();
+        return;
+    }
+
+    if (AppState.view === 'roles') {
+        // Re-render roles so empty-state messages are accurate for current filter.
+        loadRoles();
+        return;
+    }
+
     const listId = AppState.view === 'playbooks' ? 'applications-list' : 'roles-list';
     const items = document.querySelectorAll(`#${listId} .menu-item`);
     
@@ -378,6 +394,50 @@ async function loadApplications() {
         // Fetch playbooks
         const playbooksResponse = await fetch('/api/playbooks');
         const playbooks = await playbooksResponse.json();
+
+        // Hydrate app mapping from RBAC app assignments.
+        const appByPlaybook = new Map();
+        apps.forEach(app => {
+            const assignedPlaybooks = Array.isArray(app.playbooks) ? app.playbooks : [];
+            assignedPlaybooks.forEach(playbookName => {
+                appByPlaybook.set(playbookName, {
+                    id: app.id,
+                    name: app.name,
+                    display_name: app.display_name || app.name
+                });
+            });
+        });
+
+        playbooks.forEach(playbook => {
+            const assignment = appByPlaybook.get(playbook.name);
+            if (assignment) {
+                playbook.app_id = assignment.id;
+                playbook.app_name = assignment.name;
+                playbook.app_display_name = assignment.display_name;
+            }
+        });
+
+        // Apply custom user-assigned tags first.
+        try {
+            const tagsMapResponse = await fetch('/api/rbac/playbooks/tags-map');
+            if (tagsMapResponse.ok) {
+                const tagsPayload = await tagsMapResponse.json();
+                const tagsMap = tagsPayload.tags || {};
+                playbooks.forEach(playbook => {
+                    if (Array.isArray(tagsMap[playbook.name])) {
+                        playbook.tags = [...tagsMap[playbook.name]];
+                    }
+                });
+            }
+        } catch (error) {
+            console.warn('Unable to load custom playbook tags map:', error);
+        }
+
+        // Tags mode also reads detected Ansible tags from playbook metadata.
+        if (AppState.grouping === 'tags') {
+            await enrichPlaybooksWithTags(playbooks);
+        }
+
         AppState.data.playbooks = playbooks;
         
         // Group playbooks based on current grouping mode
@@ -390,6 +450,25 @@ async function loadApplications() {
         console.error('Error loading applications:', error);
         container.innerHTML = '<li class="loading-item text-danger"><i class="bi bi-exclamation-circle me-2"></i>Error loading</li>';
     }
+}
+
+async function enrichPlaybooksWithTags(playbooks) {
+    const tasks = playbooks.map(async (playbook) => {
+        try {
+            const response = await fetch(`/api/playbooks/${encodeURIComponent(playbook.name)}/metadata`);
+            if (!response.ok) {
+                return;
+            }
+            const metadata = await response.json();
+            const detectedTags = Array.isArray(metadata.tags) ? metadata.tags : [];
+            const existingTags = Array.isArray(playbook.tags) ? playbook.tags : [];
+            playbook.tags = Array.from(new Set([...existingTags, ...detectedTags]));
+        } catch (error) {
+            console.warn(`Unable to load tags for playbook ${playbook.name}:`, error);
+        }
+    });
+
+    await Promise.all(tasks);
 }
 
 function groupPlaybooks(playbooks, apps) {
@@ -407,7 +486,7 @@ function groupPlaybooks(playbooks, apps) {
         });
         
         playbooks.forEach(p => {
-            const app = apps.find(a => a.id === p.app_id);
+            const app = apps.find(a => a.id === p.app_id) || apps.find(a => a.name === p.app_name);
             const groupName = app ? app.name : 'Uncategorized';
             
             if (!groups[groupName]) {
@@ -511,9 +590,29 @@ function extractTeam(name) {
 
 function renderGroupedPlaybooks(groups, container) {
     let html = '';
-    
-    Object.keys(groups).forEach(groupName => {
-        const group = groups[groupName];
+
+    const matchesPlaybookFilter = (playbookName) => {
+        if (AppState.filter === 'recent') {
+            return isRecentItem('playbook', playbookName) || isRecentItem('playbooks', playbookName);
+        }
+        if (AppState.filter === 'favorites') {
+            return isFavoriteItem('playbook', playbookName) || isFavoriteItem('playbooks', playbookName);
+        }
+        return true;
+    };
+
+    const visibleGroups = Object.keys(groups).map(groupName => {
+        const group = groups[groupName] || {};
+        const playbooks = Array.isArray(group.playbooks) ? group.playbooks : [];
+        const filteredPlaybooks = playbooks.filter(p => matchesPlaybookFilter(p.name));
+        return {
+            groupName,
+            group,
+            playbooks: filteredPlaybooks
+        };
+    }).filter(item => item.playbooks.length > 0);
+
+    visibleGroups.forEach(({ groupName, group, playbooks }) => {
         const groupId = groupName.replace(/\s+/g, '-').toLowerCase();
         
         html += `
@@ -521,15 +620,15 @@ function renderGroupedPlaybooks(groups, container) {
                 <div class="menu-item collapsible" onclick="toggleGroup(event, '${groupId}')">
                     <i class="bi ${group.icon}" style="color: ${group.color}"></i>
                     <span class="item-text">${groupName}</span>
-                    <span class="item-badge">${group.playbooks.length}</span>
+                    <span class="item-badge">${playbooks.length}</span>
                     <i class="bi bi-chevron-down section-arrow"></i>
                 </div>
                 <ul class="sidebar-menu" id="group-${groupId}" style="display: none;">
-                    ${group.playbooks.map(p => `
+                    ${playbooks.map(p => `
                         <li>
-                            <a href="/playbook/${p.name}" class="menu-item menu-item-nested ${AppState.activeItem === p.name ? 'active' : ''}" 
+                                     <a href="/playbook/${encodeURIComponent(p.name)}" class="menu-item menu-item-nested ${AppState.activeItem === p.name ? 'active' : ''}" 
                                data-name="${p.name}"
-                               onclick="navigate(event, '/playbook/${p.name}')">
+                                         onclick="navigate(event, '/playbook/${encodeURIComponent(p.name)}')">
                                 <i class="bi bi-play-circle"></i>
                                 <span class="item-text">${p.name}</span>
                                 <button class="favorite-btn ${isFavoritePlaybook(p.name) ? 'active' : ''}" 
@@ -544,8 +643,15 @@ function renderGroupedPlaybooks(groups, container) {
             </li>
         `;
     });
-    
-    container.innerHTML = html || '<li class="loading-item"><i class="bi bi-inbox me-2"></i>No playbooks found</li>';
+
+    let emptyMessage = 'No playbooks found';
+    if (AppState.filter === 'recent') {
+        emptyMessage = 'No recent playbooks';
+    } else if (AppState.filter === 'favorites') {
+        emptyMessage = 'No favorite playbooks';
+    }
+
+    container.innerHTML = html || `<li class="loading-item"><i class="bi bi-inbox me-2"></i>${emptyMessage}</li>`;
     
     // Auto-expand if on a playbook page
     if (AppState.activePage === 'playbook' && AppState.activeItem) {
@@ -559,6 +665,24 @@ function renderGroupedPlaybooks(groups, container) {
                         groupHeader.click();
                     }
                 }
+            }
+        }, 100);
+    } else {
+        // Outside playbook detail pages, auto-open the first useful group so panel does not appear blank.
+        setTimeout(() => {
+            const groupsList = Array.from(container.querySelectorAll('ul[id^="group-"]'));
+            const firstWithItems = groupsList.find(groupEl => {
+                const badge = groupEl.parentElement?.querySelector('.item-badge');
+                const count = Number(badge?.textContent || '0');
+                return Number.isFinite(count) && count > 0;
+            });
+
+            const target = firstWithItems || groupsList[0];
+            if (!target) return;
+
+            const header = target.parentElement?.querySelector('.menu-item.collapsible');
+            if (header && target.style.display === 'none') {
+                header.click();
             }
         }, 100);
     }
@@ -596,15 +720,37 @@ async function loadRoles() {
         const response = await fetch('/api/roles');
         const roles = await response.json();
         AppState.data.roles = roles;
-        
-        if (roles.length === 0) {
+
+        if (!roles.length) {
             container.innerHTML = '<li class="loading-item"><i class="bi bi-inbox me-2"></i>No roles found</li>';
             return;
         }
+
+        const filteredRoles = roles.filter(role => {
+            if (AppState.filter === 'recent') {
+                return isRecentItem('role', role.name) || isRecentItem('roles', role.name);
+            }
+            if (AppState.filter === 'favorites') {
+                return isFavoriteItem('role', role.name) || isFavoriteItem('roles', role.name);
+            }
+            return true;
+        });
+
+        if (!filteredRoles.length) {
+            let emptyMessage = 'No roles found';
+            if (AppState.filter === 'recent') {
+                emptyMessage = 'No recent roles';
+            } else if (AppState.filter === 'favorites') {
+                emptyMessage = 'No favorite roles';
+            }
+            container.innerHTML = `<li class="loading-item"><i class="bi bi-inbox me-2"></i>${emptyMessage}</li>`;
+            return;
+        }
         
-        const html = roles.map(role => `
+        const html = filteredRoles.map(role => `
             <li>
                 <a href="/role/${role.name}" class="menu-item ${AppState.activeItem === role.name ? 'active' : ''}" 
+                   data-name="${role.name}"
                    onclick="navigate(event, '/role/${role.name}')">
                     <i class="bi bi-puzzle"></i>
                     <span class="item-text">${role.name}</span>
@@ -680,6 +826,9 @@ async function toggleFavorite(event, type, name) {
     
     // Save to localStorage
     localStorage.setItem('favorites', JSON.stringify(AppState.data.favorites));
+
+    // Keep current filter views in sync (e.g., hide item immediately in favorites view)
+    applyFilter();
 }
 
 // ============================================================
@@ -728,6 +877,302 @@ function showAddApplicationModal() {
     
     modal.show();
     logAction('application_modal_opened');
+}
+
+function showCreatePlaybookModal() {
+    const modalEl = document.getElementById('createPlaybookModal');
+    const form = document.getElementById('createPlaybookForm');
+    const errorDiv = document.getElementById('create-playbook-error');
+
+    if (form) {
+        form.reset();
+    }
+    if (errorDiv) {
+        errorDiv.classList.add('d-none');
+    }
+
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    logAction('playbook_modal_opened');
+}
+
+async function showBulkClassifyModal() {
+    const modalEl = document.getElementById('bulkClassifyModal');
+    const appSelect = document.getElementById('bulk-classify-app');
+    const listEl = document.getElementById('bulk-classify-list');
+    const searchEl = document.getElementById('bulk-classify-search');
+    const tagsEl = document.getElementById('bulk-classify-tags');
+    const selectAllEl = document.getElementById('bulk-classify-select-all');
+    const currentGroupOnlyEl = document.getElementById('bulk-classify-current-group');
+    const groupHintEl = document.getElementById('bulk-classify-group-hint');
+    const errorEl = document.getElementById('bulk-classify-error');
+    const statusEl = document.getElementById('bulk-classify-status');
+
+    if (!modalEl || !appSelect || !listEl) return;
+
+    if (searchEl) searchEl.value = '';
+    if (tagsEl) tagsEl.value = '';
+    if (selectAllEl) selectAllEl.checked = false;
+    if (currentGroupOnlyEl) currentGroupOnlyEl.checked = false;
+    if (groupHintEl) groupHintEl.textContent = '';
+    if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('d-none');
+    }
+    if (statusEl) statusEl.textContent = 'Loading playbooks and app mappings...';
+
+    try {
+        const [appsRes, playbooksRes, tagsRes] = await Promise.all([
+            fetch('/api/rbac/apps'),
+            fetch('/api/playbooks'),
+            fetch('/api/rbac/playbooks/tags-map')
+        ]);
+
+        if (!appsRes.ok || !playbooksRes.ok || !tagsRes.ok) {
+            throw new Error('Failed to load mapping data');
+        }
+
+        const appsPayload = await appsRes.json();
+        const playbooks = await playbooksRes.json();
+        const tagsPayload = await tagsRes.json();
+
+        const apps = Array.isArray(appsPayload.apps) ? appsPayload.apps : [];
+        const tagsMap = tagsPayload.tags || {};
+
+        const appByPlaybook = new Map();
+        apps.forEach(app => {
+            const assignedPlaybooks = Array.isArray(app.playbooks) ? app.playbooks : [];
+            assignedPlaybooks.forEach(name => {
+                appByPlaybook.set(name, app.display_name || app.name);
+            });
+        });
+
+        appSelect.innerHTML = apps.map(app => {
+            const label = escapeText(app.display_name || app.name);
+            const value = escapeAttr(app.name);
+            return `<option value="${value}">${label}</option>`;
+        }).join('');
+
+        if (!appSelect.value && apps.length > 0) {
+            appSelect.value = apps[0].name;
+        }
+
+        if (!playbooks.length) {
+            listEl.innerHTML = '<div class="list-group-item text-muted">No playbooks found</div>';
+            if (statusEl) statusEl.textContent = 'No playbooks found';
+        } else {
+            listEl.innerHTML = playbooks.map(pb => {
+                const name = String(pb.name || '');
+                const appLabel = appByPlaybook.get(name) || 'Uncategorized';
+                const tags = Array.isArray(tagsMap[name]) ? tagsMap[name] : [];
+                const tagsText = tags.length ? tags.join(', ') : 'No custom tags';
+                const safeName = escapeText(name);
+                const safeAttr = escapeAttr(name);
+                return `
+                    <label class="list-group-item d-flex align-items-start gap-2" data-playbook-item="1" data-playbook-name="${safeAttr}">
+                        <input class="form-check-input mt-1 bulk-playbook-check" type="checkbox" value="${safeAttr}">
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold">${safeName}</div>
+                            <div class="small text-muted">App: ${escapeText(appLabel)} | Tags: ${escapeText(tagsText)}</div>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+            if (statusEl) statusEl.textContent = `${playbooks.length} playbooks available`;
+
+            const currentGroup = detectCurrentSidebarGroup();
+            AppState.bulkClassify.currentGroupName = currentGroup?.name || null;
+            AppState.bulkClassify.currentGroupPlaybooks = currentGroup?.playbooks || [];
+
+            if (currentGroupOnlyEl && AppState.bulkClassify.currentGroupPlaybooks.length > 0) {
+                currentGroupOnlyEl.checked = true;
+                if (groupHintEl) {
+                    groupHintEl.textContent = `Scope detected: ${AppState.bulkClassify.currentGroupName} (${AppState.bulkClassify.currentGroupPlaybooks.length} playbook(s))`;
+                }
+                filterBulkClassifyList();
+            } else if (groupHintEl) {
+                groupHintEl.textContent = 'No active sidebar group detected. Showing all playbooks.';
+            }
+        }
+    } catch (error) {
+        console.error('Error loading bulk mapping data:', error);
+        if (statusEl) statusEl.textContent = '';
+        if (errorEl) {
+            errorEl.textContent = error.message || 'Failed to load data';
+            errorEl.classList.remove('d-none');
+        }
+    }
+
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}
+
+function filterBulkClassifyList() {
+    const query = (document.getElementById('bulk-classify-search')?.value || '').toLowerCase();
+    const currentGroupOnly = Boolean(document.getElementById('bulk-classify-current-group')?.checked);
+    const currentGroupSet = new Set(AppState.bulkClassify.currentGroupPlaybooks || []);
+    const items = document.querySelectorAll('#bulk-classify-list [data-playbook-item="1"]');
+
+    items.forEach(item => {
+        const originalName = item.getAttribute('data-playbook-name') || '';
+        const name = originalName.toLowerCase();
+        const matchesSearch = name.includes(query);
+        const matchesScope = !currentGroupOnly || currentGroupSet.has(originalName);
+        item.style.display = (matchesSearch && matchesScope) ? '' : 'none';
+    });
+}
+
+function toggleBulkClassifySelectAll(checked) {
+    const items = document.querySelectorAll('#bulk-classify-list [data-playbook-item="1"]');
+    items.forEach(item => {
+        if (item.style.display === 'none') return;
+        const checkbox = item.querySelector('.bulk-playbook-check');
+        if (checkbox) checkbox.checked = checked;
+    });
+}
+
+function detectCurrentSidebarGroup() {
+    const activePlaybook = document.querySelector('#applications-list .menu-item.menu-item-nested.active');
+    let groupList = null;
+
+    if (activePlaybook) {
+        groupList = activePlaybook.closest('ul[id^="group-"]');
+    }
+
+    if (!groupList) {
+        const visibleGroupLists = Array.from(document.querySelectorAll('#applications-list ul[id^="group-"]')).filter(el => {
+            const display = (el.style.display || '').toLowerCase();
+            return display !== 'none';
+        });
+        groupList = visibleGroupLists.length ? visibleGroupLists[0] : null;
+    }
+
+    if (!groupList) {
+        return null;
+    }
+
+    const parentLi = groupList.closest('li');
+    const headerText = parentLi?.querySelector('.menu-item.collapsible .item-text')?.textContent?.trim();
+
+    const playbooks = Array.from(groupList.querySelectorAll('.menu-item.menu-item-nested[data-name]'))
+        .map(link => link.getAttribute('data-name'))
+        .filter(Boolean);
+
+    return {
+        name: headerText || 'Current Group',
+        playbooks
+    };
+}
+
+async function applyBulkClassification() {
+    const appName = document.getElementById('bulk-classify-app')?.value;
+    const tagsRaw = document.getElementById('bulk-classify-tags')?.value || '';
+    const errorEl = document.getElementById('bulk-classify-error');
+    const statusEl = document.getElementById('bulk-classify-status');
+    const modalEl = document.getElementById('bulkClassifyModal');
+
+    const selectedPlaybooks = Array.from(document.querySelectorAll('#bulk-classify-list .bulk-playbook-check:checked'))
+        .map(cb => cb.value)
+        .filter(Boolean);
+
+    if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('d-none');
+    }
+
+    if (!selectedPlaybooks.length) {
+        if (errorEl) {
+            errorEl.textContent = 'Select at least one playbook.';
+            errorEl.classList.remove('d-none');
+        }
+        return;
+    }
+
+    if (!appName) {
+        if (errorEl) {
+            errorEl.textContent = 'Choose an application.';
+            errorEl.classList.remove('d-none');
+        }
+        return;
+    }
+
+    const tags = tagsRaw
+        .split(',')
+        .map(tag => tag.trim())
+        .filter(tag => tag.length > 0);
+
+    if (statusEl) statusEl.textContent = `Applying mapping to ${selectedPlaybooks.length} playbook(s)...`;
+
+    try {
+        showLoading('Applying bulk playbook mapping...');
+
+        const assignRes = await fetch('/api/rbac/playbooks/assign-app', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                app_name: appName,
+                playbook_names: selectedPlaybooks
+            })
+        });
+
+        if (!assignRes.ok) {
+            const err = await assignRes.json().catch(() => ({}));
+            throw new Error(err.detail || 'Failed to assign application');
+        }
+
+        const tagResults = await Promise.allSettled(selectedPlaybooks.map(name => {
+            return fetch(`/api/rbac/playbooks/${encodeURIComponent(name)}/tags`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tags })
+            }).then(async res => {
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `Failed to update tags for ${name}`);
+                }
+                return res;
+            });
+        }));
+
+        const failed = tagResults.filter(r => r.status === 'rejected');
+        if (failed.length > 0) {
+            throw new Error(`Application assigned, but ${failed.length} tag update(s) failed.`);
+        }
+
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+
+        showActionDialog({
+            title: 'Bulk Mapping Updated',
+            message: `${selectedPlaybooks.length} playbook(s) mapped to <strong>${escapeText(appName)}</strong> with tags: <strong>${escapeText(tags.join(', ') || 'none')}</strong>.`,
+            okText: 'OK'
+        });
+
+        await loadApplications();
+    } catch (error) {
+        console.error('Error applying bulk mapping:', error);
+        if (errorEl) {
+            errorEl.textContent = error.message || 'Failed to apply mapping';
+            errorEl.classList.remove('d-none');
+        }
+    } finally {
+        hideLoading();
+        if (statusEl) statusEl.textContent = '';
+    }
+}
+
+function escapeText(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeAttr(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
 }
 
 async function createApplication() {
@@ -791,10 +1236,128 @@ async function createApplication() {
 }
 
 function showAddRoleModal() {
-    const modal = bootstrap.Modal.getInstance(document.getElementById('createRoleModal'));
-    if (modal) {
-        modal.show();
-        logAction('role_modal_opened');
+    const modalEl = document.getElementById('createRoleModal');
+    const form = document.getElementById('createRoleForm');
+    const errorDiv = document.getElementById('create-role-error');
+
+    if (form) {
+        form.reset();
+    }
+    if (errorDiv) {
+        errorDiv.classList.add('d-none');
+    }
+
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    logAction('role_modal_opened');
+}
+
+function showError(elementId, message) {
+    const el = document.getElementById(elementId);
+    if (!el) {
+        showToast(message, 'error');
+        return;
+    }
+    el.textContent = message;
+    el.classList.remove('d-none');
+}
+
+async function createPlaybook() {
+    const form = document.getElementById('createPlaybookForm');
+    const errorDiv = document.getElementById('create-playbook-error');
+
+    if (!form || !form.checkValidity()) {
+        form?.reportValidity();
+        return;
+    }
+
+    const payload = {
+        name: document.getElementById('playbook-name')?.value?.trim(),
+        description: document.getElementById('playbook-description')?.value?.trim() || undefined,
+        author: document.getElementById('playbook-author')?.value?.trim() || undefined,
+    };
+
+    try {
+        errorDiv?.classList.add('d-none');
+        showLoading('Creating playbook from template...');
+
+        const response = await fetch('/api/playbooks/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.detail || 'Failed to create playbook');
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById('createPlaybookModal'))?.hide();
+
+        showActionDialog({
+            title: 'Playbook Added',
+            message: `Playbook <strong>${payload.name}</strong> created successfully.`,
+            okText: 'Open Playbook',
+            closeText: 'Close',
+            onOk: () => {
+                window.location.href = `/playbook/${encodeURIComponent(payload.name)}`;
+            }
+        });
+
+        await loadApplications();
+    } catch (error) {
+        showError('create-playbook-error', error.message || 'Failed to create playbook');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function createRole() {
+    const form = document.getElementById('createRoleForm');
+    const errorDiv = document.getElementById('create-role-error');
+
+    if (!form || !form.checkValidity()) {
+        form?.reportValidity();
+        return;
+    }
+
+    const payload = {
+        name: document.getElementById('role-name')?.value?.trim(),
+        description: document.getElementById('role-description')?.value?.trim() || undefined,
+        author: document.getElementById('role-author')?.value?.trim() || undefined,
+    };
+
+    try {
+        errorDiv?.classList.add('d-none');
+        showLoading('Creating role from template...');
+
+        const response = await fetch('/api/roles/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.detail || 'Failed to create role');
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById('createRoleModal'))?.hide();
+
+        showActionDialog({
+            title: 'Role Added',
+            message: `Role <strong>${payload.name}</strong> created successfully.`,
+            okText: 'Open Role',
+            closeText: 'Close',
+            onOk: () => {
+                window.location.href = `/role/${encodeURIComponent(payload.name)}`;
+            }
+        });
+
+        await loadRoles();
+    } catch (error) {
+        showError('create-role-error', error.message || 'Failed to create role');
+    } finally {
+        hideLoading();
     }
 }
 

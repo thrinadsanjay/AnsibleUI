@@ -72,6 +72,8 @@ class Playbook:
     fields: List[PlaybookField] = field(default_factory=list)
     actions: List[PlaybookAction] = field(default_factory=list)
     main_file: str = "main.yml"
+    schema_app_name: Optional[str] = None
+    schema_tags: List[str] = field(default_factory=list)
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -81,7 +83,9 @@ class Playbook:
             "description": self.description,
             "fields": [f.to_dict() for f in self.fields],
             "actions": [a.to_dict() for a in self.actions],
-            "main_file": self.main_file
+            "main_file": self.main_file,
+            "schema_app_name": self.schema_app_name,
+            "schema_tags": self.schema_tags
         }
 
 
@@ -245,6 +249,28 @@ class PlaybookScanner:
         """Apply parsed schema data to playbook object."""
         if not schema:
             return
+
+        # Optional classification metadata for Option A mapping sync
+        # Supported aliases in ui_schema.yml: application | app_name | app
+        app_name = schema.get("application") or schema.get("app_name") or schema.get("app")
+        if isinstance(app_name, str):
+            app_name = app_name.strip()
+        playbook.schema_app_name = app_name or None
+
+        # Supported tags formats:
+        # - tags: ["a", "b"]
+        # - tags: "a,b"
+        # - classification: { tags: [...] }
+        raw_tags = schema.get("tags")
+        if raw_tags is None and isinstance(schema.get("classification"), dict):
+            raw_tags = schema["classification"].get("tags")
+
+        tags: List[str] = []
+        if isinstance(raw_tags, list):
+            tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+        elif isinstance(raw_tags, str):
+            tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        playbook.schema_tags = sorted(set(tags))
         
         # Parse description
         playbook.description = schema.get("description", "")

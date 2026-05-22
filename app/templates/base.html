@@ -30,18 +30,6 @@
             </div>
             
             <div class="navbar-center">
-                <!-- View Tabs -->
-                <div class="view-tabs">
-                    <button class="view-tab active" data-view="playbooks" onclick="switchView('playbooks')">
-                        <i class="bi bi-journal-code"></i>
-                        <span>Playbooks</span>
-                    </button>
-                    <button class="view-tab" data-view="roles" onclick="switchView('roles')">
-                        <i class="bi bi-puzzle"></i>
-                        <span>Roles</span>
-                    </button>
-                </div>
-                
                 <!-- Global Search -->
                 <div class="global-search-container">
                     <div class="search-wrapper-top">
@@ -214,9 +202,17 @@
                             <i class="bi bi-app-indicator"></i>
                             <span class="section-title">Applications</span>
                         </div>
-                        <button class="add-btn" onclick="showAddApplicationModal()" title="Add Application">
-                            <i class="bi bi-plus-lg"></i>
-                        </button>
+                        <div class="d-flex align-items-center gap-1">
+                            <button class="add-btn" onclick="showAddApplicationModal()" title="Add Application">
+                                <i class="bi bi-plus-lg"></i>
+                            </button>
+                            <button class="add-btn" onclick="showBulkClassifyModal()" title="Bulk map playbooks">
+                                <i class="bi bi-diagram-3"></i>
+                            </button>
+                            <button class="add-btn" onclick="showCreatePlaybookModal()" title="Create Playbook">
+                                <i class="bi bi-journal-plus"></i>
+                            </button>
+                        </div>
                     </div>
                     <ul class="sidebar-menu" id="applications-list">
                         <li class="loading-item">
@@ -227,50 +223,11 @@
                 </div>
             </div>
             
-            <!-- Sidebar Content for Roles View -->
-            <div class="sidebar-content" id="sidebar-roles" style="display: none;">
-                <!-- Quick Filters -->
-                <div class="sidebar-section sidebar-filters">
-                    <div class="filter-row">
-                    <div class="filter-chips">
-                        <button class="filter-chip active" data-filter="all" onclick="filterItems('all')" title="All Items">
-                            <i class="bi bi-grid-3x3-gap"></i>
-                        </button>
-                        <button class="filter-chip" data-filter="recent" onclick="filterItems('recent')" title="Recent">
-                            <i class="bi bi-lightning-fill"></i>
-                        </button>
-                        <button class="filter-chip" data-filter="favorites" onclick="filterItems('favorites')" title="Favorites">
-                            <i class="bi bi-star-fill"></i>
-                        </button>
-                    </div>
-                    <button class="filter-chip scan-chip" onclick="forceScanPlaybooks()" title="Scan playbooks and roles now">
-                        <i class="bi bi-arrow-repeat"></i>
-                    </button>
-                    </div>
-                </div>
-                
-                <!-- Roles Section -->
-                <div class="sidebar-section">
-                    <div class="section-header">
-                        <div class="section-title-group">
-                            <i class="bi bi-puzzle"></i>
-                            <span class="section-title">Roles</span>
-                        </div>
-                        <button class="add-btn" onclick="showAddRoleModal()" title="Add Role">
-                            <i class="bi bi-plus-lg"></i>
-                        </button>
-                    </div>
-                    <ul class="sidebar-menu" id="roles-list">
-                        <li class="loading-item">
-                            <span class="spinner-border spinner-border-sm me-2"></span>
-                            Loading roles...
-                        </li>
-                    </ul>
-                </div>
-            </div>
-            
             <!-- Bottom Icon Bar -->
             <div class="sidebar-bottom-icons">
+                <a href="/roles" class="bottom-icon-btn" title="Roles" data-bs-toggle="tooltip">
+                    <i class="bi bi-puzzle"></i>
+                </a>
                 <a href="/inventory" class="bottom-icon-btn" title="Inventory" data-bs-toggle="tooltip">
                     <i class="bi bi-hdd-rack"></i>
                 </a>
@@ -365,6 +322,63 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="actionConfirmCancelBtn">Cancel</button>
                     <button type="button" class="btn btn-danger" id="actionConfirmYesBtn">Yes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk Playbook Classification Modal -->
+    <div class="modal fade" id="bulkClassifyModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-diagram-3 me-2"></i>Bulk Map Playbooks
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Application</label>
+                            <select class="form-select" id="bulk-classify-app"></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Custom Tags</label>
+                            <input type="text" class="form-control" id="bulk-classify-tags" placeholder="e.g. linux, onboarding, production">
+                            <div class="form-text">These tags are applied to all selected playbooks.</div>
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+                        <div class="input-group" style="max-width: 320px;">
+                            <span class="input-group-text"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" id="bulk-classify-search" placeholder="Search playbooks..." oninput="filterBulkClassifyList()">
+                        </div>
+                        <div class="d-flex align-items-center gap-3 flex-wrap">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="bulk-classify-current-group" onchange="filterBulkClassifyList()">
+                                <label class="form-check-label" for="bulk-classify-current-group">Only current group</label>
+                            </div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="bulk-classify-select-all" onchange="toggleBulkClassifySelectAll(this.checked)">
+                                <label class="form-check-label" for="bulk-classify-select-all">Select all visible</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="bulk-classify-list" class="list-group" style="max-height: 340px; overflow-y: auto;"></div>
+                    <div id="bulk-classify-group-hint" class="small text-muted mt-2"></div>
+                    <div id="bulk-classify-status" class="small text-muted mt-2"></div>
+                    <div id="bulk-classify-error" class="alert alert-danger d-none mt-2 mb-0"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="applyBulkClassification()">
+                        <i class="bi bi-save me-1"></i>Apply Mapping
+                    </button>
                 </div>
             </div>
         </div>

@@ -7,7 +7,7 @@ from typing import Optional
 from functools import wraps
 
 from fastapi import Request, HTTPException, status, Depends
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .utils import verify_session_token, SessionData
@@ -66,7 +66,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
         except Exception:
             pass
         
-        # Not authenticated - redirect to login
+        # Not authenticated — return JSON 401 for API routes, redirect for UI routes
+        if request.url.path.startswith('/api/'):
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Not authenticated", "redirect": "/login"}
+            )
         response = self._redirect_to_login(request)
         if session_token:
             response.delete_cookie(SESSION_COOKIE_NAME)

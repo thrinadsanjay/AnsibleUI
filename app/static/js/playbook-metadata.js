@@ -3,6 +3,11 @@
  */
 
 let metadataData = null;
+let classificationState = {
+    apps: [],
+    selectedApp: null,
+    tags: []
+};
 
 /**
  * Load playbook metadata
@@ -24,6 +29,111 @@ async function loadMetadata() {
         
     } catch (error) {
         console.error('Error loading metadata:', error);
+    }
+}
+
+async function loadClassificationEditor() {
+    const appSelect = document.getElementById('meta-app-select');
+    const tagsInput = document.getElementById('meta-custom-tags');
+    const statusEl = document.getElementById('meta-classification-status');
+
+    if (!appSelect || !tagsInput || !statusEl) return;
+
+    try {
+        const [appsResponse, classificationResponse] = await Promise.all([
+            fetch('/api/rbac/apps'),
+            fetch(`/api/rbac/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/classification`)
+        ]);
+
+        if (!appsResponse.ok || !classificationResponse.ok) {
+            throw new Error('Failed to load classification data');
+        }
+
+        const appsPayload = await appsResponse.json();
+        const classificationPayload = await classificationResponse.json();
+
+        classificationState.apps = Array.isArray(appsPayload.apps) ? appsPayload.apps : [];
+        classificationState.selectedApp = classificationPayload?.app?.name || 'default';
+        classificationState.tags = Array.isArray(classificationPayload?.tags) ? classificationPayload.tags : [];
+
+        // If no apps loaded, show warning
+        if (classificationState.apps.length === 0) {
+            statusEl.textContent = 'No applications available';
+            return;
+        }
+
+        appSelect.innerHTML = classificationState.apps.map(app =>
+            `<option value="${escapeHtmlAttr(app.name)}">${escapeHtml(app.display_name || app.name)}</option>`
+        ).join('');
+
+        appSelect.value = classificationState.selectedApp;
+        tagsInput.value = classificationState.tags.join(', ');
+        statusEl.textContent = 'Classification loaded';
+    } catch (error) {
+        console.error('Error loading classification editor:', error);
+        statusEl.textContent = 'Failed to load classification controls';
+    }
+}
+
+async function savePlaybookClassification() {
+    const appSelect = document.getElementById('meta-app-select');
+    const tagsInput = document.getElementById('meta-custom-tags');
+    const statusEl = document.getElementById('meta-classification-status');
+
+    if (!appSelect || !tagsInput || !statusEl) return;
+
+    const selectedApp = appSelect.value;
+    const tags = tagsInput.value
+        .split(',')
+        .map(tag => tag.trim())
+        .filter(tag => tag.length > 0);
+
+    statusEl.textContent = 'Saving...';
+
+    try {
+        const [assignResponse, tagsResponse] = await Promise.all([
+            fetch('/api/rbac/playbooks/assign-app', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    app_name: selectedApp,
+                    playbook_names: [PLAYBOOK_NAME]
+                })
+            }),
+            fetch(`/api/rbac/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/tags`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ tags })
+            })
+        ]);
+
+        // Check for session expiry — server returns 401 JSON for API routes
+        if (assignResponse.status === 401 || tagsResponse.status === 401) {
+            statusEl.textContent = 'Session expired — please reload and log in again';
+            return;
+        }
+        if (!assignResponse.ok || !tagsResponse.ok) {
+            const errText = await (assignResponse.ok ? tagsResponse : assignResponse).text();
+            throw new Error('Failed to save classification: ' + errText);
+        }
+        // Validate response is JSON (guards against redirect-to-login returning HTML)
+        const assignContentType = assignResponse.headers.get('content-type') || '';
+        if (!assignContentType.includes('application/json')) {
+            throw new Error('Unexpected response — session may have expired');
+        }
+
+        statusEl.textContent = 'Saved';
+        if (typeof window.showToast === 'function') {
+            window.showToast('Playbook classification updated', 'success');
+        }
+    } catch (error) {
+        console.error('Error saving classification:', error);
+        statusEl.textContent = 'Failed to save';
+        if (typeof window.showToast === 'function') {
+            window.showToast('Failed to update playbook classification', 'error');
+        }
     }
 }
 
@@ -161,8 +271,22 @@ function getSourceBadgeForDisplay(source) {
     return `<span class="badge bg-secondary">${source}</span>`;
 }
 
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeHtmlAttr(text) {
+    return String(text ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 // Auto-load metadata when page loads
 document.addEventListener('DOMContentLoaded', function() {
     // Load metadata after a short delay to let other components load first
     setTimeout(loadMetadata, 500);
+    setTimeout(loadClassificationEditor, 600);
 });

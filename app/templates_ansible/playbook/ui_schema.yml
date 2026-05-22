@@ -6,6 +6,15 @@
 # Uncomment and customize the examples below, or use the Schema Builder to generate automatically
 
 # ============================================================================
+# CLASSIFICATION (Option A)
+# ============================================================================
+# Scanner reads these keys to auto-create app and mapping rows.
+# application: "MyApp"
+# tags:
+#   - "General"
+#   - "Linux"
+
+# ============================================================================
 # BASIC FIELDS - Shown by default
 # ============================================================================
 fields: []

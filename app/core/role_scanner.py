@@ -5,6 +5,7 @@ Supports both local filesystem and remote SSH server scanning.
 """
 
 import yaml
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any, TYPE_CHECKING
 from dataclasses import dataclass, field
@@ -75,6 +76,8 @@ class Role:
     tasks_summary: List[RoleTask] = field(default_factory=list)
     has_templates: bool = False
     has_files: bool = False
+    templates_count: int = 0
+    files_count: int = 0
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -91,7 +94,9 @@ class Role:
             "handlers": [h.to_dict() for h in self.handlers],
             "tasks_summary": [t.to_dict() for t in self.tasks_summary],
             "has_templates": self.has_templates,
-            "has_files": self.has_files
+            "has_files": self.has_files,
+            "templates_count": self.templates_count,
+            "files_count": self.files_count
         }
 
 
@@ -234,8 +239,16 @@ class RoleScanner:
         self._parse_tasks_local(role, role_dir)
         
         # Check for templates and files
-        role.has_templates = (role_dir / "templates").exists() and any((role_dir / "templates").iterdir())
-        role.has_files = (role_dir / "files").exists() and any((role_dir / "files").iterdir())
+        templates_dir = role_dir / "templates"
+        files_dir = role_dir / "files"
+
+        if templates_dir.exists() and templates_dir.is_dir():
+            role.templates_count = sum(1 for _ in templates_dir.iterdir())
+        if files_dir.exists() and files_dir.is_dir():
+            role.files_count = sum(1 for _ in files_dir.iterdir())
+
+        role.has_templates = role.templates_count > 0
+        role.has_files = role.files_count > 0
         
         return role
 
@@ -267,8 +280,13 @@ class RoleScanner:
         # Check for templates and files
         templates_path = f"{role_path}/templates"
         files_path = f"{role_path}/files"
-        role.has_templates = self.remote_executor.remote_is_dir(templates_path) and len(self.remote_executor.remote_list_dir(templates_path)) > 0
-        role.has_files = self.remote_executor.remote_is_dir(files_path) and len(self.remote_executor.remote_list_dir(files_path)) > 0
+        if self.remote_executor.remote_is_dir(templates_path):
+            role.templates_count = len(self.remote_executor.remote_list_dir(templates_path))
+        if self.remote_executor.remote_is_dir(files_path):
+            role.files_count = len(self.remote_executor.remote_list_dir(files_path))
+
+        role.has_templates = role.templates_count > 0
+        role.has_files = role.files_count > 0
         
         return role
     
@@ -562,8 +580,16 @@ class RoleScanner:
     
     def to_list(self) -> List[Dict]:
         """Convert all roles to a list of dictionaries for JSON serialization."""
-        return [
-            {
+        result = []
+        for role in self.get_all_roles():
+            updated_at = None
+            try:
+                if not self.is_remote and role.path.exists():
+                    updated_at = datetime.fromtimestamp(role.path.stat().st_mtime).isoformat()
+            except Exception:
+                updated_at = None
+
+            result.append({
                 "name": role.name,
                 "description": role.description,
                 "author": role.author,
@@ -571,7 +597,13 @@ class RoleScanner:
                 "has_variables": len(role.variables) > 0,
                 "has_handlers": len(role.handlers) > 0,
                 "has_templates": role.has_templates,
-                "has_files": role.has_files
-            }
-            for role in self.get_all_roles()
-        ]
+                "has_files": role.has_files,
+                "vars_count": len(role.variables),
+                "handlers_count": len(role.handlers),
+                "tasks_count": len(role.tasks_summary),
+                "templates_count": role.templates_count,
+                "files_count": role.files_count,
+                "updated_at": updated_at,
+            })
+
+        return result

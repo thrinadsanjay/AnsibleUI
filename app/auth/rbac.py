@@ -10,6 +10,7 @@ from fastapi import HTTPException, Depends, Request
 from sqlalchemy.orm import Session
 from .models import User, Role, App, SessionLocal
 from .utils import get_current_user
+from ..config import get_settings
 import logging
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,12 @@ class Permissions:
 
 def get_user_permissions(username: str, db: Session = None) -> Set[str]:
     """Get all permissions for a user from their assigned roles and group roles."""
+    settings = get_settings()
+    
+    # Legacy admin user from settings has ALL permissions
+    if username == settings.admin_username:
+        return {Permissions.ALL}
+    
     if db is None:
         db = SessionLocal()
         close_db = True
@@ -82,7 +89,7 @@ def get_user_permissions(username: str, db: Session = None) -> Set[str]:
         if not user:
             return set()
         
-        # Legacy admin check
+        # DB admin check
         if user.is_admin:
             return {Permissions.ALL}
         
@@ -107,6 +114,22 @@ def get_user_permissions(username: str, db: Session = None) -> Set[str]:
 
 def get_user_apps(username: str, db: Session = None) -> Set[str]:
     """Get all apps the user has access to (based on app-scoped roles)."""
+    settings = get_settings()
+    
+    # Legacy admin user from settings has access to all apps
+    if username == settings.admin_username:
+        if db is None:
+            db = SessionLocal()
+            close_db = True
+        else:
+            close_db = False
+        try:
+            all_apps = db.query(App).filter(App.is_active == True).all()
+            return {app.name for app in all_apps}
+        finally:
+            if close_db:
+                db.close()
+    
     if db is None:
         db = SessionLocal()
         close_db = True

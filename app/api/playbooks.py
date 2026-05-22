@@ -16,6 +16,7 @@ import pathlib
 
 from ..auth.middleware import get_current_user
 from ..core.licensing import require_feature
+from ..core.playbook_mapping_sync import sync_scanned_playbook_mappings
 from ..config import get_settings
 
 router = APIRouter(prefix="/api/playbooks", tags=["playbooks"])
@@ -229,11 +230,13 @@ async def refresh_playbooks(user: str = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail="Scanner not initialized")
     
     scanner.refresh()
+    mapping_sync = sync_scanned_playbook_mappings(scanner)
     playbooks = scanner.get_all_playbooks()
     
     return {
         "message": "Playbooks refreshed",
-        "count": len(playbooks)
+        "count": len(playbooks),
+        "mapping_sync": mapping_sync,
     }
 
 

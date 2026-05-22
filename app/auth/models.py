@@ -45,6 +45,28 @@ playbook_apps = Table(
     Column('app_id', Integer, ForeignKey('apps.id'), primary_key=True)
 )
 
+# Association table for playbook-tag many-to-many relationship
+playbook_tags = Table(
+    'playbook_tags',
+    Base.metadata,
+    Column('playbook_name', String(255), primary_key=True),
+    Column('tag', String(100), primary_key=True)
+)
+
+# Preferred mapping table: one row per playbook per server, with app + tags
+playbook_mappings = Table(
+    'playbook_mappings',
+    Base.metadata,
+    Column('server_name', String(255), primary_key=True),
+    Column('playbook_name', String(255), primary_key=True),
+    Column('app_id', Integer, ForeignKey('apps.id'), nullable=False),
+    Column('tags', JSON, default=list),
+    Column('source', String(20), default='manual'),  # manual | schema
+    Column('is_manual_override', Boolean, default=False),
+    Column('created_at', DateTime, default=datetime.utcnow),
+    Column('updated_at', DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+)
+
 
 class App(Base):
     """Application/Project grouping for playbooks."""

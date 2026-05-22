@@ -57,6 +57,12 @@ class RoleSummary(BaseModel):
     has_handlers: bool = False
     has_templates: bool = False
     has_files: bool = False
+    vars_count: int = 0
+    handlers_count: int = 0
+    tasks_count: int = 0
+    templates_count: int = 0
+    files_count: int = 0
+    updated_at: Optional[str] = None
 
 
 class RoleDetail(BaseModel):

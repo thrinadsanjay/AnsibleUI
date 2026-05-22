@@ -51,6 +51,7 @@ from .api.vault_ansible import router as vault_router
 from .api.connections import router as connections_router
 from .api.proxies import router as proxies_router
 from .api.playbooks import set_scanner
+from .core.playbook_mapping_sync import sync_scanned_playbook_mappings
 from .api.inventory import set_parser
 from .api.executor import set_executor
 from .core.licensing import LicenseManager, FEATURE_LABELS, ALL_FEATURES
@@ -213,6 +214,11 @@ async def lifespan(app: FastAPI):
         scanner = PlaybookScanner(settings.playbooks_path)
     set_scanner(scanner)
     print(f"Found {len(scanner.playbooks)} playbooks")
+    try:
+        mapping_sync = sync_scanned_playbook_mappings(scanner)
+        print(f"Playbook mapping sync: {mapping_sync}")
+    except Exception as e:
+        print(f"Warning: playbook mapping sync failed: {e}")
     
     # Initialize role scanner (local or remote)
     if remote_exec:

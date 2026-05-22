@@ -2,51 +2,45 @@
 
 {% block title %}Roles - Ansible UI{% endblock %}
 
-{% block page_header %}
-<div class="d-flex align-items-center justify-content-between">
-    <div>
-        <h4 class="mb-1">
-            <i class="bi bi-puzzle me-2"></i>Ansible Roles
-        </h4>
-        <p class="text-muted mb-0">Manage reusable Ansible roles</p>
-    </div>
-    <div class="d-flex gap-2">
-        <button class="btn btn-outline-secondary" onclick="refreshRolesList()">
-            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-        </button>
-        <button class="btn btn-primary" onclick="showCreateRoleModal()">
-            <i class="bi bi-plus-lg me-1"></i>Create Role
-        </button>
-    </div>
-</div>
+{% block page_title %}Roles{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item active" aria-current="page">
+    <i class="bi bi-puzzle me-1"></i>Roles
+</li>
 {% endblock %}
 
 {% block content %}
 <div class="row">
     <div class="col-12">
-        <!-- Search and Filter -->
-        <div class="card mb-3">
-            <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-md-8">
-                        <div class="input-group">
-                            <span class="input-group-text">
-                                <i class="bi bi-search"></i>
-                            </span>
-                            <input type="text" 
-                                   class="form-control" 
-                                   id="roles-search" 
-                                   placeholder="Search roles by name or description..."
-                                   oninput="filterRoles()">
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <select class="form-select" id="roles-view" onchange="toggleRolesView()">
-                            <option value="grid">Grid View</option>
-                            <option value="list">List View</option>
-                        </select>
-                    </div>
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-3 roles-header-bar">
+            <div>
+                <h4 class="mb-1">
+                    <i class="bi bi-puzzle me-2"></i>Ansible Roles
+                </h4>
+                <p class="text-muted mb-0">Manage reusable Ansible roles</p>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap roles-toolbar-group">
+                <div class="input-group input-group-sm roles-toolbar-search">
+                    <span class="input-group-text roles-toolbar-addon">
+                        <i class="bi bi-search"></i>
+                    </span>
+                    <input type="text"
+                           class="form-control roles-toolbar-input"
+                           id="roles-search"
+                           placeholder="Search roles..."
+                           oninput="filterRoles()">
                 </div>
+                <select class="form-select form-select-sm roles-view-select" id="roles-view" onchange="toggleRolesView()">
+                    <option value="grid">Grid</option>
+                    <option value="list">List</option>
+                </select>
+                <button class="btn btn-outline-secondary btn-sm roles-action-btn" onclick="refreshRolesList()" title="Refresh roles">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+                <button class="btn btn-primary btn-sm roles-action-btn" onclick="showCreateRoleModal()" title="Create role">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
             </div>
         </div>
 
@@ -62,25 +56,8 @@
         </div>
 
         <!-- Roles List View -->
-        <div id="roles-list" style="display: none;">
-            <div class="card">
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th><i class="bi bi-puzzle me-1"></i>Name</th>
-                                <th><i class="bi bi-card-text me-1"></i>Description</th>
-                                <th><i class="bi bi-person me-1"></i>Author</th>
-                                <th><i class="bi bi-box me-1"></i>Components</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="roles-table-body">
-                            <!-- Table rows will be loaded here -->
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+        <div id="roles-list-view" style="display: none;">
+            <div id="roles-list-body-view" class="roles-list-stack"></div>
         </div>
     </div>
 </div>
@@ -133,20 +110,75 @@
 <script>
 let allRoles = [];
 let currentView = 'grid';
+let roleFavorites = new Set();
 
-// Load roles on page load
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', () => {
+    loadRoleFavorites();
     loadRolesList();
 });
 
-/**
- * Load roles from API
- */
+function loadRoleFavorites() {
+    try {
+        const data = JSON.parse(localStorage.getItem('rolesPageFavorites') || '[]');
+        roleFavorites = new Set(Array.isArray(data) ? data : []);
+    } catch (error) {
+        roleFavorites = new Set();
+    }
+}
+
+function saveRoleFavorites() {
+    localStorage.setItem('rolesPageFavorites', JSON.stringify(Array.from(roleFavorites)));
+}
+
+function isRoleFavorite(roleName) {
+    return roleFavorites.has(roleName);
+}
+
+function toggleRoleFavorite(event, roleName) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    if (roleFavorites.has(roleName)) {
+        roleFavorites.delete(roleName);
+    } else {
+        roleFavorites.add(roleName);
+    }
+
+    saveRoleFavorites();
+    renderRoles();
+}
+
+function formatRelativeTime(timestamp) {
+    if (!timestamp) return 'Updated recently';
+
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return 'Updated recently';
+
+    const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+    if (seconds < 60) return 'Updated just now';
+    if (seconds < 3600) {
+        const minutes = Math.floor(seconds / 60);
+        return `Updated ${minutes} min ago`;
+    }
+    if (seconds < 86400) {
+        const hours = Math.floor(seconds / 3600);
+        return `Updated ${hours}h ago`;
+    }
+    const days = Math.floor(seconds / 86400);
+    if (days < 30) return `Updated ${days}d ago`;
+    const months = Math.floor(days / 30);
+    return `Updated ${months}mo ago`;
+}
+
 async function loadRolesList() {
     try {
         const response = await fetch('/api/roles');
-        if (!response.ok) throw new Error('Failed to load roles');
-        
+        if (!response.ok) {
+            throw new Error('Failed to load roles');
+        }
+
         allRoles = await response.json();
         renderRoles();
     } catch (error) {
@@ -155,9 +187,6 @@ async function loadRolesList() {
     }
 }
 
-/**
- * Render roles in current view
- */
 function renderRoles(roles = allRoles) {
     if (currentView === 'grid') {
         renderGridView(roles);
@@ -166,43 +195,35 @@ function renderRoles(roles = allRoles) {
     }
 }
 
-/**
- * Render grid view
- */
 function renderGridView(roles) {
     const grid = document.getElementById('roles-grid');
-    
+
     if (!roles || roles.length === 0) {
         grid.innerHTML = `
-            <div class="col-12">
-                <div class="text-center py-5">
-                    <i class="bi bi-puzzle display-1 text-muted"></i>
-                    <p class="text-muted mt-3">No roles found</p>
-                    <button class="btn btn-primary" onclick="showCreateRoleModal()">
-                        <i class="bi bi-plus me-1"></i>Create Your First Role
-                    </button>
-                </div>
+            <div class="col-12 text-center py-5">
+                <i class="bi bi-puzzle display-4 text-muted"></i>
+                <p class="text-muted mt-2 mb-0">No roles found</p>
             </div>
         `;
         return;
     }
-    
+
     grid.innerHTML = roles.map(role => {
-        const hasVars = role.has_variables || false;
-        const hasHandlers = role.has_handlers || false;
-        const hasTemplates = role.has_templates || false;
-        const hasFiles = role.has_files || false;
-        
+        const hasVars = Boolean(role.has_variables);
+        const hasHandlers = Boolean(role.has_handlers);
+        const hasTemplates = Boolean(role.has_templates);
+        const hasFiles = Boolean(role.has_files);
+
         return `
-            <div class="col-md-6 col-lg-4 col-xl-3">
-                <div class="card h-100 role-card">
-                    <div class="card-body">
-                        <div class="d-flex align-items-start justify-content-between mb-2">
+            <div class="col-sm-6 col-lg-4 col-xl-3">
+                <div class="card h-100 role-card border-0 shadow-sm">
+                    <div class="card-body p-3">
+                        <div class="d-flex align-items-start justify-content-between mb-3 gap-2">
                             <div class="role-icon">
                                 <i class="bi bi-puzzle"></i>
                             </div>
                             <div class="dropdown">
-                                <button class="btn btn-sm btn-icon" data-bs-toggle="dropdown">
+                                <button class="btn btn-sm btn-icon" data-bs-toggle="dropdown" aria-label="Role actions">
                                     <i class="bi bi-three-dots-vertical"></i>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end">
@@ -213,40 +234,36 @@ function renderGridView(roles) {
                                     </li>
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
-                                        <a class="dropdown-item text-danger" href="#" onclick="deleteRole('${role.name}'); return false;">
+                                        <a class="dropdown-item text-danger" href="#" onclick="deleteRole('${escapeJs(role.name)}'); return false;">
                                             <i class="bi bi-trash me-2"></i>Delete
                                         </a>
                                     </li>
                                 </ul>
                             </div>
                         </div>
-                        
-                        <h6 class="card-title mb-1">
+
+                        <h6 class="card-title mb-1 role-card-title">
                             <a href="/role/${encodeURIComponent(role.name)}" class="text-decoration-none text-dark">
                                 ${escapeHtml(role.name)}
                             </a>
                         </h6>
-                        
-                        ${role.description ? `
-                            <p class="card-text text-muted small mb-2">
-                                ${escapeHtml(role.description.substring(0, 80))}${role.description.length > 80 ? '...' : ''}
-                            </p>
-                        ` : '<p class="card-text text-muted small mb-2 fst-italic">No description</p>'}
-                        
-                        ${role.author ? `
-                            <div class="small text-muted mb-2">
-                                <i class="bi bi-person me-1"></i>${escapeHtml(role.author)}
-                            </div>
-                        ` : ''}
-                        
-                        <div class="d-flex gap-1 flex-wrap">
+
+                        ${role.description
+                            ? `<p class="card-text text-muted small mb-2 role-card-description">${escapeHtml(role.description.substring(0, 58))}${role.description.length > 58 ? '...' : ''}</p>`
+                            : '<p class="card-text text-muted small mb-2 fst-italic">No description</p>'}
+
+                        ${role.author
+                            ? `<div class="small text-muted mb-2 role-card-author"><i class="bi bi-person me-1"></i>${escapeHtml(role.author)}</div>`
+                            : ''}
+
+                        <div class="d-flex gap-1 flex-wrap role-badge-strip">
                             ${hasVars ? '<span class="badge bg-primary"><i class="bi bi-sliders me-1"></i>Vars</span>' : ''}
                             ${hasHandlers ? '<span class="badge bg-success"><i class="bi bi-lightning me-1"></i>Handlers</span>' : ''}
-                            ${hasTemplates ? '<span class="badge bg-info"><i class="bi bi-file-earmark-text me-1"></i>Templates</span>' : ''}
-                            ${hasFiles ? '<span class="badge bg-warning"><i class="bi bi-files me-1"></i>Files</span>' : ''}
+                            ${hasTemplates ? '<span class="badge bg-info text-dark"><i class="bi bi-file-earmark-text me-1"></i>Templates</span>' : ''}
+                            ${hasFiles ? '<span class="badge bg-warning text-dark"><i class="bi bi-files me-1"></i>Files</span>' : ''}
                         </div>
                     </div>
-                    <div class="card-footer bg-transparent">
+                    <div class="card-footer bg-transparent p-2 pt-0 border-0">
                         <a href="/role/${encodeURIComponent(role.name)}" class="btn btn-sm btn-outline-primary w-100">
                             <i class="bi bi-eye me-1"></i>View Details
                         </a>
@@ -257,92 +274,134 @@ function renderGridView(roles) {
     }).join('');
 }
 
-/**
- * Render list view
- */
 function renderListView(roles) {
-    const tbody = document.getElementById('roles-table-body');
-    
+    const container = document.getElementById('roles-list-body-view');
+
     if (!roles || roles.length === 0) {
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="5" class="text-center py-5">
+        container.innerHTML = `
+            <div class="card text-center py-5">
+                <div>
                     <i class="bi bi-puzzle display-4 text-muted"></i>
-                    <p class="text-muted mt-2">No roles found</p>
-                </td>
-            </tr>
+                    <p class="text-muted mt-2 mb-0">No roles found</p>
+                </div>
+            </div>
         `;
         return;
     }
-    
-    tbody.innerHTML = roles.map(role => {
-        const components = [];
-        if (role.has_variables) components.push('<span class="badge bg-primary me-1">Vars</span>');
-        if (role.has_handlers) components.push('<span class="badge bg-success me-1">Handlers</span>');
-        if (role.has_templates) components.push('<span class="badge bg-info me-1">Templates</span>');
-        if (role.has_files) components.push('<span class="badge bg-warning me-1">Files</span>');
-        
+
+    container.innerHTML = roles.map(role => {
+        const varsCount = Number.isFinite(role.vars_count) ? role.vars_count : (role.has_variables ? 1 : 0);
+        const handlersCount = Number.isFinite(role.handlers_count) ? role.handlers_count : (role.has_handlers ? 1 : 0);
+        const tasksCount = Number.isFinite(role.tasks_count) ? role.tasks_count : 0;
+        const templatesCount = Number.isFinite(role.templates_count) ? role.templates_count : (role.has_templates ? 1 : 0);
+        const filesCount = Number.isFinite(role.files_count) ? role.files_count : (role.has_files ? 1 : 0);
+        const dependenciesCount = Array.isArray(role.dependencies) ? role.dependencies.length : 0;
+        const favorite = isRoleFavorite(role.name);
+        const roleName = escapeHtml(role.name);
+        const roleDesc = role.description
+            ? `${escapeHtml(role.description.substring(0, 180))}${role.description.length > 180 ? '...' : ''}`
+            : 'No description provided';
+        const updatedText = formatRelativeTime(role.updated_at);
+
         return `
-            <tr>
-                <td>
-                    <a href="/role/${encodeURIComponent(role.name)}" class="text-decoration-none">
-                        <i class="bi bi-puzzle me-2"></i>${escapeHtml(role.name)}
-                    </a>
-                </td>
-                <td>${role.description ? escapeHtml(role.description.substring(0, 100)) : '<span class="text-muted fst-italic">No description</span>'}</td>
-                <td>${role.author ? escapeHtml(role.author) : '<span class="text-muted">-</span>'}</td>
-                <td>${components.join('') || '<span class="text-muted">-</span>'}</td>
-                <td class="text-end">
-                    <div class="btn-group btn-group-sm">
-                        <a href="/role/${encodeURIComponent(role.name)}" class="btn btn-outline-primary">
-                            <i class="bi bi-eye"></i>
-                        </a>
-                        <button class="btn btn-outline-danger" onclick="deleteRole('${role.name}')">
-                            <i class="bi bi-trash"></i>
-                        </button>
+            <div class="role-list-row">
+                <div class="role-list-avatar" aria-hidden="true">
+                    <i class="bi bi-puzzle"></i>
+                </div>
+                <div class="role-list-content">
+                    <div class="role-list-head">
+                        <div class="role-list-identity">
+                            <a href="/role/${encodeURIComponent(role.name)}" class="text-decoration-none role-list-name">
+                                ${roleName}
+                            </a>
+                            <p class="role-list-description mb-0">${roleDesc}</p>
+                        </div>
+                        <div class="role-list-actions-wrap">
+                            <span class="role-updated-chip"><i class="bi bi-clock-history me-1"></i>${escapeHtml(updatedText)}</span>
+                            <button class="btn btn-sm btn-icon role-star-btn ${favorite ? 'active' : ''}"
+                                    onclick="toggleRoleFavorite(event, '${escapeJs(role.name)}')"
+                                    title="${favorite ? 'Remove favorite' : 'Add favorite'}">
+                                <i class="bi ${favorite ? 'bi-star-fill' : 'bi-star'}"></i>
+                            </button>
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-icon" data-bs-toggle="dropdown" aria-label="Role actions">
+                                    <i class="bi bi-three-dots-vertical"></i>
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li>
+                                        <a class="dropdown-item" href="/role/${encodeURIComponent(role.name)}">
+                                            <i class="bi bi-eye me-2"></i>View Details
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a class="dropdown-item" href="#" onclick="toggleRoleFavorite(event, '${escapeJs(role.name)}'); return false;">
+                                            <i class="bi ${favorite ? 'bi-star' : 'bi-star-fill'} me-2"></i>${favorite ? 'Remove Favorite' : 'Add Favorite'}
+                                        </a>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <a class="dropdown-item text-danger" href="#" onclick="deleteRole('${escapeJs(role.name)}'); return false;">
+                                            <i class="bi bi-trash me-2"></i>Delete
+                                        </a>
+                                    </li>
+                                </ul>
+                            </div>
+                            <a href="/role/${encodeURIComponent(role.name)}" class="btn btn-sm btn-outline-primary role-view-btn">
+                                <i class="bi bi-eye me-1"></i>View Details
+                            </a>
+                        </div>
                     </div>
-                </td>
-            </tr>
+                    <div class="role-list-metrics">
+                        <span class="role-pill role-pill-vars"><i class="bi bi-sliders me-1"></i>Vars <strong>${varsCount}</strong></span>
+                        <span class="role-pill role-pill-templates"><i class="bi bi-file-earmark-text me-1"></i>Templates <strong>${templatesCount}</strong></span>
+                        <span class="role-pill role-pill-handlers"><i class="bi bi-lightning me-1"></i>Handlers <strong>${handlersCount}</strong></span>
+                        <span class="role-pill role-pill-tasks"><i class="bi bi-list-task me-1"></i>Tasks <strong>${tasksCount}</strong></span>
+                        <span class="role-pill role-pill-files"><i class="bi bi-files me-1"></i>Files <strong>${filesCount}</strong></span>
+                        <span class="role-meta-pill"><i class="bi bi-diagram-3 me-1"></i>Dependencies ${dependenciesCount}</span>
+                        ${role.author ? `<span class="role-meta-pill"><i class="bi bi-person me-1"></i>${escapeHtml(role.author)}</span>` : ''}
+                        ${favorite ? '<span class="role-meta-pill role-favorite-indicator"><i class="bi bi-star-fill me-1"></i>Favorite</span>' : ''}
+                    </div>
+                </div>
+            </div>
         `;
     }).join('');
 }
 
-/**
- * Show error state
- */
 function showErrorState() {
-    document.getElementById('roles-grid').innerHTML = `
+    const errorMarkup = `
         <div class="col-12">
-            <div class="alert alert-danger">
+            <div class="alert alert-danger mb-0">
                 <i class="bi bi-exclamation-triangle me-2"></i>
                 Failed to load roles. Please try again.
             </div>
         </div>
     `;
+
+    document.getElementById('roles-grid').innerHTML = errorMarkup;
+    document.getElementById('roles-list-body-view').innerHTML = `
+        <div class="alert alert-danger mb-0">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            Failed to load roles. Please try again.
+        </div>
+    `;
 }
 
-/**
- * Filter roles based on search
- */
 function filterRoles() {
     const search = document.getElementById('roles-search').value.toLowerCase();
-    const filtered = allRoles.filter(role => 
-        role.name.toLowerCase().includes(search) || 
+    const filtered = allRoles.filter(role =>
+        role.name.toLowerCase().includes(search) ||
         (role.description && role.description.toLowerCase().includes(search)) ||
         (role.author && role.author.toLowerCase().includes(search))
     );
     renderRoles(filtered);
 }
 
-/**
- * Toggle between grid and list view
- */
 function toggleRolesView() {
     currentView = document.getElementById('roles-view').value;
-    
+
     const grid = document.getElementById('roles-grid');
-    const list = document.getElementById('roles-list');
-    
+    const list = document.getElementById('roles-list-view');
+
     if (currentView === 'grid') {
         grid.style.display = '';
         list.style.display = 'none';
@@ -350,16 +409,17 @@ function toggleRolesView() {
         grid.style.display = 'none';
         list.style.display = '';
     }
-    
+
     renderRoles();
 }
 
-/**
- * Refresh roles list
- */
 async function refreshRolesList() {
     try {
-        await fetch('/api/roles/refresh');
+        const response = await fetch('/api/roles/refresh');
+        if (!response.ok) {
+            throw new Error('Failed to refresh roles');
+        }
+
         await loadRolesList();
         showToast('Roles refreshed', 'success');
     } catch (error) {
@@ -368,43 +428,36 @@ async function refreshRolesList() {
     }
 }
 
-/**
- * Show create role modal
- */
 function showCreateRoleModal() {
     document.getElementById('new-role-name').value = '';
     document.getElementById('new-role-description').value = '';
-    new bootstrap.Modal(document.getElementById('createRoleModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('createRoleModal')).show();
 }
 
-/**
- * Create new role
- */
 async function createRole() {
     const name = document.getElementById('new-role-name').value.trim();
     const description = document.getElementById('new-role-description').value.trim();
     const author = document.getElementById('new-role-author').value.trim();
-    
+
     if (!name) {
         showToast('Role name is required', 'error');
         return;
     }
-    
+
     try {
         const response = await fetch('/api/roles/create', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, description, author })
         });
-        
+
         if (!response.ok) {
             const error = await response.json();
             throw new Error(error.detail || 'Failed to create role');
         }
-        
-        bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('createRoleModal')).hide();
         showToast('Role created successfully', 'success');
-        
         await refreshRolesList();
     } catch (error) {
         console.error('Error creating role:', error);
@@ -412,24 +465,21 @@ async function createRole() {
     }
 }
 
-/**
- * Delete role
- */
 async function deleteRole(roleName) {
     if (!confirm(`Are you sure you want to delete role "${roleName}"?`)) {
         return;
     }
-    
+
     try {
         const response = await fetch(`/api/roles/${encodeURIComponent(roleName)}`, {
             method: 'DELETE'
         });
-        
+
         if (!response.ok) {
             const error = await response.json();
             throw new Error(error.detail || 'Failed to delete role');
         }
-        
+
         showToast('Role deleted successfully', 'success');
         await loadRolesList();
     } catch (error) {
@@ -438,9 +488,6 @@ async function deleteRole(roleName) {
     }
 }
 
-/**
- * Escape HTML
- */
 function escapeHtml(text) {
     if (!text) return '';
     const div = document.createElement('div');
@@ -448,9 +495,10 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-/**
- * Show toast notification
- */
+function escapeJs(text) {
+    return String(text ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 function showToast(message, type = 'info') {
     if (typeof window.showToast === 'function') {
         window.showToast(message, type);
@@ -463,23 +511,41 @@ function showToast(message, type = 'info') {
 <style>
 .role-card {
     transition: transform 0.2s, box-shadow 0.2s;
+    border-radius: 14px;
 }
 
 .role-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    transform: translateY(-3px);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.1);
 }
 
 .role-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
     background: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
     color: white;
-    font-size: 24px;
+    font-size: 18px;
+}
+
+.role-card-title {
+    font-size: 0.96rem;
+    line-height: 1.2;
+}
+
+.role-card-description {
+    min-height: 2.4rem;
+}
+
+.role-card-author {
+    font-size: 0.77rem;
+}
+
+.role-badge-strip .badge {
+    font-size: 0.68rem;
 }
 
 .btn-icon {
@@ -492,6 +558,285 @@ function showToast(message, type = 'info') {
 .btn-icon:hover {
     background: var(--sidebar-hover);
     border-radius: 4px;
+}
+
+.roles-toolbar-search {
+    width: 280px;
+}
+
+.roles-toolbar-addon {
+    background: rgba(122, 28, 28, 0.04);
+    border-color: rgba(122, 28, 28, 0.1);
+    color: var(--bs-secondary-color);
+}
+
+.roles-toolbar-input,
+.roles-view-select {
+    font-size: 0.85rem;
+}
+
+.roles-toolbar-input {
+    min-height: 34px;
+}
+
+.roles-view-select {
+    width: 108px;
+}
+
+.roles-action-btn {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.roles-list-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.role-list-row {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 0.85rem;
+    align-items: start;
+    padding: 0.9rem 1rem;
+    border-radius: 14px;
+    border: 1px solid rgba(122, 28, 28, 0.11);
+    background: var(--bs-body-bg);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
+}
+
+.role-list-row:nth-child(even) {
+    background: color-mix(in srgb, var(--bs-body-bg) 92%, var(--primary) 8%);
+}
+
+.role-list-row:hover {
+    border-color: rgba(122, 28, 28, 0.24);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+    transform: translateY(-1px);
+}
+
+[data-theme="dark"] .role-list-row:nth-child(even) {
+    background: color-mix(in srgb, var(--bs-body-bg) 88%, #a63232 12%);
+}
+
+[data-theme="dark"] .role-list-row:hover {
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+}
+
+.role-list-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    background: var(--primary);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.role-list-content {
+    min-width: 0;
+}
+
+.role-list-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.9rem;
+}
+
+.role-list-identity {
+    min-width: 0;
+}
+
+.role-list-name {
+    display: inline-block;
+    font-weight: 700;
+    color: var(--bs-emphasis-color);
+    margin-bottom: 0.18rem;
+    font-size: 0.98rem;
+    line-height: 1.2;
+}
+
+.role-list-name:hover {
+    color: var(--primary);
+}
+
+.role-list-description {
+    font-size: 0.82rem;
+    color: var(--bs-secondary-color);
+    line-height: 1.35;
+    max-width: 100ch;
+}
+
+.role-list-actions-wrap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+.role-updated-chip {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.72rem;
+    color: var(--bs-secondary-color);
+    background: rgba(108, 117, 125, 0.10);
+    border: 1px solid rgba(108, 117, 125, 0.16);
+    border-radius: 999px;
+    padding: 0.18rem 0.5rem;
+}
+
+.role-view-btn {
+    min-height: 30px;
+    white-space: nowrap;
+}
+
+.role-star-btn.active {
+    color: #f0b429;
+}
+
+.role-list-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.36rem;
+    margin-top: 0.58rem;
+}
+
+.role-empty-copy {
+    color: var(--bs-secondary-color);
+    font-style: italic;
+    opacity: 0.9;
+}
+
+.role-list-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 150px;
+}
+
+.role-info-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--bs-secondary-color);
+}
+
+.role-info-value {
+    font-size: 0.88rem;
+    color: var(--bs-body-color);
+    font-weight: 500;
+}
+
+.role-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(108, 117, 125, 0.10);
+    color: var(--bs-emphasis-color);
+    font-size: 0.72rem;
+    font-weight: 500;
+}
+
+.role-favorite-indicator {
+    background: rgba(240, 180, 41, 0.16);
+    color: #ad7b00;
+    border: 1px solid rgba(240, 180, 41, 0.28);
+}
+
+.role-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    gap: 0.2rem;
+}
+
+.role-pill strong {
+    font-weight: 700;
+}
+
+.role-pill-vars {
+    background: rgba(13, 110, 253, 0.10);
+    color: #0b5ed7;
+    border-color: rgba(13, 110, 253, 0.18);
+}
+
+.role-pill-handlers {
+    background: rgba(25, 135, 84, 0.10);
+    color: #146c43;
+    border-color: rgba(25, 135, 84, 0.18);
+}
+
+.role-pill-templates {
+    background: rgba(13, 202, 240, 0.12);
+    color: #087990;
+    border-color: rgba(13, 202, 240, 0.2);
+}
+
+.role-pill-files {
+    background: rgba(255, 193, 7, 0.16);
+    color: #997404;
+    border-color: rgba(255, 193, 7, 0.24);
+}
+
+.role-pill-tasks {
+    background: rgba(220, 53, 69, 0.11);
+    color: #b02a37;
+    border-color: rgba(220, 53, 69, 0.22);
+}
+
+.role-actions .btn {
+    min-width: 34px;
+}
+
+@media (max-width: 991px) {
+    .roles-toolbar-group {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .roles-toolbar-search {
+        width: min(100%, 260px);
+    }
+
+    .roles-view-select {
+        width: 96px;
+    }
+
+    .role-list-row {
+        grid-template-columns: 1fr;
+        gap: 0.7rem;
+        padding: 0.82rem;
+    }
+
+    .role-list-avatar {
+        width: 42px;
+        height: 42px;
+    }
+
+    .role-list-head {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .role-list-actions-wrap {
+        width: 100%;
+        justify-content: flex-start;
+    }
 }
 </style>
 {% endblock %}

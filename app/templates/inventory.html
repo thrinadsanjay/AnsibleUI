@@ -2,27 +2,35 @@
 
 {% block title %}Inventory Manager - Ansible UI{% endblock %}
 
-{% block page_header %}
-<div class="d-flex align-items-center justify-content-between">
-    <div>
-        <h4 class="mb-1">
-            <i class="bi bi-hdd-rack me-2"></i>Inventory Manager
-        </h4>
-        <p class="text-muted mb-0">Manage master and playbook inventories</p>
-    </div>
-    <div class="btn-group">
-        <button class="btn btn-outline-primary" onclick="switchTab('master')" id="btn-master">
-            <i class="bi bi-globe me-1"></i>Master Inventory
-        </button>
-        <button class="btn btn-outline-secondary" onclick="switchTab('playbook')" id="btn-playbook">
-            <i class="bi bi-journal me-1"></i>Playbook Inventories
-        </button>
-    </div>
-</div>
+{% block page_title %}Inventory{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item active" aria-current="page">
+    <i class="bi bi-hdd-rack me-1"></i>Inventory
+</li>
 {% endblock %}
 
 {% block content %}
 <div class="row">
+    <div class="col-12 mb-3">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+                <h4 class="mb-1">
+                    <i class="bi bi-hdd-rack me-2"></i>Inventory Manager
+                </h4>
+                <p class="text-muted mb-0">Manage master and playbook inventories</p>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-outline-primary" onclick="switchTab('master')" id="btn-master">
+                    <i class="bi bi-globe me-1"></i>Master Inventory
+                </button>
+                <button class="btn btn-outline-secondary" onclick="switchTab('playbook')" id="btn-playbook">
+                    <i class="bi bi-journal me-1"></i>Playbook Inventories
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Master Inventory Tab -->
     <div id="master-tab" class="col-12">
         <div class="row">

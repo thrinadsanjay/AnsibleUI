@@ -10,16 +10,26 @@ from typing import List, Optional
 from pydantic import BaseModel
 from datetime import datetime
 
-from ..auth.models import User, Role, App, AuditLog, SessionLocal, playbook_apps, get_db
+from ..auth.models import User, Role, App, AuditLog, SessionLocal, playbook_apps, playbook_tags, playbook_mappings, get_db
 from ..auth.rbac import (
     Permissions, require_permission, get_user_permissions,
     get_user_apps, get_user_ui_config, create_app_role, ROLE_TEMPLATES
 )
 from ..auth.utils import get_current_user
+from ..core.playbook_mapping_sync import get_current_server_name
 import logging
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/rbac", tags=["RBAC"])
+
+
+def _normalize_tags(tags: List[str]) -> List[str]:
+    normalized: List[str] = []
+    for raw in tags:
+        tag = str(raw).strip()
+        if tag:
+            normalized.append(tag)
+    return sorted(set(normalized))
 
 
 # ===== Pydantic Models =====
@@ -50,6 +60,10 @@ class PlaybookAppAssignment(BaseModel):
     app_name: str
 
 
+class PlaybookTagsUpdate(BaseModel):
+    tags: List[str]
+
+
 class UserPermissionsResponse(BaseModel):
     username: str
     permissions: List[str]
@@ -76,7 +90,29 @@ async def list_apps(
         # Regular users see only their accessible apps
         apps = db.query(App).filter(App.name.in_(user_apps)).all()
     
-    return {"apps": [app.to_dict() for app in apps]}
+    from sqlalchemy import select
+    server_name = get_current_server_name()
+
+    app_ids = [app.id for app in apps]
+    assignments_by_app_id = {app_id: [] for app_id in app_ids}
+
+    if app_ids:
+        stmt = select(playbook_mappings.c.app_id, playbook_mappings.c.playbook_name).where(
+            playbook_mappings.c.server_name == server_name,
+            playbook_mappings.c.app_id.in_(app_ids)
+        )
+        for app_id, playbook_name in db.execute(stmt).all():
+            assignments_by_app_id.setdefault(app_id, []).append(playbook_name)
+
+    enriched_apps = []
+    for app in apps:
+        app_dict = app.to_dict()
+        playbook_names = assignments_by_app_id.get(app.id, [])
+        app_dict['playbooks'] = playbook_names
+        app_dict['playbook_count'] = len(playbook_names)
+        enriched_apps.append(app_dict)
+
+    return {"apps": enriched_apps}
 
 
 @router.post("/apps")
@@ -147,7 +183,11 @@ async def get_app(
     
     # Get playbooks assigned to this app
     from sqlalchemy import select
-    stmt = select(playbook_apps.c.playbook_name).where(playbook_apps.c.app_id == app.id)
+    server_name = get_current_server_name()
+    stmt = select(playbook_mappings.c.playbook_name).where(
+        playbook_mappings.c.server_name == server_name,
+        playbook_mappings.c.app_id == app.id
+    )
     result = db.execute(stmt)
     playbooks = [row[0] for row in result]
     
@@ -365,38 +405,83 @@ async def assign_playbooks_to_app(
     db: Session = Depends(get_db)
 ):
     """Assign playbooks to an app."""
+    from sqlalchemy import delete, insert, select, update
+
     app = db.query(App).filter(App.name == assignment.app_name).first()
     if not app:
         raise HTTPException(status_code=404, detail=f"App '{assignment.app_name}' not found")
-    
-    # Clear existing assignments for these playbooks
-    from sqlalchemy import delete
+
+    server_name = get_current_server_name()
+
+    # Backward compatibility: keep legacy global assignment table updated.
     stmt = delete(playbook_apps).where(playbook_apps.c.playbook_name.in_(assignment.playbook_names))
     db.execute(stmt)
-    
-    # Add new assignments
+
+    # Add new assignments (legacy + server-scoped mapping table)
     for playbook_name in assignment.playbook_names:
-        from sqlalchemy import insert
-        stmt = insert(playbook_apps).values(playbook_name=playbook_name, app_id=app.id)
-        db.execute(stmt)
+        db.execute(insert(playbook_apps).values(playbook_name=playbook_name, app_id=app.id))
+
+        # Preserve existing tags if mapping already exists.
+        existing = db.execute(
+            select(playbook_mappings.c.tags).where(
+                playbook_mappings.c.server_name == server_name,
+                playbook_mappings.c.playbook_name == playbook_name,
+            )
+        ).first()
+        preserved_tags = existing[0] if existing and isinstance(existing[0], list) else []
+
+        if existing:
+            db.execute(
+                update(playbook_mappings)
+                .where(
+                    playbook_mappings.c.server_name == server_name,
+                    playbook_mappings.c.playbook_name == playbook_name,
+                )
+                .values(
+                    app_id=app.id,
+                    tags=preserved_tags,
+                    source='manual',
+                    is_manual_override=True,
+                    updated_at=datetime.utcnow(),
+                )
+            )
+        else:
+            db.execute(
+                insert(playbook_mappings).values(
+                    server_name=server_name,
+                    playbook_name=playbook_name,
+                    app_id=app.id,
+                    tags=[],
+                    source='manual',
+                    is_manual_override=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow(),
+                )
+            )
     
     db.commit()
     
-    # Log action
-    audit = AuditLog(
-        user_id=db.query(User).filter(User.username == username).first().id,
-        username=username,
-        action='playbooks_assigned_to_app',
-        resource=f"app:{app.name}",
-        details={'app_id': app.id, 'playbook_count': len(assignment.playbook_names)}
-    )
-    db.add(audit)
-    db.commit()
-    
+    # Log action (user may only exist in memory/user_store, not in DB)
+    try:
+        user_obj = db.query(User).filter(User.username == username).first()
+        if user_obj:
+            audit = AuditLog(
+                user_id=user_obj.id,
+                username=username,
+                action='playbooks_assigned_to_app',
+                resource=f"app:{app.name}",
+                details={'app_id': app.id, 'playbook_count': len(assignment.playbook_names)}
+            )
+            db.add(audit)
+            db.commit()
+    except Exception:
+        pass  # Audit failure must not roll back the assignment
+
     return {
         "message": f"{len(assignment.playbook_names)} playbooks assigned to {assignment.app_name}",
         "app": assignment.app_name,
-        "playbooks": assignment.playbook_names
+        "playbooks": assignment.playbook_names,
+        "server_name": server_name,
     }
 
 
@@ -408,9 +493,19 @@ async def get_playbook_app(
 ):
     """Get the app assigned to a playbook."""
     from sqlalchemy import select
-    stmt = select(playbook_apps.c.app_id).where(playbook_apps.c.playbook_name == playbook_name)
+
+    server_name = get_current_server_name()
+    stmt = select(playbook_mappings.c.app_id).where(
+        playbook_mappings.c.server_name == server_name,
+        playbook_mappings.c.playbook_name == playbook_name
+    )
     result = db.execute(stmt).first()
-    
+
+    # Backward compatibility fallback for pre-migration rows
+    if not result:
+        legacy_stmt = select(playbook_apps.c.app_id).where(playbook_apps.c.playbook_name == playbook_name)
+        result = db.execute(legacy_stmt).first()
+
     if not result:
         # Return default app
         default_app = db.query(App).filter(App.name == 'default').first()
@@ -418,6 +513,145 @@ async def get_playbook_app(
     
     app = db.query(App).filter(App.id == result[0]).first()
     return app.to_dict() if app else None
+
+
+@router.get("/playbooks/tags-map")
+async def get_playbook_tags_map(
+    username: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get custom tag mapping for all playbooks."""
+    from sqlalchemy import select
+    server_name = get_current_server_name()
+
+    rows = db.execute(
+        select(playbook_mappings.c.playbook_name, playbook_mappings.c.tags).where(
+            playbook_mappings.c.server_name == server_name
+        )
+    ).all()
+
+    tag_map = {}
+    for playbook_name, tags in rows:
+        if isinstance(tags, list):
+            tag_map[playbook_name] = sorted(set(str(t).strip() for t in tags if str(t).strip()))
+
+    # Legacy fallback for unmigrated rows
+    if not tag_map:
+        legacy_rows = db.execute(select(playbook_tags.c.playbook_name, playbook_tags.c.tag)).all()
+        for playbook_name, tag in legacy_rows:
+            tag_map.setdefault(playbook_name, []).append(tag)
+
+    return {"tags": tag_map}
+
+
+@router.get("/playbooks/{playbook_name}/classification")
+async def get_playbook_classification(
+    playbook_name: str,
+    username: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get app assignment and custom tags for one playbook."""
+    from sqlalchemy import select
+
+    server_name = get_current_server_name()
+    mapping_row = db.execute(
+        select(playbook_mappings.c.app_id, playbook_mappings.c.tags).where(
+            playbook_mappings.c.server_name == server_name,
+            playbook_mappings.c.playbook_name == playbook_name
+        )
+    ).first()
+
+    app_row = None
+    tags = []
+    if mapping_row:
+        app_row = (mapping_row[0],)
+        if isinstance(mapping_row[1], list):
+            tags = sorted(set(str(t).strip() for t in mapping_row[1] if str(t).strip()))
+    else:
+        # Legacy fallback
+        app_stmt = select(playbook_apps.c.app_id).where(playbook_apps.c.playbook_name == playbook_name)
+        app_row = db.execute(app_stmt).first()
+        tags_stmt = select(playbook_tags.c.tag).where(playbook_tags.c.playbook_name == playbook_name)
+        tag_rows = db.execute(tags_stmt).all()
+        tags = sorted({row[0] for row in tag_rows if row[0]})
+
+    app_obj = None
+    if app_row:
+        app_obj = db.query(App).filter(App.id == app_row[0]).first()
+    if app_obj is None:
+        app_obj = db.query(App).filter(App.name == 'default').first()
+
+    return {
+        "playbook_name": playbook_name,
+        "server_name": server_name,
+        "app": app_obj.to_dict() if app_obj else None,
+        "tags": tags
+    }
+
+
+@router.put("/playbooks/{playbook_name}/tags")
+async def update_playbook_tags(
+    playbook_name: str,
+    payload: PlaybookTagsUpdate,
+    username: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Replace custom tags for a playbook."""
+    from sqlalchemy import delete, insert, select, update
+
+    normalized = _normalize_tags(payload.tags)
+    server_name = get_current_server_name()
+
+    mapping_row = db.execute(
+        select(playbook_mappings.c.app_id).where(
+            playbook_mappings.c.server_name == server_name,
+            playbook_mappings.c.playbook_name == playbook_name
+        )
+    ).first()
+
+    if mapping_row:
+        db.execute(
+            update(playbook_mappings)
+            .where(
+                playbook_mappings.c.server_name == server_name,
+                playbook_mappings.c.playbook_name == playbook_name
+            )
+            .values(
+                tags=normalized,
+                source='manual',
+                is_manual_override=True,
+                updated_at=datetime.utcnow(),
+            )
+        )
+    else:
+        default_app = db.query(App).filter(App.name == 'default').first()
+        default_app_id = default_app.id if default_app else None
+        if default_app_id is not None:
+            db.execute(
+                insert(playbook_mappings).values(
+                    server_name=server_name,
+                    playbook_name=playbook_name,
+                    app_id=default_app_id,
+                    tags=normalized,
+                    source='manual',
+                    is_manual_override=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow(),
+                )
+            )
+
+    # Backward compatibility: keep legacy tag rows updated.
+    db.execute(delete(playbook_tags).where(playbook_tags.c.playbook_name == playbook_name))
+    for tag in normalized:
+        db.execute(insert(playbook_tags).values(playbook_name=playbook_name, tag=tag))
+    db.commit()
+
+    return {
+        "message": f"Updated tags for {playbook_name}",
+        "playbook_name": playbook_name,
+        "server_name": server_name,
+        "tags": normalized
+    }
 
 
 # ===== Current User Info Endpoint =====

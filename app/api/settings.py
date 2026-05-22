@@ -219,6 +219,7 @@ async def scan_data(user: str = Depends(get_current_user)) -> Dict[str, Any]:
     from ..api.inventory import parser as inventory_parser
     from ..api.inventory import set_parser
     from ..core.inventory_parser import InventoryParser
+    from ..core.playbook_mapping_sync import sync_scanned_playbook_mappings
     from ..config import get_settings
 
     if playbook_scanner is None or role_scanner is None:
@@ -228,6 +229,7 @@ async def scan_data(user: str = Depends(get_current_user)) -> Dict[str, Any]:
         # Refresh playbooks and roles in-place.
         playbook_scanner.refresh()
         role_scanner.refresh()
+        mapping_sync = sync_scanned_playbook_mappings(playbook_scanner)
 
         # Recreate inventory parser so hosts/groups are refreshed in both local and remote modes.
         env_settings = get_settings()
@@ -246,6 +248,7 @@ async def scan_data(user: str = Depends(get_current_user)) -> Dict[str, Any]:
             "roles_found": len(role_scanner.roles),
             "hosts_found": len(refreshed_parser.hosts),
             "groups_found": len(refreshed_parser.groups),
+            "mapping_sync": mapping_sync,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Scan failed: {str(e)}")
