@@ -124,8 +124,8 @@
     --playbook-search-highlight: rgba(245, 158, 11, 0.20);
    --playbook-surface-soft-bg: #f4f7fb;
    --playbook-surface-soft-hover-bg: #eaf0f7;
-   --playbook-section-header-bg: #eef3f9;
-   --playbook-section-header-border: #d8e2ef;
+   --playbook-section-header-bg: #e2ebf6;
+   --playbook-section-header-border: #c2d2e6;
    --playbook-field-bg: #f8fbff;
    --playbook-schema-header-bg: #eaf1f8;
 
@@ -287,8 +287,8 @@
     --playbook-status-ready: #9ca3af;
    --playbook-surface-soft-bg: #151c2a;
    --playbook-surface-soft-hover-bg: #1c2537;
-   --playbook-section-header-bg: #182234;
-   --playbook-section-header-border: #2b3a52;
+   --playbook-section-header-bg: #223047;
+   --playbook-section-header-border: #3b4d6b;
    --playbook-field-bg: #131b2b;
    --playbook-schema-header-bg: #1b273b;
 
