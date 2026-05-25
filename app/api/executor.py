@@ -132,12 +132,33 @@ async def execute_playbook(
         pass  # If insights fails, proceed with normal execution
 
     try:
+        # Auto-inject target_hosts into extra_vars so playbooks using
+        # hosts: "{{ target_hosts }}" receive the correct value automatically.
+        # The value mirrors the --limit that will be applied (hosts list or group).
+        merged_vars = dict(request.extra_vars or {})
+        if 'target_hosts' not in merged_vars:
+            if request.hosts:
+                merged_vars['target_hosts'] = ','.join(request.hosts)
+            elif request.group:
+                merged_vars['target_hosts'] = request.group
+
+        # When localhost is targeted, force local connection so Ansible doesn't
+        # try to SSH to 127.0.0.1 (which fails if sshd isn't listening locally).
+        _localhost_names = {'localhost', '127.0.0.1', '::1'}
+        _targets_localhost = (
+            (request.hosts and any(h in _localhost_names for h in request.hosts))
+            or (request.group in _localhost_names)
+            or (str(merged_vars.get('target_hosts', '')) in _localhost_names)
+        )
+        if _targets_localhost and 'ansible_connection' not in merged_vars:
+            merged_vars['ansible_connection'] = 'local'
+
         result = await executor.execute(
             playbook_name=request.playbook_name,
             playbook_file=request.playbook_file,
             hosts=request.hosts,
             group=request.group,
-            extra_vars=request.extra_vars,
+            extra_vars=merged_vars,
             check_mode=request.check_mode,
             verbose=request.verbose,
             use_master_inventory=request.use_master_inventory,

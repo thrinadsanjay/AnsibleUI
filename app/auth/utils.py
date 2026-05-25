@@ -273,7 +273,7 @@ async def get_current_user(request: Request) -> str:
         if session:
             return session.username
     
-    # Check for Keycloak session from starlette session middleware
+    # Check for OAuth session from starlette session middleware
     try:
         if 'session' in request.scope:
             username = request.session.get("user")

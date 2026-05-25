@@ -23,7 +23,8 @@ PUBLIC_ROUTES = {
     "/favicon.ico",
     "/health",
     "/api/auth",       # Auth config endpoints
-    "/auth/keycloak",  # Keycloak OAuth callbacks
+    "/auth/oauth",     # Generic OAuth callbacks
+    "/auth/keycloak",  # Backward compatibility aliases
 }
 
 # Cookie name for session
@@ -56,12 +57,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 request.state.user = session.username
                 return await call_next(request)
         
-        # Check for Keycloak session (from starlette session middleware)
+        # Check for OAuth session (from starlette session middleware)
         try:
             if 'session' in request.scope and request.session.get('user'):
-                # Keycloak user is authenticated
+                # OAuth user is authenticated
                 request.state.user = request.session.get('user')
-                request.state.auth_provider = request.session.get('auth_provider', 'keycloak')
+                request.state.auth_provider = request.session.get('auth_provider', 'oauth')
                 return await call_next(request)
         except Exception:
             pass
@@ -110,7 +111,7 @@ async def get_current_user(request: Request) -> str:
         if session:
             return session.username
     
-    # Check for Keycloak session
+    # Check for OAuth session
     try:
         if 'session' in request.scope and request.session.get('user'):
             return request.session.get('user')

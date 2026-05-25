@@ -3,15 +3,121 @@
  */
 
 let schemaData = [];
+let schemaUploadsEnabled = false;
+let schemaUploadsDestinationDir = '';
+let schemaUploadsAllowedTags = [];
+let schemaAvailableTags = [];
+
+function parseUploadsConfigFromYaml(yamlText) {
+    const enabledMatch = yamlText.match(/^[ \t]*uploads_enabled:[ \t]*(true|false)/mi);
+    const destinationMatch = yamlText.match(/^[ \t]*uploads_destination_dir:[ \t]*["']?([^\n"']*)["']?/mi);
+    const inlineTagsMatch = yamlText.match(/^[ \t]*uploads_allowed_tags:[ \t]*\[(.*?)\][ \t]*$/mi);
+    const blockTagsMatch = yamlText.match(/^[ \t]*uploads_allowed_tags:[ \t]*\n((?:[ \t]*-[ \t]*[^\n]+\n?)*)/mi);
+
+    let allowedTags = [];
+    if (inlineTagsMatch && inlineTagsMatch[1].trim()) {
+        allowedTags = inlineTagsMatch[1]
+            .split(',')
+            .map(t => t.trim().replace(/^['"]|['"]$/g, ''))
+            .filter(Boolean);
+    } else if (blockTagsMatch && blockTagsMatch[1].trim()) {
+        allowedTags = blockTagsMatch[1]
+            .split('\n')
+            .map(line => line.replace(/^[ \t]*-[ \t]*/, '').trim().replace(/^['"]|['"]$/g, ''))
+            .filter(Boolean);
+    }
+
+    return {
+        enabled: enabledMatch ? enabledMatch[1].toLowerCase() === 'true' : false,
+        destinationDir: destinationMatch ? (destinationMatch[1] || '').trim() : '',
+        allowedTags,
+    };
+}
+
+function normalizeTagList(tags) {
+    const seen = new Set();
+    return (tags || [])
+        .map(t => String(t || '').trim())
+        .filter(t => t.length > 0)
+        .filter(t => {
+            const key = t.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+}
+
+async function loadSchemaAvailableTags() {
+    try {
+        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/metadata`);
+        if (!response.ok) {
+            schemaAvailableTags = [];
+            return;
+        }
+        const metadata = await response.json();
+        schemaAvailableTags = normalizeTagList(metadata.tags || []);
+    } catch (e) {
+        schemaAvailableTags = [];
+    }
+}
 
 /**
  * Show the Schema Builder modal
  */
-function showSchemaBuilder() {
+/**
+ * Show the Schema Builder modal and auto-load any existing saved schema.
+ */
+async function showSchemaBuilder() {
+    await loadSchemaAvailableTags();
     const modal = new bootstrap.Modal(document.getElementById('schemaBuilderModal'));
     schemaData = [];
+    schemaUploadsEnabled = false;
+    schemaUploadsDestinationDir = '';
+    schemaUploadsAllowedTags = [];
+    const uploadsToggle = document.getElementById('schema-enable-uploads');
+    if (uploadsToggle) uploadsToggle.checked = false;
+    const uploadsDestinationInput = document.getElementById('schema-uploads-destination');
+    if (uploadsDestinationInput) uploadsDestinationInput.value = '';
+    renderUploadsConfig();
     updateSchemaTable();
     modal.show();
+
+    // Auto-load saved schema so the user sees their existing fields immediately
+    try {
+        const resp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/ui_schema/parsed`);
+        if (resp.ok) {
+            const result = await resp.json();
+            const hasUploadsEnabled = Object.prototype.hasOwnProperty.call(result, 'uploads_enabled');
+            if (hasUploadsEnabled) {
+                schemaUploadsEnabled = !!result.uploads_enabled;
+                schemaUploadsDestinationDir = result.uploads_destination_dir || '';
+                schemaUploadsAllowedTags = normalizeTagList(result.uploads_allowed_tags || []);
+            } else {
+                const rawResp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/ui_schema`);
+                if (rawResp.ok) {
+                    const rawSchema = await rawResp.text();
+                    const parsed = parseUploadsConfigFromYaml(rawSchema);
+                    schemaUploadsEnabled = parsed.enabled;
+                    schemaUploadsDestinationDir = parsed.destinationDir;
+                    schemaUploadsAllowedTags = normalizeTagList(parsed.allowedTags || []);
+                }
+            }
+            if (uploadsToggle) uploadsToggle.checked = schemaUploadsEnabled;
+            if (uploadsDestinationInput) uploadsDestinationInput.value = schemaUploadsDestinationDir;
+            renderUploadsConfig();
+            if (result.fields && result.fields.length > 0) {
+                schemaData = result.fields;
+                const total = schemaData.length;
+                document.getElementById('schema-stats').textContent =
+                    `Total: ${total} | Loaded from saved schema`;
+                updateSchemaTable();
+            } else {
+                document.getElementById('schema-stats').textContent = 'Loaded from saved schema';
+            }
+        }
+    } catch (e) {
+        // Non-fatal — user can still click Generate Schema manually
+    }
 }
 
 /**
@@ -33,6 +139,14 @@ async function generateSchema() {
         
         const result = await response.json();
         schemaData = result.schema;
+        schemaUploadsEnabled = !!result.uploads_enabled;
+        schemaUploadsDestinationDir = result.uploads_destination_dir || '';
+        schemaUploadsAllowedTags = normalizeTagList(result.uploads_allowed_tags || []);
+        const uploadsToggle = document.getElementById('schema-enable-uploads');
+        if (uploadsToggle) uploadsToggle.checked = schemaUploadsEnabled;
+        const uploadsDestinationInput = document.getElementById('schema-uploads-destination');
+        if (uploadsDestinationInput) uploadsDestinationInput.value = schemaUploadsDestinationDir;
+        renderUploadsConfig();
         
         // Update stats
         document.getElementById('schema-stats').textContent = 
@@ -71,6 +185,58 @@ function addManualField() {
     updateSchemaTable();
 }
 
+function setSchemaUploadsEnabled(enabled) {
+    schemaUploadsEnabled = !!enabled;
+    renderUploadsConfig();
+}
+
+function setSchemaUploadsDestinationDir(value) {
+    schemaUploadsDestinationDir = (value || '').trim();
+}
+
+function toggleSchemaUploadAllowedTag(tag, checked) {
+    const t = String(tag || '').trim();
+    if (!t) return;
+    if (checked) {
+        schemaUploadsAllowedTags = normalizeTagList([...schemaUploadsAllowedTags, t]);
+    } else {
+        schemaUploadsAllowedTags = schemaUploadsAllowedTags.filter(existing => existing.toLowerCase() !== t.toLowerCase());
+    }
+    renderUploadsConfig();
+}
+
+function renderUploadsConfig() {
+    const box = document.getElementById('schema-uploads-config-box');
+    if (!box) return;
+    box.classList.toggle('d-none', !schemaUploadsEnabled);
+
+    const grid = document.getElementById('schema-uploads-tags-grid');
+    if (!grid) return;
+
+    if (!schemaUploadsEnabled) return;
+
+    const available = normalizeTagList(schemaAvailableTags);
+    const selected = normalizeTagList(schemaUploadsAllowedTags);
+    schemaUploadsAllowedTags = selected;
+
+    if (!available.length) {
+        grid.innerHTML = '<span class="text-muted small">No tags detected in playbook metadata. Generate insights first or save schema with tags later.</span>';
+        return;
+    }
+
+    grid.innerHTML = available.map(tag => {
+        const checked = selected.some(s => s.toLowerCase() === tag.toLowerCase());
+        return `
+            <label class="form-check form-check-inline me-3 mb-1">
+                <input class="form-check-input" type="checkbox"
+                       ${checked ? 'checked' : ''}
+                       onchange="toggleSchemaUploadAllowedTag('${escapeHtml(tag)}', this.checked)">
+                <span class="form-check-label small">${escapeHtml(tag)}</span>
+            </label>
+        `;
+    }).join('');
+}
+
 /**
  * Update the schema table display
  */
@@ -102,19 +268,21 @@ function updateSchemaTable() {
         const realIndex = schemaData.indexOf(field);
         const rowClass = getRowStatusClass(field.status);
         const isDisabled = field.status === 'removed';
+        const isProtected = !!field.protected;  // target_hosts and other system fields
         
         return `
-            <tr class="${rowClass}" data-index="${realIndex}">
+            <tr class="${rowClass}${isProtected ? ' table-info' : ''}" data-index="${realIndex}">
                 <td>
                     <div class="variable-name-cell">
                         <span class="variable-name-text">${escapeHtml(field.name)}</span>
-                        ${getSourceIcon(field.source, field.detected_default)}
+                        ${isProtected ? '<i class="bi bi-lock-fill text-primary ms-1" title="System field — required for safe host targeting. Cannot be removed."></i>' : ''}
+                        ${!isProtected ? getSourceIcon(field.source, field.detected_default) : ''}
                     </div>
                 </td>
                 <td>
                     <select class="form-select form-select-sm" 
                             onchange="updateFieldType(${realIndex}, this.value)"
-                            ${isDisabled ? 'disabled' : ''}>
+                            ${isDisabled || isProtected ? 'disabled' : ''}>
                         ${getTypeOptions(field.type)}
                     </select>
                 </td>
@@ -123,7 +291,7 @@ function updateSchemaTable() {
                            value="${escapeHtml(field.label || '')}" 
                            onchange="updateField(${realIndex}, 'label', this.value)"
                            placeholder="Label"
-                           ${isDisabled ? 'readonly' : ''}>
+                           ${isDisabled || isProtected ? 'readonly' : ''}>
                 </td>
                 <td>
                     <input type="text" class="form-control form-control-sm" 
@@ -133,14 +301,14 @@ function updateSchemaTable() {
                            ${isDisabled ? 'readonly' : ''}>
                 </td>
                 <td>
-                    ${getValueInput(realIndex, field, isDisabled)}
+                    ${isProtected ? '<span class="text-muted small fst-italic">Auto-filled from host picker</span>' : getValueInput(realIndex, field, isDisabled)}
                 </td>
                 <td class="text-center">
                     <div class="form-check form-switch d-flex justify-content-center">
                         <input class="form-check-input" type="checkbox" 
                                ${field.required ? 'checked' : ''}
                                onchange="updateField(${realIndex}, 'required', this.checked)"
-                               ${isDisabled ? 'disabled' : ''}>
+                               ${isDisabled || isProtected ? 'disabled' : ''}>
                     </div>
                 </td>
                 <td class="text-center">
@@ -148,15 +316,18 @@ function updateSchemaTable() {
                         <input class="form-check-input" type="checkbox" 
                                ${field.advanced ? 'checked' : ''}
                                onchange="updateField(${realIndex}, 'advanced', this.checked)"
-                               ${isDisabled ? 'disabled' : ''}>
+                               ${isDisabled || isProtected ? 'disabled' : ''}>
                     </div>
                 </td>
                 <td class="text-center">
-                    <button class="btn btn-sm btn-outline-danger action-btn-compact" 
-                            onclick="${isDisabled ? `restoreField(${realIndex})` : `deleteField(${realIndex})`}"
-                            title="${isDisabled ? 'Restore' : 'Delete'}">
-                        <i class="bi bi-${isDisabled ? 'arrow-counterclockwise' : 'trash'}"></i>
-                    </button>
+                    ${isProtected
+                        ? '<i class="bi bi-shield-lock text-primary" title="Protected system field"></i>'
+                        : `<button class="btn btn-sm btn-outline-danger action-btn-compact" 
+                                onclick="${isDisabled ? `restoreField(${realIndex})` : `deleteField(${realIndex})`}"
+                                title="${isDisabled ? 'Restore' : 'Delete'}">
+                            <i class="bi bi-${isDisabled ? 'arrow-counterclockwise' : 'trash'}"></i>
+                          </button>`
+                    }
                 </td>
             </tr>
         `;
@@ -254,6 +425,33 @@ function getValueInput(index, field, isDisabled) {
         
         case 'vault':
             return '<small class="text-muted">Selected at runtime</small>';
+        
+        case 'file':
+            return `
+                <div>
+                    <small class="text-muted d-block">Multi-file upload at run-time. Main variable stores filenames as a list.</small>
+                    <input type="text" class="form-control form-control-sm mt-1"
+                           value="${escapeHtml(field.accept || '')}"
+                           onchange="updateField(${index}, 'accept', this.value)"
+                           placeholder="Accept filter e.g. .pem,.crt,.yml"
+                           ${isDisabled ? 'readonly' : ''}>
+                    <div class="form-check form-switch mt-2 mb-1">
+                        <input class="form-check-input" type="checkbox"
+                               ${field.upload_destination_enabled ? 'checked' : ''}
+                               onchange="updateField(${index}, 'upload_destination_enabled', this.checked); updateSchemaTable()"
+                               ${isDisabled ? 'disabled' : ''}>
+                        <label class="form-check-label small">Use custom destination directory</label>
+                    </div>
+                    ${field.upload_destination_enabled ? `
+                        <input type="text" class="form-control form-control-sm"
+                               value="${escapeHtml(field.destination_dir || '')}"
+                               onchange="updateField(${index}, 'destination_dir', this.value)"
+                               placeholder="Destination dir, relative or absolute"
+                               ${isDisabled ? 'readonly' : ''}>
+                    ` : ''}
+                    <small class="text-muted">If destination is blank, files go to &lt;playbook path&gt;/uploads</small>
+                </div>
+            `;
         
         case 'textarea':
             // For textarea, show multiline input with integrated mode selector
@@ -531,6 +729,18 @@ function updateFieldType(index, newType) {
         if (newType === 'select' && !schemaData[index].options) {
             schemaData[index].options = [];
         }
+
+        if (oldType === 'file' && newType !== 'file') {
+            delete schemaData[index].accept;
+            delete schemaData[index].upload_destination_enabled;
+            delete schemaData[index].destination_dir;
+        }
+
+        if (newType === 'file') {
+            schemaData[index].accept = schemaData[index].accept || '';
+            schemaData[index].upload_destination_enabled = !!schemaData[index].upload_destination_enabled;
+            schemaData[index].destination_dir = schemaData[index].destination_dir || '';
+        }
         
         // Refresh table to show new configuration inputs
         updateSchemaTable();
@@ -640,6 +850,10 @@ async function saveSchema() {
 # Auto-generated and managed by Schema Builder
 # Last updated: ${new Date().toLocaleString()}
 
+uploads_enabled: ${schemaUploadsEnabled ? 'true' : 'false'}
+${schemaUploadsDestinationDir ? `uploads_destination_dir: "${escapeYaml(schemaUploadsDestinationDir)}"\n` : ''}
+${schemaUploadsAllowedTags.length ? `uploads_allowed_tags:\n${schemaUploadsAllowedTags.map(t => `  - "${escapeYaml(t)}"`).join('\n')}\n` : (schemaUploadsEnabled ? 'uploads_allowed_tags: []\n' : '')}
+
 fields:
 `;
         
@@ -730,6 +944,23 @@ function cleanField(field) {
     if (field.type === 'select' && field.options && Array.isArray(field.options) && field.options.length > 0) {
         cleaned.options = field.options;
     }
+
+    // Handle accept filter for file type
+    if (field.type === 'file' && field.accept && field.accept.trim()) {
+        cleaned.accept = field.accept.trim();
+    }
+
+    if (field.type === 'file' && field.upload_destination_enabled) {
+        cleaned.upload_destination_enabled = true;
+    }
+
+    if (field.type === 'file' && field.destination_dir && field.destination_dir.trim()) {
+        cleaned.destination_dir = field.destination_dir.trim();
+    }
+
+    if (field.protected) {
+        cleaned.protected = true;
+    }
     
     return cleaned;
 }
@@ -783,6 +1014,23 @@ function fieldToYaml(field) {
         field.options.forEach(opt => {
             yaml += `      - "${escapeYaml(opt)}"\n`;
         });
+    }
+
+    if (field.accept) {
+        yaml += `    accept: "${escapeYaml(field.accept)}"\n`;
+    }
+
+    if (field.upload_destination_enabled) {
+        yaml += `    upload_destination_enabled: true\n`;
+    }
+
+    if (field.destination_dir) {
+        yaml += `    destination_dir: "${escapeYaml(field.destination_dir)}"\n`;
+    }
+
+    // Preserve protected flag so the field survives round-trips
+    if (field.protected) {
+        yaml += `    protected: true\n`;
     }
     
     return yaml;

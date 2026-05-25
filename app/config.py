@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,15 +55,34 @@ class Settings(BaseSettings):
     ansible_remote_password: str = ""  # SSH password (if not using key)
     ansible_remote_base_path: str = "/opt/ansible"  # Base path on remote server
     
-    # Keycloak SSO Configuration (optional)
-    keycloak_enabled: bool = False
-    keycloak_server_url: str = ""
-    keycloak_realm: str = "master"
-    keycloak_client_id: str = ""
-    keycloak_client_secret: str = ""
-    keycloak_admin_username: str = ""
-    keycloak_admin_password: str = ""
-    keycloak_verify_ssl: bool = True
+    # OAuth/OIDC SSO Configuration (optional)
+    # Env vars: OAUTH_* preferred; KEYCLOAK_* accepted for backward compatibility
+    oauth_enabled: bool = Field(False, validation_alias=AliasChoices('OAUTH_ENABLED', 'KEYCLOAK_ENABLED'))
+    oauth_server_url: str = Field("", validation_alias=AliasChoices('OAUTH_SERVER_URL', 'KEYCLOAK_SERVER_URL'))
+    oauth_realm: str = Field("master", validation_alias=AliasChoices('OAUTH_REALM', 'KEYCLOAK_REALM'))
+    oauth_client_id: str = Field("", validation_alias=AliasChoices('OAUTH_CLIENT_ID', 'KEYCLOAK_CLIENT_ID'))
+    oauth_client_secret: str = Field("", validation_alias=AliasChoices('OAUTH_CLIENT_SECRET', 'KEYCLOAK_CLIENT_SECRET'))
+    oauth_admin_username: str = Field("", validation_alias=AliasChoices('OAUTH_ADMIN_USERNAME', 'KEYCLOAK_ADMIN_USERNAME'))
+    oauth_admin_password: str = Field("", validation_alias=AliasChoices('OAUTH_ADMIN_PASSWORD', 'KEYCLOAK_ADMIN_PASSWORD'))
+    oauth_verify_ssl: bool = Field(True, validation_alias=AliasChoices('OAUTH_VERIFY_SSL', 'KEYCLOAK_VERIFY_SSL'))
+
+    # Backward-compat aliases so callers using .keycloak_* still work during transition
+    @property
+    def keycloak_enabled(self) -> bool: return self.oauth_enabled
+    @property
+    def keycloak_server_url(self) -> str: return self.oauth_server_url
+    @property
+    def keycloak_realm(self) -> str: return self.oauth_realm
+    @property
+    def keycloak_client_id(self) -> str: return self.oauth_client_id
+    @property
+    def keycloak_client_secret(self) -> str: return self.oauth_client_secret
+    @property
+    def keycloak_admin_username(self) -> str: return self.oauth_admin_username
+    @property
+    def keycloak_admin_password(self) -> str: return self.oauth_admin_password
+    @property
+    def keycloak_verify_ssl(self) -> bool: return self.oauth_verify_ssl
     
     @property
     def base_dir(self) -> Path:

@@ -4,7 +4,7 @@ Handles playbook discovery and schema retrieval.
 """
 
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Depends, Request, Body
+from fastapi import APIRouter, HTTPException, Depends, Request, Body, UploadFile, File, Form
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 import os
@@ -59,6 +59,9 @@ class PlaybookField(BaseModel):
     options: List[str] = []
     placeholder: Optional[str] = None
     description: Optional[str] = None
+    accept: Optional[str] = None
+    upload_destination_enabled: bool = False
+    destination_dir: Optional[str] = None
 
 
 class PlaybookAction(BaseModel):
@@ -79,6 +82,8 @@ class PlaybookSchema(BaseModel):
     fields: List[PlaybookField] = []
     actions: List[PlaybookAction] = []
     main_file: str = "main.yml"
+    uploads_enabled: bool = False
+    uploads_destination_dir: Optional[str] = None
 
 
 class CreatePlaybookRequest(BaseModel):
@@ -391,6 +396,208 @@ async def save_ui_schema(name: str, body: str = Body(..., media_type='text/yaml'
     return {"message": "UI Schema saved successfully"}
 
 
+@router.get("/{name}/ui_schema/parsed")
+async def get_ui_schema_parsed(name: str, user: str = Depends(get_current_user)):
+    """Return existing ui_schema.yml fields as a JSON list ready for the Schema Builder."""
+    pb_dir = os.path.join(_playbooks_dir(), name)
+    schema_file = os.path.join(pb_dir, 'ui_schema.yml')
+
+    existing_fields = []
+    uploads_enabled = False
+    uploads_destination_dir = None
+    uploads_allowed_tags = []
+    if os.path.isfile(schema_file):
+        with open(schema_file, 'r', encoding='utf-8') as f:
+            raw = yaml.safe_load(f.read()) or {}
+        uploads_cfg = raw.get('uploads') if isinstance(raw.get('uploads'), dict) else {}
+        uploads_enabled = bool(raw.get('uploads_enabled', uploads_cfg.get('enabled', False)))
+        uploads_destination_dir = raw.get('uploads_destination_dir') or uploads_cfg.get('destination_dir')
+        raw_upload_tags = raw.get('uploads_allowed_tags', uploads_cfg.get('tags', []))
+        if isinstance(raw_upload_tags, list):
+            uploads_allowed_tags = [str(t).strip() for t in raw_upload_tags if str(t).strip()]
+        elif isinstance(raw_upload_tags, str):
+            uploads_allowed_tags = [t.strip() for t in raw_upload_tags.split(',') if t.strip()]
+        else:
+            uploads_allowed_tags = []
+        for field in raw.get('fields', []):
+            if field.get('type') == 'file':
+                uploads_enabled = True
+                if not uploads_destination_dir:
+                    uploads_destination_dir = field.get('destination_dir')
+                continue
+            field = field.copy()
+            field.setdefault('status', 'existing')
+            field.setdefault('source', 'manual')
+            field['advanced'] = False
+            existing_fields.append(field)
+        for field in raw.get('advanced_fields', []):
+            if field.get('type') == 'file':
+                uploads_enabled = True
+                if not uploads_destination_dir:
+                    uploads_destination_dir = field.get('destination_dir')
+                continue
+            field = field.copy()
+            field.setdefault('status', 'existing')
+            field.setdefault('source', 'manual')
+            field['advanced'] = True
+            existing_fields.append(field)
+
+    # Ensure target_hosts system field is always first
+    existing_fields = [f for f in existing_fields if f.get('name') != 'target_hosts']
+    existing_fields.insert(0, {
+        'name': 'target_hosts',
+        'type': 'text',
+        'label': 'Target Hosts',
+        'description': (
+            'Hosts or groups to execute this playbook against. '
+            'Populated automatically from the host picker in Ansible UI. '
+            'Manual runs: supply -e "target_hosts=hostname_or_group".'
+        ),
+        'required': True,
+        'protected': True,
+        'status': 'existing',
+        'source': 'system',
+        'advanced': False,
+    })
+
+    return {
+        "fields": existing_fields,
+        "uploads_enabled": uploads_enabled,
+        "uploads_destination_dir": uploads_destination_dir,
+        "uploads_allowed_tags": uploads_allowed_tags,
+    }
+
+
+# ---------------------------------------------------------------------------
+# File upload
+# ---------------------------------------------------------------------------
+_ALLOWED_UPLOAD_EXTENSIONS = {
+    '.txt', '.csv', '.json', '.yaml', '.yml', '.xml', '.conf', '.cfg',
+    '.pem', '.crt', '.cer', '.key', '.pub',
+    '.sh', '.py', '.ini', '.env',
+    '.zip', '.tar', '.gz', '.tgz',
+    '.pdf', '.docx', '.xlsx',
+}
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
+def _resolve_upload_dir(pb_dir: pathlib.Path, destination_dir: Optional[str]) -> pathlib.Path:
+    """Resolve the target upload directory for a playbook file field."""
+    if destination_dir and destination_dir.strip():
+        raw_destination = destination_dir.strip()
+        candidate = pathlib.Path(raw_destination)
+        if not candidate.is_absolute():
+            candidate = (pb_dir / raw_destination).resolve()
+        else:
+            candidate = candidate.resolve()
+        return candidate
+
+    return (pb_dir / "uploads").resolve()
+
+
+def _validate_upload_file(file: UploadFile) -> str:
+    """Validate file extension and return a safe filename."""
+    suffix = pathlib.Path(file.filename or "").suffix.lower()
+    if suffix not in _ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File type '{suffix}' is not allowed. Allowed: {', '.join(sorted(_ALLOWED_UPLOAD_EXTENSIONS))}"
+        )
+
+    safe_name = re.sub(r'[^\w.\-]', '_', pathlib.Path(file.filename or '').name)
+    if not safe_name or safe_name.startswith('.'):
+        safe_name = f"upload_{safe_name or 'file'}"
+    return safe_name
+
+
+async def _save_uploaded_file(
+    file: UploadFile,
+    pb_dir: pathlib.Path,
+    uploads_dir: pathlib.Path,
+) -> dict:
+    """Persist one uploaded file and return metadata."""
+    safe_name = _validate_upload_file(file)
+    dest = uploads_dir / safe_name
+    size = 0
+    try:
+        with open(dest, "wb") as out:
+            while chunk := await file.read(64 * 1024):
+                size += len(chunk)
+                if size > _MAX_UPLOAD_BYTES:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(status_code=413, detail="One of the files exceeds the maximum size of 50 MB")
+                out.write(chunk)
+    finally:
+        await file.close()
+
+    try:
+        relative_path = str(dest.relative_to(pb_dir)).replace('\\', '/')
+    except ValueError:
+        relative_path = str(dest)
+
+    return {
+        "filename": safe_name,
+        "size": size,
+        "path": str(dest),
+        "relative_path": relative_path,
+    }
+
+
+@router.post("/{name}/upload-file")
+async def upload_playbook_file(
+    name: str,
+    file: UploadFile = File(...),
+    destination_dir: Optional[str] = Form(None),
+    user: str = Depends(get_current_user),
+):
+    """Backward-compatible single-file upload endpoint."""
+    pb_dir = pathlib.Path(_playbooks_dir()) / name
+    if not pb_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Playbook not found")
+
+    uploads_dir = _resolve_upload_dir(pb_dir, destination_dir)
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+
+    result = await _save_uploaded_file(file, pb_dir, uploads_dir)
+    return {
+        **result,
+        "upload_dir": str(uploads_dir),
+    }
+
+
+@router.post("/{name}/upload-files")
+async def upload_playbook_files(
+    name: str,
+    files: List[UploadFile] = File(...),
+    destination_dir: Optional[str] = Form(None),
+    user: str = Depends(get_current_user),
+):
+    """
+    Upload one or more files into a playbook-specific destination directory.
+    Returns filenames, absolute paths, and the resolved upload directory.
+    """
+    pb_dir = pathlib.Path(_playbooks_dir()) / name
+    if not pb_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Playbook not found")
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    uploads_dir = _resolve_upload_dir(pb_dir, destination_dir)
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+
+    uploaded = []
+
+    for file in files:
+        uploaded.append(await _save_uploaded_file(file, pb_dir, uploads_dir))
+
+    return {
+        "upload_dir": str(uploads_dir),
+        "files": uploaded,
+    }
+
+
 @router.post("/{name}/generate-schema")
 async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
     """Generate ui_schema.yml from detected playbook variables."""
@@ -413,34 +620,50 @@ async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
         # Load existing schema if it exists
         existing_schema = {}
         existing_vars = {}
+        uploads_enabled = False
+        uploads_destination_dir = None
+        uploads_allowed_tags = []
         if os.path.isfile(schema_file):
             with open(schema_file, 'r', encoding='utf-8') as f:
                 existing_schema = yaml.safe_load(f.read()) or {}
+                uploads_cfg = existing_schema.get('uploads') if isinstance(existing_schema.get('uploads'), dict) else {}
+                uploads_enabled = bool(existing_schema.get('uploads_enabled', uploads_cfg.get('enabled', False)))
+                uploads_destination_dir = existing_schema.get('uploads_destination_dir') or uploads_cfg.get('destination_dir')
+                raw_upload_tags = existing_schema.get('uploads_allowed_tags', uploads_cfg.get('tags', []))
+                if isinstance(raw_upload_tags, list):
+                    uploads_allowed_tags = [str(t).strip() for t in raw_upload_tags if str(t).strip()]
+                elif isinstance(raw_upload_tags, str):
+                    uploads_allowed_tags = [t.strip() for t in raw_upload_tags.split(',') if t.strip()]
+                else:
+                    uploads_allowed_tags = []
                 # Index existing fields by name
                 for field in existing_schema.get('fields', []):
+                    if field.get('type') == 'file':
+                        uploads_enabled = True
+                        if not uploads_destination_dir:
+                            uploads_destination_dir = field.get('destination_dir')
+                        continue
                     existing_vars[field.get('name')] = field
                 for field in existing_schema.get('advanced_fields', []):
+                    if field.get('type') == 'file':
+                        uploads_enabled = True
+                        if not uploads_destination_dir:
+                            uploads_destination_dir = field.get('destination_dir')
+                        continue
                     existing_vars[field.get('name')] = field
         
         # Build schema data with status and source
         schema_data = []
         for var_name, var_info in detected_vars.items():
             if var_name in existing_vars:
-                # Existing variable - preserve user settings
+                # Existing variable — preserve ALL user settings (required, advanced, label, etc.)
                 field = existing_vars[var_name].copy()
                 field['status'] = 'existing'
                 field['source'] = var_info['source']
-                
-                # Add detected default for reference (shown in tooltip)
                 if var_info.get('default') is not None:
                     field['detected_default'] = var_info['default']
-                
-                # DO NOT override user's default/placeholder if already set
-                # Only update detected_default for informational purposes
-                # User values take precedence over auto-detection
-                
             else:
-                # New variable - create with auto-detected defaults
+                # Truly new variable not yet in the saved schema
                 field = {
                     'name': var_name,
                     'type': _infer_field_type(var_info.get('raw_default')),
@@ -449,40 +672,56 @@ async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
                     'status': 'new',
                     'source': var_info['source']
                 }
-                
-                # Auto-populate with detected default
                 if var_info.get('default') is not None:
                     field['detected_default'] = var_info['default']
                     field['default'] = var_info['default']
-                    
-                    # For complex types, set appropriate field type
                     if isinstance(var_info.get('raw_default'), list):
                         field['type'] = 'select' if all(isinstance(x, str) for x in var_info['raw_default'][:5]) else 'textarea'
                         if field['type'] == 'select':
                             field['options'] = [str(x) for x in var_info['raw_default']]
-                            field['default'] = ''  # Let user choose
+                            field['default'] = ''
                     elif isinstance(var_info.get('raw_default'), dict):
                         field['type'] = 'textarea'
-                
             schema_data.append(field)
-        
-        # Sort by name
-        schema_data.sort(key=lambda x: x['name'])
-        
-        # Mark removed variables
+
+        # Preserve manually-added fields that aren't detected from playbook vars.
+        # Mark them 'existing' (not 'removed') so the user doesn't lose their work.
         for var_name, field in existing_vars.items():
             if var_name not in detected_vars:
                 field = field.copy()
-                field['status'] = 'removed'
-                field['source'] = field.get('source', 'unknown')
+                # Keep as 'existing' — user added these intentionally
+                field['status'] = 'existing'
+                field.setdefault('source', 'manual')
                 schema_data.append(field)
-        
+
+        # Always ensure target_hosts is present as the first protected field.
+        # Remove any auto-detected copy so we control its definition.
+        schema_data = [f for f in schema_data if f.get('name') != 'target_hosts']
+        target_hosts_field = {
+            'name': 'target_hosts',
+            'type': 'text',
+            'label': 'Target Hosts',
+            'description': (
+                'Hosts or groups to execute this playbook against. '
+                'Populated automatically from the host picker in Ansible UI. '
+                'Manual runs: supply -e "target_hosts=hostname_or_group".'
+            ),
+            'required': True,
+            'protected': True,   # UI should not allow removing this field
+            'status': 'existing' if 'target_hosts' in existing_vars else 'new',
+            'source': 'system',
+        }
+        schema_data.insert(0, target_hosts_field)
+
         return {
             "schema": schema_data,
             "detected_count": len(detected_vars),
             "existing_count": len(existing_vars),
             "new_count": sum(1 for f in schema_data if f.get('status') == 'new'),
-            "removed_count": sum(1 for f in schema_data if f.get('status') == 'removed')
+            "removed_count": sum(1 for f in schema_data if f.get('status') == 'removed'),
+            "uploads_enabled": uploads_enabled,
+            "uploads_destination_dir": uploads_destination_dir,
+            "uploads_allowed_tags": uploads_allowed_tags,
         }
     
     except Exception as e:

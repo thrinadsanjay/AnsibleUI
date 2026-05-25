@@ -299,8 +299,9 @@
                 <h6>
                     <i class="bi bi-sliders2"></i>
                     <span>Variables</span>
-                    {% if playbook.fields %}
-                    <span class="badge bg-secondary rounded-pill">{{ playbook.fields|length }}</span>
+              {% set visible_fields = playbook.fields | rejectattr('name', 'equalto', 'target_hosts') | list %}
+              {% if visible_fields %}
+              <span class="badge bg-secondary rounded-pill">{{ visible_fields|length }}</span>
                     {% endif %}
                 </h6>
                 <div class="d-flex align-items-center gap-2">
@@ -318,9 +319,9 @@
                 </div>
             </div>
             <div class="section-body">
-                {% if playbook.fields %}
+              {% if visible_fields %}
                 <div class="variables-grid" id="variables-form">
-                    {% for field in playbook.fields %}
+                {% for field in visible_fields %}
                     {% if not field.advanced %}
                     <div class="variable-field-card variable-field" data-var-name="{{ field.name }}">
                         <label class="form-label mb-2" for="var-{{ field.name }}">
@@ -399,6 +400,39 @@
                             </div>
                         </div>
 
+                        {% elif field.type == 'file' %}
+                        <div class="file-upload-field"
+                           id="fuf-{{ field.name }}"
+                           data-var-name="{{ field.name }}"
+                           data-field-label="{{ field.label or field.name }}"
+                           data-required="{{ 'true' if field.required else 'false' }}"
+                           data-accept="{{ field.accept or '' }}"
+                           data-playbook-path="{{ playbook.path }}"
+                           data-upload-destination-enabled="{{ 'true' if field.upload_destination_enabled else 'false' }}"
+                           data-destination-dir="{{ field.destination_dir or '' }}">
+                          <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                onclick="openFileUploadModal('{{ field.name }}')">
+                              <i class="bi bi-upload me-1"></i>Upload Files
+                            </button>
+                            <button type="button" class="btn btn-outline-danger btn-sm"
+                                id="fuf-clear-btn-{{ field.name }}"
+                                onclick="clearUploadedFiles('{{ field.name }}')"
+                                disabled>
+                              <i class="bi bi-trash me-1"></i>Clear
+                            </button>
+                          </div>
+                          <div class="small text-muted mt-2">
+                            Destination: <span id="fuf-path-{{ field.name }}"></span>
+                          </div>
+                          <div class="small text-muted">Variable stores filenames as a list. Additional variables: {{ field.name }}_paths and {{ field.name }}_upload_dir.</div>
+                          <div class="small text-muted">{% if field.placeholder %}{{ field.placeholder }}{% else %}Upload one or more files before execution.{% endif %}</div>
+                          <div class="file-upload-summary mt-2" id="fuf-summary-{{ field.name }}">
+                            <div class="text-muted small" id="fuf-empty-{{ field.name }}">No files uploaded</div>
+                            <div class="file-upload-list d-none" id="fuf-list-{{ field.name }}"></div>
+                          </div>
+                        </div>
+
                         {% else %}
                         <input type="text" 
                                class="form-control form-control-sm" 
@@ -418,7 +452,7 @@
                 </div>
 
                 <!-- Advanced Options Section -->
-                {% set advanced_fields = playbook.fields | selectattr('advanced', 'equalto', true) | list %}
+                {% set advanced_fields = visible_fields | selectattr('advanced', 'equalto', true) | list %}
                 {% if advanced_fields %}
                 <div class="section-card mt-3 collapsed" id="advanced-options-section">
                     <div class="section-header" onclick="toggleSection('advanced-options-section')" style="cursor: pointer;">
@@ -509,6 +543,39 @@
                                     </div>
                                 </div>
 
+                                {% elif field.type == 'file' %}
+                                <div class="file-upload-field"
+                                   id="fuf-{{ field.name }}"
+                                   data-var-name="{{ field.name }}"
+                                   data-field-label="{{ field.label or field.name }}"
+                                   data-required="{{ 'true' if field.required else 'false' }}"
+                                   data-accept="{{ field.accept or '' }}"
+                                   data-playbook-path="{{ playbook.path }}"
+                                   data-upload-destination-enabled="{{ 'true' if field.upload_destination_enabled else 'false' }}"
+                                   data-destination-dir="{{ field.destination_dir or '' }}">
+                                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <button type="button" class="btn btn-outline-primary btn-sm"
+                                        onclick="openFileUploadModal('{{ field.name }}')">
+                                      <i class="bi bi-upload me-1"></i>Upload Files
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm"
+                                        id="fuf-clear-btn-{{ field.name }}"
+                                        onclick="clearUploadedFiles('{{ field.name }}')"
+                                        disabled>
+                                      <i class="bi bi-trash me-1"></i>Clear
+                                    </button>
+                                  </div>
+                                  <div class="small text-muted mt-2">
+                                    Destination: <span id="fuf-path-{{ field.name }}"></span>
+                                  </div>
+                                  <div class="small text-muted">Variable stores filenames as a list. Additional variables: {{ field.name }}_paths and {{ field.name }}_upload_dir.</div>
+                                  <div class="small text-muted">{% if field.placeholder %}{{ field.placeholder }}{% else %}Upload one or more files before execution.{% endif %}</div>
+                                  <div class="file-upload-summary mt-2" id="fuf-summary-{{ field.name }}">
+                                    <div class="text-muted small" id="fuf-empty-{{ field.name }}">No files uploaded</div>
+                                    <div class="file-upload-list d-none" id="fuf-list-{{ field.name }}"></div>
+                                  </div>
+                                </div>
+
                                 {% else %}
                                 <input type="text" 
                                        class="form-control form-control-sm" 
@@ -538,34 +605,6 @@
             </div>
         </div>
 
-        <!-- Tags Section (populated from insights) -->
-        <div class="section-card" id="tags-section" style="display:none">
-            <div class="section-header" onclick="toggleSection('tags-section')">
-                <h6>
-                    <i class="bi bi-tags"></i>
-                    <span>Tag Filters</span>
-                    <span class="badge bg-secondary rounded-pill" id="tags-active-count">0 active</span>
-                </h6>
-                <i class="bi bi-chevron-down section-toggle"></i>
-            </div>
-            <div class="section-body">
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-medium"><i class="bi bi-check2-circle me-1"></i>Include Tags</label>
-                        <div id="include-tags-container" class="border rounded p-2" style="min-height:42px">
-                            <span class="text-muted small">No tags — run all tasks</span>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-medium"><i class="bi bi-x-circle me-1"></i>Skip Tags</label>
-                        <div id="skip-tags-container" class="border rounded p-2" style="min-height:42px">
-                            <span class="text-muted small">No skip tags</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="form-text mt-2">Click a tag to toggle include/skip. Tags are passed as <code>--tags</code> / <code>--skip-tags</code> to ansible-playbook.</div>
-            </div>
-        </div>
         <!-- SSH Config Section -->
         <div class="section-card collapsed" id="ssh-section">
             <div class="section-header" onclick="toggleSection('ssh-section')">
@@ -723,33 +762,80 @@
             </div>
         </div>
 
+    <div class="section-card" id="tags-section" style="display:none">
+      <div class="section-header" onclick="toggleSection('tags-section')">
+        <h6>
+          <i class="bi bi-tags"></i>
+          <span>Tags</span>
+          <span class="badge bg-secondary rounded-pill" id="tags-active-count">0 active</span>
+        </h6>
+        <i class="bi bi-chevron-down section-toggle"></i>
+      </div>
+      <div class="section-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-medium"><i class="bi bi-check2-circle me-1"></i>Include Tags</label>
+            <div id="include-tags-container" class="border rounded p-2" style="min-height:42px">
+              <span class="text-muted small">No tags — run all tasks</span>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium"><i class="bi bi-x-circle me-1"></i>Skip Tags</label>
+            <div id="skip-tags-container" class="border rounded p-2" style="min-height:42px">
+              <span class="text-muted small">No skip tags</span>
+            </div>
+          </div>
+        </div>
+        <input type="hidden" id="include-tags" name="include_tags">
+        <input type="hidden" id="skip-tags" name="skip_tags">
+        <div class="form-text mt-2">Click a tag to toggle include/skip. Tags are passed as <code>--tags</code> / <code>--skip-tags</code> to ansible-playbook.</div>
+
+        <div id="uploads-tags-hint" class="form-text mt-2 d-none"></div>
+
+        <div class="variable-field-card variable-field mt-3 d-none" id="global-uploads-card">
+          <label class="form-label mb-2">
+          Uploaded Files
+          <span class="badge bg-info-subtle text-info-emphasis ms-1">Tag-gated</span>
+          </label>
+          <div class="file-upload-field"
+           id="fuf-uploaded_files"
+           data-var-name="uploaded_files"
+           data-field-label="Uploaded Files"
+           data-required="false"
+           data-accept=""
+           data-playbook-path="{{ playbook.path }}"
+           data-uploads-enabled="{{ 'true' if playbook.uploads_enabled else 'false' }}"
+           data-upload-destination-enabled="{{ 'true' if playbook.uploads_destination_dir else 'false' }}"
+           data-destination-dir="{{ playbook.uploads_destination_dir or '' }}"
+           data-allowed-tags="{{ (playbook.uploads_allowed_tags or [])|join(',') }}">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-primary btn-sm"
+              onclick="openFileUploadModal('uploaded_files')">
+            <i class="bi bi-upload me-1"></i>Upload Files
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm"
+              id="fuf-clear-btn-uploaded_files"
+              onclick="clearUploadedFiles('uploaded_files')"
+              disabled>
+            <i class="bi bi-trash me-1"></i>Clear
+            </button>
+          </div>
+          <div class="small text-muted mt-2">
+            Destination: <span id="fuf-path-uploaded_files"></span>
+          </div>
+          <div class="small text-muted">Variable <code>uploaded_files</code> stores filenames as a list. Helper vars: <code>uploaded_files_paths</code> and <code>uploaded_files_upload_dir</code>.</div>
+          <div class="file-upload-summary mt-2" id="fuf-summary-uploaded_files">
+            <div class="text-muted small" id="fuf-empty-uploaded_files">No files uploaded</div>
+            <div class="file-upload-list d-none" id="fuf-list-uploaded_files"></div>
+          </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
         <div class="section-card" id="options-section">
             <div class="section-body py-3">
                 <!-- Execution Controls Section -->
-                <div class="row g-3 mb-3">
-                    <!-- Tags Section -->
-                    <div class="col-md-6">
-                        <label class="form-label small fw-medium">
-                            <i class="bi bi-tags me-1"></i>Include Tags
-                            <span class="badge bg-primary ms-2" id="include-tags-count">0</span>
-                        </label>
-                        <div class="tag-checklist" id="include-tags-checklist">
-                            <div class="text-muted small text-center py-2">Loading tags...</div>
-                        </div>
-                        <input type="hidden" id="include-tags" name="include_tags">
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-medium">
-                            <i class="bi bi-tags-fill me-1"></i>Skip Tags
-                            <span class="badge bg-danger ms-2" id="skip-tags-count">0</span>
-                        </label>
-                        <div class="tag-checklist" id="skip-tags-checklist">
-                            <div class="text-muted small text-center py-2">Loading tags...</div>
-                        </div>
-                        <input type="hidden" id="skip-tags" name="skip_tags">
-                    </div>
-                </div>
-
                 <div class="row g-3 mb-3">
                     <!-- Check/Diff Mode -->
                     <div class="col-md-3">
@@ -868,6 +954,10 @@
                 <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleFormVisibility()" 
                         id="toggle-form-btn" style="display: none;">
                     <i class="bi bi-pencil-square me-1"></i>Edit Inputs
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="reloadPlaybookPage()"
+                    id="reload-page-btn" style="display: none;" title="Reload page to start a fresh run">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Reset
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success" onclick="rerunPlaybook()"
                         id="rerun-btn" style="display: none;" title="Rerun with same variables &amp; targets">
@@ -1022,6 +1112,44 @@
   </div>
 </div>
 
+<!-- File Upload Modal -->
+<div class="modal fade" id="fileUploadModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title"><i class="bi bi-upload me-2"></i>Upload Files</h5>
+          <div class="small text-muted" id="file-upload-modal-field-name">—</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border py-2 small mb-3">
+          Files will be uploaded to:
+          <div class="fw-medium mt-1" id="file-upload-modal-destination">—</div>
+        </div>
+        <input type="file" class="form-control" id="file-upload-input" multiple onchange="renderSelectedUploadFiles()">
+        <div class="form-text mt-1" id="file-upload-accept-hint"></div>
+        <div class="mt-3">
+          <div class="small fw-medium mb-2">Selected files</div>
+          <div id="file-upload-selected-list" class="file-upload-modal-list text-muted small">No files selected</div>
+        </div>
+        <div class="mt-3">
+          <div class="small fw-medium mb-2">Already uploaded for this field</div>
+          <div id="file-upload-existing-list" class="file-upload-modal-list text-muted small">No files uploaded yet</div>
+        </div>
+        <div id="file-upload-error" class="alert alert-danger py-2 small mt-3 d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="file-upload-submit-btn" onclick="uploadSelectedFiles()">
+          <i class="bi bi-cloud-arrow-up me-1"></i>Upload
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Edit YAML Modal -->
 <div class="modal fade" id="editYAMLModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-xl">
@@ -1073,10 +1201,34 @@
             <button class="btn btn-outline-secondary btn-sm" onclick="addManualField()">
               <i class="bi bi-plus-lg me-1"></i>Add Field
             </button>
+            <div class="form-check form-switch d-flex align-items-center ms-2">
+              <input class="form-check-input" type="checkbox" id="schema-enable-uploads"
+                     onchange="setSchemaUploadsEnabled(this.checked)">
+              <label class="form-check-label small ms-2" for="schema-enable-uploads">Enable uploads</label>
+            </div>
           </div>
           <div class="d-flex gap-2 align-items-center">
             <input type="search" id="schema-search" class="form-control form-control-sm" placeholder="Search variables..." style="width: 250px;">
             <span id="schema-stats" class="small text-muted"></span>
+          </div>
+        </div>
+
+        <div id="schema-uploads-config-box" class="alert alert-light border d-none py-3 mb-3">
+          <div class="row g-3 align-items-start">
+            <div class="col-md-6">
+              <label for="schema-uploads-destination" class="form-label small fw-medium mb-1">Destination directory</label>
+              <input type="text" id="schema-uploads-destination" class="form-control form-control-sm"
+                     placeholder="Default: <playbook path>/uploads"
+                     onchange="setSchemaUploadsDestinationDir(this.value)">
+              <div class="form-text">If blank, uploads go to playbook uploads folder.</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-medium mb-1">Required Include tags (any match)</label>
+              <div id="schema-uploads-tags-grid" class="border rounded p-2" style="min-height:42px">
+                <span class="text-muted small">No tags detected</span>
+              </div>
+              <div class="form-text">Upload box is shown only when at least one selected Include tag matches.</div>
+            </div>
           </div>
         </div>
 

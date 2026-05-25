@@ -346,11 +346,11 @@ async def delete_user(
         if user.username == current_user.get("username"):
             raise HTTPException(status_code=400, detail="Cannot delete your own account")
         
-        # Keycloak users should be deleted from Keycloak
-        if user.auth_provider == "keycloak":
+        # OAuth-managed users should be deleted from the identity provider
+        if user.auth_provider in ("keycloak", "oauth"):
             raise HTTPException(
                 status_code=400, 
-                detail="Keycloak users must be deleted from Keycloak admin console"
+                detail="OAuth users must be deleted from the identity provider admin console"
             )
         
         await session.delete(user)

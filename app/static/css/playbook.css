@@ -404,3 +404,45 @@ body.execution-mode .section-card:not(.console-section):hover { opacity: 1; }
     margin-right: 4px;
     color: var(--text-muted);
 }
+
+/* ============================================================
+   File Upload Drop Zone  (type: file schema fields)
+   ============================================================ */
+.file-drop-zone {
+    cursor: pointer;
+    background: var(--card-bg);
+    border: 2px dashed var(--border-color) !important;
+    border-radius: 6px;
+    transition: border-color .2s, background .2s;
+    user-select: none;
+}
+.file-drop-zone:hover,
+.file-drop-zone.dragover {
+    border-color: var(--bs-primary) !important;
+    background: rgba(var(--bs-primary-rgb), 0.05);
+}
+.file-drop-zone .x-small {
+    font-size: 0.7rem;
+}
+
+.file-upload-summary,
+.file-upload-modal-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.file-upload-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--card-bg);
+    font-size: 0.85rem;
+}
+
+.file-upload-modal-list.text-muted {
+    display: block;
+}

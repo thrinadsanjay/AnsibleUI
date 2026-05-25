@@ -406,11 +406,11 @@
                     </a>
                 </div>
 
-                <div id="keycloak-login" style="display:none;">
+                <div id="oauth-login" style="display:none;">
                     <div class="divider" id="sso-divider" style="display:none;">or sign in with</div>
-                    <a href="/auth/keycloak/login" class="btn-alt">
+                    <a href="/auth/oauth/login" class="btn-alt">
                         <i class="bi bi-shield-lock"></i>
-                        Single Sign-On (SSO)
+                        OAuth Single Sign-On
                     </a>
                 </div>
             </div>
@@ -450,11 +450,11 @@
             .then(cfg => { if (cfg.guest_mode) document.getElementById('guest-login').style.display = 'block'; })
             .catch(() => {});
 
-        fetch('/auth/keycloak/config')
+        fetch('/auth/oauth/config')
             .then(r => r.json())
             .then(cfg => {
                 if (cfg.enabled && cfg.server_url && cfg.client_id) {
-                    document.getElementById('keycloak-login').style.display = 'block';
+                    document.getElementById('oauth-login').style.display = 'block';
                     if (document.getElementById('guest-login').style.display === 'none') {
                         document.getElementById('sso-divider').style.display = 'flex';
                     }

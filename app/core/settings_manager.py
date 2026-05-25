@@ -52,15 +52,15 @@ class AnsibleSettings:
     # Execution settings
     ansible_timeout: int = 300
     
-    # Keycloak/SSO settings
-    keycloak_enabled: bool = False
-    keycloak_server_url: str = ""  # e.g., https://keycloak.example.com
-    keycloak_realm: str = "master"
-    keycloak_client_id: str = ""
-    keycloak_client_secret: str = ""
-    keycloak_admin_username: str = ""
-    keycloak_admin_password: str = ""
-    keycloak_verify_ssl: bool = True
+    # OAuth/OIDC SSO settings
+    oauth_enabled: bool = False
+    oauth_server_url: str = ""  # e.g., https://auth.example.com
+    oauth_realm: str = "master"
+    oauth_client_id: str = ""
+    oauth_client_secret: str = ""
+    oauth_admin_username: str = ""
+    oauth_admin_password: str = ""
+    oauth_verify_ssl: bool = True
     
     # Metadata
     last_updated: str = ""
@@ -78,10 +78,10 @@ class AnsibleSettings:
             data["remote_jump_password"] = "********"
         if data.get("remote_jump_key_content"):
             data["remote_jump_key_content"] = "********"
-        if data.get("keycloak_client_secret"):
-            data["keycloak_client_secret"] = "********"
-        if data.get("keycloak_admin_password"):
-            data["keycloak_admin_password"] = "********"
+        if data.get("oauth_client_secret"):
+            data["oauth_client_secret"] = "********"
+        if data.get("oauth_admin_password"):
+            data["oauth_admin_password"] = "********"
         return data
     
     def to_dict_full(self) -> Dict[str, Any]:
@@ -118,6 +118,23 @@ class SettingsManager:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             
+            # Migration: map old keycloak_* keys saved in conf files to oauth_*
+            _KC_MAP = {
+                "keycloak_enabled":        "oauth_enabled",
+                "keycloak_server_url":     "oauth_server_url",
+                "keycloak_realm":          "oauth_realm",
+                "keycloak_client_id":      "oauth_client_id",
+                "keycloak_client_secret":  "oauth_client_secret",
+                "keycloak_admin_username": "oauth_admin_username",
+                "keycloak_admin_password": "oauth_admin_password",
+                "keycloak_verify_ssl":     "oauth_verify_ssl",
+            }
+            for old_key, new_key in _KC_MAP.items():
+                if old_key in data and new_key not in data:
+                    data[new_key] = data.pop(old_key)
+                elif old_key in data:
+                    data.pop(old_key)  # drop duplicate legacy key
+
             # Create settings object from loaded data
             self._settings = AnsibleSettings(**{
                 k: v for k, v in data.items() 

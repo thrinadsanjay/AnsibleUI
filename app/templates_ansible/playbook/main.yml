@@ -5,18 +5,30 @@
 # Created: {{date}}
 
 - name: {{name}} - Main Playbook
-  hosts: localhost
+  # target_hosts MUST be supplied via --extra-vars (set automatically by Ansible UI).
+  # Running this playbook manually without specifying target_hosts will fail immediately,
+  # preventing accidental execution against unintended hosts.
+  hosts: "{{ target_hosts }}"
   gather_facts: yes
-  
+
   # Load variables from vars.yml
   vars_files:
     - vars.yml
-  
+
   # Define inline variables (optional)
   # vars:
   #   example_var: "value"
-  
-  # Pre-tasks (executed before roles/tasks)
+
+  pre_tasks:
+    - name: Abort if target_hosts is not defined
+      ansible.builtin.fail:
+        msg: >
+          'target_hosts' is not defined. You must specify target hosts explicitly.
+          When running manually: ansible-playbook main.yml -e "target_hosts=myhost"
+          When using Ansible UI: select hosts from the host picker.
+      when: target_hosts is not defined or target_hosts | length == 0
+
+  # Additional pre-tasks (executed after the safety check)
   # pre_tasks:
   #   - name: Example pre-task
   #     debug:
