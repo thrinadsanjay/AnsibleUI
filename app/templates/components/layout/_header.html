@@ -1,0 +1,13 @@
+<div class="content-header">
+    <nav class="breadcrumb-nav" aria-label="breadcrumb">
+        <ol class="breadcrumb mb-0">
+            <li class="breadcrumb-item">
+                <a href="/" onclick="navigateHome(event)">
+                    <i class="bi bi-house"></i>
+                    <span class="d-none d-sm-inline ms-1">Home</span>
+                </a>
+            </li>
+            {{ breadcrumb_html | safe }}
+        </ol>
+    </nav>
+</div>

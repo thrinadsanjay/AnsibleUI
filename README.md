@@ -2,6 +2,14 @@
 
 A full-stack web application for managing and executing Ansible playbooks through a user-friendly web interface. Built with FastAPI (backend) and Jinja2/HTML + Bootstrap (frontend).
 
+## Latest Updates (May 2026)
+
+- Centralized color and theme variables in `app/static/css/core/themes.css` with light and dark mode token groups.
+- Refactored shared layout into HTML partials for navbar, header, and footer in `app/templates/components/layout/`.
+- Added a reusable application footer to the base layout.
+- Completed Playbook page componentization using include-based partials in `app/templates/components/playbook/`.
+- Reorganized templates and styles into subfolders (`pages/`, `auth/`, `components/`, `core/`, `pages/`).
+
 ## Features
 
 - 🔐 **Secure Authentication**: Session-based authentication with bcrypt password hashing
@@ -40,15 +48,21 @@ AnsibleUI/
 │   │   └── playbook_scanner.py  # Playbook directory scanner
 │   ├── static/              # Static assets
 │   │   ├── css/
-│   │   │   └── style.css
+│   │   │   ├── core/
+│   │   │   │   ├── themes.css
+│   │   │   │   └── layout.css
+│   │   │   └── pages/
+│   │   │       └── playbook.css
 │   │   └── js/
-│   │       └── main.js
+│   │       ├── main.js
+│   │       ├── playbook.js
+│   │       ├── playbook-metadata.js
+│   │       └── schema-builder.js
 │   └── templates/           # Jinja2 templates
 │       ├── base.html
-│       ├── dashboard.html
-│       ├── history.html
-│       ├── login.html
-│       └── playbook.html
+│       ├── pages/
+│       ├── auth/
+│       └── components/
 ├── playbooks/               # Ansible playbooks directory
 │   ├── inventory.ini        # Inventory file
 │   ├── vars/

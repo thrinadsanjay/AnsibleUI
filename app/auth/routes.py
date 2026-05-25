@@ -39,7 +39,7 @@ async def get_auth_config():
 async def login_page(request: Request, error: str = None, next: str = "/"):
     """Render the login page."""
     return templates.TemplateResponse(
-        "login.html",
+        "auth/login.html",
         {
             "request": request,
             "error": error,
@@ -84,7 +84,7 @@ async def login(
     
     if not authenticated:
         return templates.TemplateResponse(
-            "login.html",
+            "auth/login.html",
             {
                 "request": request,
                 "error": "Invalid username or password",
