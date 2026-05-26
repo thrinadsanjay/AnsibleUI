@@ -1,14 +1,35 @@
 <footer class="app-footer">
-    <div class="app-footer-left">
-        <span class="footer-app-name">Ansible UI</span>
-        <span class="footer-separator">·</span>
-        <span class="footer-meta">© 2026 Ansible UI · Intelligent Automation Dashboard | Built by Sanjay Ch</span>
+
+    <!-- LEFT: Logo + Brand -->
+    <div class="footer-section footer-left">
+        <div class="footer-logo" title="Ansible UI">
+            <span class="footer-logo-letter">A</span>
+        </div>
+        <div class="footer-brand">
+            <span class="footer-app-name">Ansible UI</span>
+            <span class="footer-version">v2.0</span>
+        </div>
     </div>
-    <div class="app-footer-right">
+
+    <!-- CENTER: Tagline -->
+    <div class="footer-section footer-center">
+        <i class="bi bi-shield-check footer-shield-icon"></i>
+        <span class="footer-tagline">Intelligent Automation Dashboard</span>
+    </div>
+
+    <!-- RIGHT: Copyright + Mode Indicator -->
+    <div class="footer-section footer-right">
+        <span class="footer-copyright">© 2026 Sanjay Ch</span>
+        <span class="footer-vdivider"></span>
         {% if is_remote_mode %}
-        <span class="footer-mode"><i class="bi bi-cloud me-1"></i>Remote Mode</span>
+        <i class="bi bi-cloud footer-mode-icon"></i>
+        <span class="footer-status-dot"></span>
+        <span class="footer-mode-label">Remote Mode</span>
         {% else %}
-        <span class="footer-mode"><i class="bi bi-hdd me-1"></i>Local Mode</span>
+        <i class="bi bi-hdd footer-mode-icon"></i>
+        <span class="footer-status-dot"></span>
+        <span class="footer-mode-label">Local Mode</span>
         {% endif %}
     </div>
+
 </footer>

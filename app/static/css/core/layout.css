@@ -10,6 +10,7 @@
 :root {
     /* Color tokens are centralized in core/themes.css */
     --navbar-height: 52px;
+    --footer-height: 52px;
     --sidebar-width-expanded: 256px;
     --sidebar-width-collapsed: 0px;
 
@@ -457,7 +458,7 @@ a:not(.btn):not(.dropdown-item):not(.nav-link):not(.menu-item):not(.bottom-icon-
    ============================================================ */
 .left-sidebar {
     position: fixed;
-    top: var(--navbar-height); left: 0; bottom: 0;
+    top: var(--navbar-height); left: 0; bottom: var(--footer-height);
     width: var(--sidebar-width-expanded);
     background: var(--sidebar-bg);
     border-right: 1px solid var(--sidebar-border);
@@ -613,6 +614,7 @@ a:not(.btn):not(.dropdown-item):not(.nav-link):not(.menu-item):not(.bottom-icon-
     overflow-y: auto; scroll-behavior: smooth;
     display: flex;
     flex-direction: column;
+    padding-bottom: var(--footer-height);
 }
 .left-sidebar[data-state="collapsed"] ~ .main-content { margin-left: 0; }
 
@@ -633,11 +635,26 @@ a:not(.btn):not(.dropdown-item):not(.nav-link):not(.menu-item):not(.bottom-icon-
 .breadcrumb-item.active { color: var(--header-text); font-weight: 500; font-size: var(--font-size-small); }
 .breadcrumb-item + .breadcrumb-item::before { color: var(--header-text-muted) !important; opacity: .5; }
 .page-header-actions { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
-.content-body { padding: 1.5rem; }
+.content-body {
+    padding: 1.5rem;
+    padding-bottom: calc(var(--footer-height) + 1.5rem);
+}
+
+/* ---- Footer: Enterprise Premium ---- */
+@keyframes footer-dot-pulse {
+    0%   { box-shadow: 0 0 0 0   rgba(34,197,94,0.55); }
+    70%  { box-shadow: 0 0 0 5px rgba(34,197,94,0);    }
+    100% { box-shadow: 0 0 0 0   rgba(34,197,94,0);    }
+}
 
 .app-footer {
-    margin-top: auto;
-    padding: 0.625rem 1.5rem;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    min-height: var(--footer-height);
+    padding: 0 1.75rem;
     border-top: 1px solid var(--footer-border-color);
     background: var(--footer-bg-color);
     color: var(--footer-text-color);
@@ -646,17 +663,118 @@ a:not(.btn):not(.dropdown-item):not(.nav-link):not(.menu-item):not(.bottom-icon-
     justify-content: space-between;
     gap: 1rem;
     font-size: 0.75rem;
+    z-index: 950;
+    box-shadow: var(--footer-shadow);
+    backdrop-filter: var(--footer-backdrop);
+    -webkit-backdrop-filter: var(--footer-backdrop);
 }
-.app-footer-left,
-.app-footer-right {
+
+/* Three equal flex columns */
+.footer-section {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.5rem;
+    flex: 1;
+    min-width: 0;
 }
-.footer-app-name { font-weight: 600; color: var(--footer-text-color); }
-.footer-separator { color: var(--footer-text-muted-color); }
-.footer-meta,
-.footer-mode { color: var(--footer-text-muted-color); }
+.footer-left   { justify-content: flex-start; }
+.footer-center { justify-content: center; }
+.footer-right  { justify-content: flex-end; }
+
+/* Logo – circular red badge with white "A" */
+.footer-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(239,68,68,0.38);
+}
+.footer-logo-letter {
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.6875rem;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    user-select: none;
+}
+
+/* Brand stacked text */
+.footer-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.15;
+}
+.footer-app-name {
+    font-weight: 600;
+    font-size: 0.8125rem;
+    color: var(--footer-text-color);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+.footer-version {
+    font-size: 0.5625rem;
+    color: var(--footer-text-muted-color);
+    letter-spacing: 0.04em;
+    font-weight: 500;
+    text-transform: uppercase;
+}
+
+/* Center tagline */
+.footer-shield-icon {
+    font-size: 0.875rem;
+    color: #ef4444;
+    opacity: 0.9;
+    flex-shrink: 0;
+}
+.footer-tagline {
+    font-size: 0.6875rem;
+    color: var(--footer-text-muted-color);
+    font-weight: 500;
+    letter-spacing: 0.015em;
+    white-space: nowrap;
+}
+
+/* Right section */
+.footer-copyright {
+    font-size: 0.6875rem;
+    color: var(--footer-text-muted-color);
+    font-weight: 400;
+    white-space: nowrap;
+}
+.footer-vdivider {
+    display: inline-block;
+    width: 1px;
+    height: 13px;
+    background: var(--footer-border-color);
+    opacity: 0.8;
+    margin: 0 0.1rem;
+    flex-shrink: 0;
+}
+.footer-mode-icon {
+    font-size: 0.75rem;
+    color: var(--footer-text-muted-color);
+    flex-shrink: 0;
+}
+.footer-mode-label {
+    font-size: 0.6875rem;
+    color: var(--footer-text-muted-color);
+    font-weight: 500;
+    white-space: nowrap;
+}
+.footer-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #22c55e;
+    flex-shrink: 0;
+    animation: footer-dot-pulse 2.5s ease-in-out infinite;
+}
 
 /* ============================================================
    8. DASHBOARD STAT TILES
@@ -678,17 +796,25 @@ a:not(.btn):not(.dropdown-item):not(.nav-link):not(.menu-item):not(.bottom-icon-
     .navbar-center { gap: 1rem; }
 }
 @media (max-width: 768px) {
+    :root { --footer-height: 72px; }
     .left-sidebar { transform: translateX(-100%); }
     .left-sidebar.mobile-open { transform: translateX(0); box-shadow: 4px 0 20px rgba(0,0,0,0.3); }
     .main-content { margin-left: 0 !important; }
     .brand-text, .mode-badge span, .user-info { display: none !important; }
     .navbar-left { gap: 0.5rem; }
-    .content-body { padding: 1rem; }
-    .app-footer {
-        padding: 0.625rem 1rem;
-        flex-direction: column;
-        align-items: flex-start;
+    .content-body {
+        padding: 1rem;
+        padding-bottom: calc(var(--footer-height) + 1rem);
     }
+    .app-footer {
+        padding: 0.5rem 1rem;
+        flex-wrap: wrap;
+        row-gap: 0.25rem;
+    }
+    .footer-section { flex: none; }
+    .footer-center { display: none; }
+    .footer-left  { flex: 1; }
+    .footer-right { flex: 1; }
 }
 
 /* ============================================================

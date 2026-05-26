@@ -83,10 +83,12 @@
        FOOTER COMPONENTS
        Used by: page footers, console/status rows
        ======================================================================== */
-    --footer-bg-color: #f8fafc;
-    --footer-border-color: #e5e7eb;
-    --footer-text-color: #4b5563;
-    --footer-text-muted-color: #9ca3af;
+    --footer-bg-color: linear-gradient(to right, #ffffff 0%, #f8fafc 50%, #eef2f7 100%);
+    --footer-border-color: rgba(15,23,42,0.06);
+    --footer-text-color: #0f172a;
+    --footer-text-muted-color: #64748b;
+    --footer-shadow: 0 -1px 0 rgba(15,23,42,0.05), 0 -6px 24px rgba(15,23,42,0.04);
+    --footer-backdrop: none;
 
     /* ========================================================================
        DASHBOARD COMPONENTS
@@ -265,10 +267,12 @@
     --header-text-color: #e2e8f0;
     --header-text-muted-color: #64748b;
 
-    --footer-bg-color: #0d1117;
-    --footer-border-color: #1f2937;
-    --footer-text-color: #94a3b8;
-    --footer-text-muted-color: #4b5563;
+    --footer-bg-color: linear-gradient(to right, rgba(15,23,42,0.96) 0%, rgba(17,24,39,0.94) 50%, rgba(23,37,84,0.92) 100%);
+    --footer-border-color: rgba(255,255,255,0.06);
+    --footer-text-color: #f8fafc;
+    --footer-text-muted-color: #94a3b8;
+    --footer-shadow: 0 -1px 0 rgba(255,255,255,0.04), 0 -8px 32px rgba(0,0,0,0.45);
+    --footer-backdrop: blur(20px) saturate(180%);
 
     --dashboard-card-bg: #0d1117;
     --dashboard-card-hover-bg: #111827;
