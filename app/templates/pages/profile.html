@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+
+{% block title %}Profile - Ansible Playbook Manager{% endblock %}
+
+{% block page_title %}
+<i class="bi bi-person-circle me-2"></i>Profile
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="card h-100">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+          <h5 class="card-title mb-0"><i class="bi bi-person-vcard me-2"></i>User Information</h5>
+          <button class="btn btn-sm btn-outline-secondary" onclick="loadProfile()">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+          </button>
+        </div>
+        <div class="card-body">
+          <div id="profile-loading" class="text-muted">
+            <i class="bi bi-hourglass-split me-2"></i>Loading profile...
+          </div>
+
+          <div id="profile-error" class="alert alert-danger d-none mb-0"></div>
+
+          <div id="profile-content" class="d-none">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <div class="small text-muted">Username</div>
+                <div class="fw-semibold" id="profile-username">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Email</div>
+                <div class="fw-semibold" id="profile-email">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Authentication Provider</div>
+                <div class="fw-semibold" id="profile-auth-provider">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Admin</div>
+                <div class="fw-semibold" id="profile-admin">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Status</div>
+                <div class="fw-semibold" id="profile-status">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Roles</div>
+                <div class="fw-semibold" id="profile-roles">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Created</div>
+                <div class="fw-semibold" id="profile-created">-</div>
+              </div>
+              <div class="col-md-6">
+                <div class="small text-muted">Last Login</div>
+                <div class="fw-semibold" id="profile-last-login">-</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card h-100">
+        <div class="card-header bg-white">
+          <h5 class="card-title mb-0"><i class="bi bi-shield-lock me-2"></i>Reset Password</h5>
+        </div>
+        <div class="card-body">
+          <div id="password-info" class="alert alert-info py-2 px-3 small mb-3">
+            Use a strong password with at least 8 characters.
+          </div>
+
+          <div id="password-error" class="alert alert-danger d-none"></div>
+
+          <form id="resetPasswordForm" onsubmit="resetPassword(event)">
+            <div class="mb-3">
+              <label for="current-password" class="form-label">Current Password</label>
+              <input type="password" class="form-control" id="current-password" autocomplete="current-password" required>
+            </div>
+
+            <div class="mb-3">
+              <label for="new-password" class="form-label">New Password</label>
+              <input type="password" class="form-control" id="new-password" autocomplete="new-password" minlength="8" required>
+            </div>
+
+            <div class="mb-3">
+              <label for="confirm-password" class="form-label">Confirm New Password</label>
+              <input type="password" class="form-control" id="confirm-password" autocomplete="new-password" minlength="8" required>
+            </div>
+
+            <button type="submit" id="reset-password-btn" class="btn btn-primary">
+              <i class="bi bi-key-fill me-1"></i>Update Password
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  let profileData = null;
+
+  function formatDate(value) {
+    if (!value) {
+      return 'Never';
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return '-';
+    }
+    return date.toLocaleString();
+  }
+
+  function showProfileError(message) {
+    const errorEl = document.getElementById('profile-error');
+    errorEl.textContent = message;
+    errorEl.classList.remove('d-none');
+    document.getElementById('profile-loading').classList.add('d-none');
+    document.getElementById('profile-content').classList.add('d-none');
+  }
+
+  function clearPasswordError() {
+    const errorEl = document.getElementById('password-error');
+    errorEl.textContent = '';
+    errorEl.classList.add('d-none');
+  }
+
+  function showPasswordError(message) {
+    const errorEl = document.getElementById('password-error');
+    errorEl.textContent = message;
+    errorEl.classList.remove('d-none');
+  }
+
+  function applyProfileData(data) {
+    profileData = data;
+    document.getElementById('profile-loading').classList.add('d-none');
+    document.getElementById('profile-error').classList.add('d-none');
+    document.getElementById('profile-content').classList.remove('d-none');
+
+    document.getElementById('profile-username').textContent = data.username || '-';
+    document.getElementById('profile-email').textContent = data.email || '-';
+    document.getElementById('profile-auth-provider').textContent = data.auth_provider || '-';
+    document.getElementById('profile-admin').textContent = data.is_admin ? 'Yes' : 'No';
+    document.getElementById('profile-status').textContent = data.is_active ? 'Active' : 'Inactive';
+    document.getElementById('profile-roles').textContent = (data.roles && data.roles.length) ? data.roles.join(', ') : '-';
+    document.getElementById('profile-created').textContent = formatDate(data.created_at);
+    document.getElementById('profile-last-login').textContent = formatDate(data.last_login);
+
+    const isLocal = data.auth_provider === 'local';
+    const form = document.getElementById('resetPasswordForm');
+    const info = document.getElementById('password-info');
+
+    Array.from(form.querySelectorAll('input, button')).forEach((el) => {
+      el.disabled = !isLocal;
+    });
+
+    if (isLocal) {
+      info.className = 'alert alert-info py-2 px-3 small mb-3';
+      info.textContent = 'Use a strong password with at least 8 characters.';
+    } else {
+      info.className = 'alert alert-warning py-2 px-3 small mb-3';
+      info.textContent = 'Password changes are managed by your identity provider for this account.';
+      clearPasswordError();
+    }
+  }
+
+  async function loadProfile() {
+    document.getElementById('profile-loading').classList.remove('d-none');
+    document.getElementById('profile-error').classList.add('d-none');
+
+    try {
+      const response = await fetch('/api/users/current');
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Failed to load profile');
+      }
+
+      applyProfileData(data);
+    } catch (error) {
+      showProfileError(error.message || 'Failed to load profile');
+    }
+  }
+
+  async function resetPassword(event) {
+    event.preventDefault();
+    clearPasswordError();
+
+    if (!profileData || profileData.auth_provider !== 'local') {
+      showPasswordError('Password reset is only available for local users.');
+      return;
+    }
+
+    const currentPassword = document.getElementById('current-password').value;
+    const newPassword = document.getElementById('new-password').value;
+    const confirmPassword = document.getElementById('confirm-password').value;
+
+    if (newPassword !== confirmPassword) {
+      showPasswordError('New password and confirmation do not match.');
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      showPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+
+    const button = document.getElementById('reset-password-btn');
+    const originalText = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Updating...';
+
+    try {
+      const response = await fetch('/api/users/current/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+          confirm_password: confirmPassword
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Failed to update password');
+      }
+
+      document.getElementById('resetPasswordForm').reset();
+      showActionDialog({
+        title: 'Password Updated',
+        message: 'Your password has been reset successfully.',
+        okText: 'Reload',
+        onOk: () => window.location.reload()
+      });
+    } catch (error) {
+      showPasswordError(error.message || 'Failed to update password');
+    } finally {
+      button.disabled = false;
+      button.innerHTML = originalText;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', loadProfile);
+</script>
+{% endblock %}

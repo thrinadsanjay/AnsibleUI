@@ -8,11 +8,19 @@
 
 **Type:** Ansible Role
 
+**Template Updated:** 2026-05-25
+
 ---
 
 ## Overview
 
 This role was generated from a template and provides a standardized structure for Ansible role development.
+
+### Latest Platform Updates
+
+- Generated role/playbook assets are intended for the updated Ansible UI layout (componentized templates + centralized theming).
+- UI schema execution paths, uploads, and playbook page integration now use the reorganized `pages/`, `auth/`, and `components/` template structure.
+- Documentation metadata has been refreshed for May 2026 baseline.
 
 ---
 
@@ -356,4 +364,4 @@ Specify your license here (MIT, GPL, etc.)
 
 ---
 
-**Last Updated:** {{date}}
+**Last Updated:** 2026-05-25

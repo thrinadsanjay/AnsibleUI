@@ -109,12 +109,12 @@
         </div>
     </div>
 
-    <!-- Playbook Backups / Restore -->
+    <!-- Backups and Hidden Items / Restore -->
     <div class="row">
         <div class="col-12 mb-4">
             <div class="card">
                 <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Playbook Backups (Soft Deleted)</h5>
+                    <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Recycle Bin</h5>
                     <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
                         <i class="bi bi-arrow-clockwise me-1"></i>Refresh
                     </button>
@@ -124,12 +124,13 @@
                         <table class="table table-hover mb-0">
                             <thead class="table-light">
                                 <tr>
-                                    <th>Backup Name</th>
+                                    <th>Type</th>
+                                    <th>Name</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="backups-table-body">
-                                <tr><td colspan="2" class="text-center py-3 text-muted">Loading...</td></tr>
+                                <tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -192,7 +193,12 @@ async function saveNotificationSettings() {
             body: JSON.stringify(payload)
         });
         if (r.ok) {
-            showToast('Notification settings saved', 'success');
+            showActionDialog({
+                title: 'Settings Saved',
+                message: 'Notification settings were saved successfully.',
+                okText: 'Reload',
+                onOk: () => window.location.reload()
+            });
         } else {
             const err = await r.json();
             showAlert('smtp-alert', 'Save failed: ' + (err.detail || JSON.stringify(err)), 'danger');
@@ -250,42 +256,96 @@ async function testTeamsNotification() {
 
 async function loadBackups() {
     const tbody = document.getElementById('backups-table-body');
-    tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>';
     try {
-        const backups = await fetch('/api/playbooks/backups').then(r => r.json());
-        if (!backups.length) {
-            tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">No backups found.</td></tr>';
+        const fetchJson = async (url) => {
+            const response = await fetch(url);
+            const text = await response.text();
+            let payload = null;
+            try {
+                payload = text ? JSON.parse(text) : null;
+            } catch (e) {
+                const preview = (text || '').trim().slice(0, 120);
+                throw new Error(`Invalid JSON from ${url}: ${preview || 'empty response'}`);
+            }
+            if (!response.ok) {
+                const detail = payload && payload.detail ? payload.detail : `${response.status} ${response.statusText}`;
+                throw new Error(`${url}: ${detail}`);
+            }
+            return payload;
+        };
+
+        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles] = await Promise.all([
+            fetchJson('/api/playbooks/backups'),
+            fetchJson('/api/roles/backups'),
+            fetchJson('/api/playbooks/deleted'),
+            fetchJson('/api/roles/deleted'),
+        ]);
+
+        const rows = [];
+        playbookBackups.forEach(name => rows.push({ type: 'Playbook Backup', name, kind: 'playbook_backup' }));
+        roleBackups.forEach(name => rows.push({ type: 'Role Backup', name, kind: 'role_backup' }));
+        deletedPlaybooks.forEach(name => rows.push({ type: 'Deleted Playbook', name, kind: 'playbook_hidden' }));
+        deletedRoles.forEach(name => rows.push({ type: 'Deleted Role', name, kind: 'role_hidden' }));
+
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">No backups or hidden items found.</td></tr>';
             return;
         }
-        tbody.innerHTML = backups.map(b => `
+
+        tbody.innerHTML = rows.map(row => `
             <tr>
-                <td><i class="bi bi-archive me-2 text-muted"></i>${escHtml(b)}</td>
+                <td><span class="badge text-bg-light border">${escHtml(row.type)}</span></td>
+                <td><i class="bi bi-archive me-2 text-muted"></i>${escHtml(row.name)}</td>
                 <td>
-                    <button class="btn btn-sm btn-outline-success" onclick="restoreBackup('${escHtml(b)}')">
+                    <button class="btn btn-sm btn-outline-success" onclick="restoreBackupItem('${escHtml(row.kind)}', '${escHtml(row.name)}')">
                         <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
                     </button>
                 </td>
             </tr>
         `).join('');
     } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="2" class="text-danger py-3">Error loading backups: ' + e.message + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="text-danger py-3">Error loading backups: ' + e.message + '</td></tr>';
     }
 }
 
-async function restoreBackup(name) {
-    if (!confirm(`Restore backup "${name}"?`)) return;
-    try {
-        const r = await fetch(`/api/playbooks/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
-        if (r.ok) {
-            showToast('Playbook restored successfully', 'success');
-            loadBackups();
-        } else {
-            const err = await r.json();
-            showToast('Restore failed: ' + (err.detail || 'Unknown error'), 'error');
+async function restoreBackupItem(kind, name) {
+    showConfirmDialog({
+        title: 'Confirm Restore',
+        message: `Restore "${escHtml(name)}"?`,
+        yesText: 'Restore',
+        cancelText: 'Cancel',
+        onYes: async () => {
+            try {
+                const endpointByKind = {
+                    playbook_backup: `/api/playbooks/backups/${encodeURIComponent(name)}/restore`,
+                    role_backup: `/api/roles/backups/${encodeURIComponent(name)}/restore`,
+                    playbook_hidden: `/api/playbooks/${encodeURIComponent(name)}/restore`,
+                    role_hidden: `/api/roles/${encodeURIComponent(name)}/restore`,
+                };
+                const endpoint = endpointByKind[kind];
+                if (!endpoint) {
+                    showToast('Unknown backup item type', 'error');
+                    return;
+                }
+
+                const r = await fetch(endpoint, { method: 'POST' });
+                if (r.ok) {
+                    showActionDialog({
+                        title: 'Restore Successful',
+                        message: `"${escHtml(name)}" was restored successfully.`,
+                        okText: 'Reload',
+                        onOk: () => window.location.reload()
+                    });
+                } else {
+                    const err = await r.json();
+                    showToast('Restore failed: ' + (err.detail || 'Unknown error'), 'error');
+                }
+            } catch (e) {
+                showToast('Error: ' + e.message, 'error');
+            }
         }
-    } catch (e) {
-        showToast('Error: ' + e.message, 'error');
-    }
+    });
 }
 
 function showAlert(id, message, type) {
@@ -299,7 +359,12 @@ function showAlert(id, message, type) {
 
 function escHtml(str) {
     if (str == null) return '';
-    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(str)
+        .replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;')
+        .replace(/'/g,'&#39;');
 }
 </script>
 {% endblock %}

@@ -1,0 +1,265 @@
+<!-- Store playbook data -->
+<script>
+    const PLAYBOOK_NAME = "{{ playbook.name }}";
+    const PLAYBOOK_MAIN_FILE = "{{ playbook.main_file }}";
+</script>
+
+<!-- ── Schedule Run Modal ────────────────────────────────────────────────── -->
+<div class="modal fade" id="scheduleModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-calendar-plus me-2"></i>Schedule Playbook Run</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body">
+
+        <!-- Summary of what will run -->
+        <div class="alert alert-secondary p-2 mb-3" id="schedule-summary">
+          <div class="row g-2 small">
+            <div class="col-sm-4">
+              <strong><i class="bi bi-journal-code me-1"></i>Playbook:</strong><br>
+              <span id="sched-sum-playbook" class="text-monospace">—</span>
+            </div>
+            <div class="col-sm-4">
+              <strong><i class="bi bi-bullseye me-1"></i>Target:</strong><br>
+              <span id="sched-sum-target">—</span>
+            </div>
+            <div class="col-sm-4">
+              <strong><i class="bi bi-gear me-1"></i>Options:</strong><br>
+              <span id="sched-sum-options">—</span>
+            </div>
+          </div>
+          <div class="mt-2 small" id="sched-sum-vars-row" style="display:none">
+            <strong><i class="bi bi-sliders me-1"></i>Variables:</strong>
+            <pre id="sched-sum-vars" class="mb-0 mt-1 p-2 bg-light rounded" style="font-size:0.75rem;max-height:80px;overflow-y:auto;"></pre>
+          </div>
+        </div>
+
+        <div class="row g-3">
+
+          <!-- Label -->
+          <div class="col-12">
+            <label class="form-label fw-medium small" for="schedule-label">
+              Job Label <span class="text-muted">(optional)</span>
+            </label>
+            <input type="text" class="form-control form-control-sm" id="schedule-label"
+                   placeholder="e.g. Nightly deploy to prod">
+          </div>
+
+          <!-- Date + Time -->
+          <div class="col-sm-6">
+            <label class="form-label fw-medium small" for="schedule-date">Date</label>
+            <input type="date" class="form-control form-control-sm" id="schedule-date" required>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label fw-medium small" for="schedule-time">Time</label>
+            <input type="time" class="form-control form-control-sm" id="schedule-time" value="08:00" required>
+          </div>
+
+          <!-- Recurrence -->
+          <div class="col-sm-6">
+            <label class="form-label fw-medium small" for="schedule-recurrence">Recurrence</label>
+            <select class="form-select form-select-sm" id="schedule-recurrence"
+                    onchange="toggleCronField()">
+              <option value="once">Once</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="cron">Custom (cron)</option>
+            </select>
+          </div>
+
+          <!-- Cron expression (hidden unless cron selected) -->
+          <div class="col-sm-6" id="cron-field" style="display:none">
+            <label class="form-label fw-medium small" for="schedule-cron">
+              Cron Expression
+              <a href="https://crontab.guru/" target="_blank" class="ms-1" title="crontab.guru">
+                <i class="bi bi-box-arrow-up-right" style="font-size:0.7rem"></i>
+              </a>
+            </label>
+            <input type="text" class="form-control form-control-sm font-monospace" id="schedule-cron"
+                   placeholder="* * * * *">
+          </div>
+
+        </div><!-- /row -->
+
+        <div id="schedule-error" class="alert alert-danger mt-3 py-2 small d-none"></div>
+
+      </div><!-- /modal-body -->
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="schedule-submit-btn" onclick="submitSchedule()">
+          <i class="bi bi-calendar-check me-1"></i>Save Schedule
+        </button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- File Upload Modal -->
+<div class="modal fade" id="fileUploadModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title"><i class="bi bi-upload me-2"></i>Upload Files</h5>
+          <div class="small text-muted" id="file-upload-modal-field-name">—</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border py-2 small mb-3">
+          Files will be uploaded to:
+          <div class="fw-medium mt-1" id="file-upload-modal-destination">—</div>
+        </div>
+        <input type="file" class="form-control" id="file-upload-input" multiple onchange="renderSelectedUploadFiles()">
+        <div class="form-text mt-1" id="file-upload-accept-hint"></div>
+        <div class="mt-3">
+          <div class="small fw-medium mb-2">Selected files</div>
+          <div id="file-upload-selected-list" class="file-upload-modal-list text-muted small">No files selected</div>
+        </div>
+        <div class="mt-3">
+          <div class="small fw-medium mb-2">Already uploaded for this field</div>
+          <div id="file-upload-existing-list" class="file-upload-modal-list text-muted small">No files uploaded yet</div>
+        </div>
+        <div id="file-upload-error" class="alert alert-danger py-2 small mt-3 d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="file-upload-submit-btn" onclick="uploadSelectedFiles()">
+          <i class="bi bi-cloud-arrow-up me-1"></i>Upload
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit YAML Modal -->
+<div class="modal fade" id="editYAMLModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title">
+            <i class="bi bi-code-square me-2"></i>Edit Playbook YAML
+          </h5>
+          <div class="small text-muted">main.yml</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <textarea id="yaml-editor" class="form-control font-monospace" 
+                  style="min-height: 500px; border: none; border-radius: 0; font-size: 13px; line-height: 1.5;"></textarea>
+        <div id="yaml-error" class="alert alert-danger m-3 py-2 small d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="savePlaybookYAML()">
+          <i class="bi bi-save me-1"></i>Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Schema Builder Modal -->
+<div class="modal fade" id="schemaBuilderModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title">
+            <i class="bi bi-gear-wide-connected me-2"></i>UI Schema Builder
+          </h5>
+          <div class="small text-muted">Configure form fields for playbook variables</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom">
+          <div class="d-flex gap-2">
+            <button class="btn btn-primary btn-sm" onclick="generateSchema()">
+              <i class="bi bi-magic me-1"></i>Generate Schema
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="addManualField()">
+              <i class="bi bi-plus-lg me-1"></i>Add Field
+            </button>
+            <div class="form-check form-switch d-flex align-items-center ms-2">
+              <input class="form-check-input" type="checkbox" id="schema-enable-uploads"
+                     onchange="setSchemaUploadsEnabled(this.checked)">
+              <label class="form-check-label small ms-2" for="schema-enable-uploads">Enable uploads</label>
+            </div>
+          </div>
+          <div class="d-flex gap-2 align-items-center">
+            <input type="search" id="schema-search" class="form-control form-control-sm" placeholder="Search variables..." style="width: 250px;">
+            <span id="schema-stats" class="small text-muted"></span>
+          </div>
+        </div>
+
+        <div id="schema-uploads-config-box" class="alert alert-light border d-none py-3 mb-3">
+          <div class="row g-3 align-items-start">
+            <div class="col-md-6">
+              <label for="schema-uploads-destination" class="form-label small fw-medium mb-1">Destination directory</label>
+              <input type="text" id="schema-uploads-destination" class="form-control form-control-sm"
+                     placeholder="Default: <playbook path>/uploads"
+                     onchange="setSchemaUploadsDestinationDir(this.value)">
+              <div class="form-text">If blank, uploads go to playbook uploads folder.</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-medium mb-1">Required Include tags (any match)</label>
+              <div id="schema-uploads-tags-grid" class="border rounded p-2" style="min-height:42px">
+                <span class="text-muted small">No tags detected</span>
+              </div>
+              <div class="form-text">Upload box is shown only when at least one selected Include tag matches.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="alert alert-light border py-2 small mb-3">
+          <strong>Status:</strong>
+          <span class="ms-2"><span style="display:inline-block;width:12px;height:12px;background:rgba(25,135,84,.2);border:1px solid #198754;border-radius:2px"></span> New</span>
+          <span class="ms-2"><span style="display:inline-block;width:12px;height:12px;background:var(--card-bg);border:1px solid var(--border-color);border-radius:2px"></span> Existing</span>
+          <span class="ms-2"><span style="display:inline-block;width:12px;height:12px;background:rgba(220,53,69,.2);border:1px solid #dc3545;border-radius:2px"></span> Removed</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-hover" id="schema-table">
+            <thead class="table-light">
+              <tr>
+                <th style="width: 12%; text-align: center;">Variable</th>
+                <th style="width: 7%; text-align: center;">Type</th>
+                <th style="width: 16%; text-align: center;">Label</th>
+                <th style="width: 17%; text-align: center;">Description</th>
+                <th style="width: 22%; text-align: center;">Value</th>
+                <th style="width: 6%; text-align: center;">Required</th>
+                <th style="width: 6%; text-align: center;">Advanced</th>
+                <th style="width: 5%; text-align: center;"></th>
+              </tr>
+            </thead>
+            <tbody id="schema-table-body">
+              <tr>
+                <td colspan="8" class="empty-state">
+                  <i class="bi bi-ui-checks-grid d-block"></i>
+                  <h5>No Schema Defined</h5>
+                  <p class="mb-0">Click "Generate Schema" to automatically detect variables from your playbook</p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="schema-builder-error" class="alert alert-danger mt-3 py-2 small d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveSchema()">
+          <i class="bi bi-save me-1"></i>Save Schema
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

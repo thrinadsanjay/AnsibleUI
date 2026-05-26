@@ -102,6 +102,16 @@ class SettingsUpdateRequest(BaseModel):
     # Execution settings
     ansible_timeout: Optional[int] = None
 
+    # OAuth/OIDC SSO settings
+    oauth_enabled: Optional[bool] = None
+    oauth_server_url: Optional[str] = None
+    oauth_realm: Optional[str] = None
+    oauth_client_id: Optional[str] = None
+    oauth_client_secret: Optional[str] = None
+    oauth_admin_username: Optional[str] = None
+    oauth_admin_password: Optional[str] = None
+    oauth_verify_ssl: Optional[bool] = None
+
 
 class SettingsResponse(BaseModel):
     """Settings response model."""
@@ -189,6 +199,11 @@ async def update_settings(
         del updates["remote_jump_password"]
     if updates.get("remote_jump_key_content") == "********":
         del updates["remote_jump_key_content"]
+    # Don't overwrite OAuth secrets with masked values
+    if updates.get("oauth_client_secret") == "********":
+        del updates["oauth_client_secret"]
+    if updates.get("oauth_admin_password") == "********":
+        del updates["oauth_admin_password"]
     
     settings = settings_manager.update(updates, updated_by=user)
     

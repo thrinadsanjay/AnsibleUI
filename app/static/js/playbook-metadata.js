@@ -56,10 +56,15 @@ async function loadClassificationEditor() {
         classificationState.selectedApp = classificationPayload?.app?.name || 'default';
         classificationState.tags = Array.isArray(classificationPayload?.tags) ? classificationPayload.tags : [];
 
-        // If no apps loaded, show warning
+        // If apps list is empty for this user, still show the current assignment.
         if (classificationState.apps.length === 0) {
-            statusEl.textContent = 'No applications available';
-            return;
+            const fallbackAppName = classificationState.selectedApp || 'default';
+            const fallbackDisplay = classificationPayload?.app?.display_name || fallbackAppName;
+            classificationState.apps = [{
+                name: fallbackAppName,
+                display_name: fallbackDisplay
+            }];
+            statusEl.textContent = 'Limited application list for this user';
         }
 
         appSelect.innerHTML = classificationState.apps.map(app =>

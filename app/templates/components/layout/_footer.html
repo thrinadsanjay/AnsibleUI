@@ -1,0 +1,14 @@
+<footer class="app-footer">
+    <div class="app-footer-left">
+        <span class="footer-app-name">Ansible UI</span>
+        <span class="footer-separator">·</span>
+        <span class="footer-meta">© 2026 Ansible UI · Intelligent Automation Dashboard | Built by Sanjay Ch</span>
+    </div>
+    <div class="app-footer-right">
+        {% if is_remote_mode %}
+        <span class="footer-mode"><i class="bi bi-cloud me-1"></i>Remote Mode</span>
+        {% else %}
+        <span class="footer-mode"><i class="bi bi-hdd me-1"></i>Local Mode</span>
+        {% endif %}
+    </div>
+</footer>

@@ -72,7 +72,7 @@ FEATURE_LABELS: Dict[str, str] = {
     "insights":              "Smart Playbook Insights",
     "tag_execution":         "Tag-Based Execution",
     "advanced_search":       "Advanced Search & Filters",
-    "keycloak":              "Keycloak SSO",
+    "keycloak":              "OAuth SSO",
     "smtp":                  "SMTP Configuration",
     "settings_general":      "General Settings",
     "settings_notifications": "Notification Settings",

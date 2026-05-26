@@ -1,6 +1,6 @@
 """
-Keycloak OAuth2/OIDC integration.
-Handles authentication with Keycloak identity provider.
+Generic OAuth2/OIDC integration.
+Provider-agnostic; compatible with Keycloak, Authentik, Auth0, etc.
 """
 
 import json
@@ -17,8 +17,8 @@ from ..config import get_settings
 
 
 @dataclass
-class KeycloakConfig:
-    """Keycloak configuration settings."""
+class OAuthConfig:
+    """OAuth/OIDC provider configuration settings."""
     enabled: bool = False
     server_url: str = ""  # e.g., https://keycloak.example.com
     realm: str = "master"
@@ -77,12 +77,16 @@ class KeycloakConfig:
         }
 
 
-class KeycloakClient:
+# Backward-compat alias
+KeycloakConfig = OAuthConfig
+
+
+class OAuthClient:
     """
-    Keycloak client for OAuth2/OIDC authentication.
+    Generic OAuth2/OIDC client.
     """
     
-    def __init__(self, config: KeycloakConfig):
+    def __init__(self, config: OAuthConfig):
         self.config = config
         self._admin_token: Optional[str] = None
         self._admin_token_expires: Optional[datetime] = None
@@ -138,7 +142,7 @@ class KeycloakClient:
             return response.json()
     
     async def get_userinfo(self, access_token: str) -> Dict[str, Any]:
-        """Get user information from Keycloak."""
+        """Get user information from the OAuth provider."""
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
             response = await client.get(
                 self.config.userinfo_url,
@@ -158,7 +162,7 @@ class KeycloakClient:
             return None
     
     async def logout(self, refresh_token: str) -> bool:
-        """Logout user from Keycloak."""
+        """Logout user from the OAuth provider."""
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
             response = await client.post(
                 self.config.logout_url,
@@ -172,7 +176,7 @@ class KeycloakClient:
     
     # Admin API methods
     async def _get_admin_token(self) -> str:
-        """Get admin access token for Keycloak Admin API."""
+        """Get admin access token for the provider Admin API."""
         if (self._admin_token and self._admin_token_expires and 
             datetime.now() < self._admin_token_expires):
             return self._admin_token
@@ -198,7 +202,7 @@ class KeycloakClient:
             return self._admin_token
     
     async def get_users(self, search: str = None, max_results: int = 100) -> list:
-        """Get users from Keycloak."""
+        """Get users from the OAuth provider."""
         token = await self._get_admin_token()
         
         params = {"max": max_results}
@@ -218,7 +222,7 @@ class KeycloakClient:
             return response.json()
     
     async def get_user(self, user_id: str) -> Dict[str, Any]:
-        """Get a specific user from Keycloak."""
+        """Get a specific user from the OAuth provider."""
         token = await self._get_admin_token()
         
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
@@ -241,7 +245,7 @@ class KeycloakClient:
         last_name: str = "",
         enabled: bool = True
     ) -> str:
-        """Create a new user in Keycloak."""
+        """Create a new user in the OAuth provider."""
         token = await self._get_admin_token()
         
         user_data = {
@@ -276,7 +280,7 @@ class KeycloakClient:
             return user_id
     
     async def update_user(self, user_id: str, user_data: Dict[str, Any]) -> bool:
-        """Update a user in Keycloak."""
+        """Update a user in the OAuth provider."""
         token = await self._get_admin_token()
         
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
@@ -292,7 +296,7 @@ class KeycloakClient:
             return response.status_code == 204
     
     async def delete_user(self, user_id: str) -> bool:
-        """Delete a user from Keycloak."""
+        """Delete a user from the OAuth provider."""
         token = await self._get_admin_token()
         
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
@@ -304,7 +308,7 @@ class KeycloakClient:
             return response.status_code == 204
     
     async def reset_password(self, user_id: str, new_password: str, temporary: bool = False) -> bool:
-        """Reset user password in Keycloak."""
+        """Reset user password via OAuth provider admin API."""
         token = await self._get_admin_token()
         
         async with httpx.AsyncClient(verify=self.config.verify_ssl) as client:
@@ -324,7 +328,7 @@ class KeycloakClient:
             return response.status_code == 204
     
     async def test_connection(self) -> Dict[str, Any]:
-        """Test connection to Keycloak server."""
+        """Test connection to the OAuth/OIDC provider."""
         try:
             async with httpx.AsyncClient(verify=self.config.verify_ssl, timeout=10) as client:
                 # Test OIDC discovery
@@ -354,12 +358,15 @@ class KeycloakClient:
             }
 
 
-# Global Keycloak client instance
-_keycloak_client: Optional[KeycloakClient] = None
+# Backward-compat alias
+KeycloakClient = OAuthClient
+
+# Global OAuth client instance
+_oauth_client: Optional[OAuthClient] = None
 
 
-def get_keycloak_config() -> KeycloakConfig:
-    """Load Keycloak configuration from settings file or environment."""
+def get_oauth_config() -> OAuthConfig:
+    """Load OAuth/OIDC configuration from settings file or environment."""
     from ..config import get_settings
     
     # First check if configured in settings file
@@ -367,17 +374,20 @@ def get_keycloak_config() -> KeycloakConfig:
         from ..core.settings_manager import settings_manager
         settings = settings_manager.load()
         
-        # If settings file has Keycloak enabled, use it
-        if getattr(settings, 'keycloak_enabled', False):
-            return KeycloakConfig(
+        # Check oauth_* fields first, fall back to keycloak_* for old conf files
+        enabled = getattr(settings, 'oauth_enabled', None)
+        if enabled is None:
+            enabled = getattr(settings, 'keycloak_enabled', False)
+        if enabled:
+            return OAuthConfig(
                 enabled=True,
-                server_url=getattr(settings, 'keycloak_server_url', ''),
-                realm=getattr(settings, 'keycloak_realm', 'master'),
-                client_id=getattr(settings, 'keycloak_client_id', ''),
-                client_secret=getattr(settings, 'keycloak_client_secret', ''),
-                admin_username=getattr(settings, 'keycloak_admin_username', ''),
-                admin_password=getattr(settings, 'keycloak_admin_password', ''),
-                verify_ssl=getattr(settings, 'keycloak_verify_ssl', True)
+                server_url=getattr(settings, 'oauth_server_url', '') or getattr(settings, 'keycloak_server_url', ''),
+                realm=getattr(settings, 'oauth_realm', None) or getattr(settings, 'keycloak_realm', 'master') or 'master',
+                client_id=getattr(settings, 'oauth_client_id', '') or getattr(settings, 'keycloak_client_id', ''),
+                client_secret=getattr(settings, 'oauth_client_secret', '') or getattr(settings, 'keycloak_client_secret', ''),
+                admin_username=getattr(settings, 'oauth_admin_username', '') or getattr(settings, 'keycloak_admin_username', ''),
+                admin_password=getattr(settings, 'oauth_admin_password', '') or getattr(settings, 'keycloak_admin_password', ''),
+                verify_ssl=getattr(settings, 'oauth_verify_ssl', True)
             )
     except Exception:
         pass
@@ -385,34 +395,40 @@ def get_keycloak_config() -> KeycloakConfig:
     # Fall back to environment variables
     app_settings = get_settings()
     
-    return KeycloakConfig(
-        enabled=app_settings.keycloak_enabled,
-        server_url=app_settings.keycloak_server_url,
-        realm=app_settings.keycloak_realm,
-        client_id=app_settings.keycloak_client_id,
-        client_secret=app_settings.keycloak_client_secret,
-        admin_username=app_settings.keycloak_admin_username,
-        admin_password=app_settings.keycloak_admin_password,
-        verify_ssl=app_settings.keycloak_verify_ssl
+    return OAuthConfig(
+        enabled=app_settings.oauth_enabled,
+        server_url=app_settings.oauth_server_url,
+        realm=app_settings.oauth_realm,
+        client_id=app_settings.oauth_client_id,
+        client_secret=app_settings.oauth_client_secret,
+        admin_username=app_settings.oauth_admin_username,
+        admin_password=app_settings.oauth_admin_password,
+        verify_ssl=app_settings.oauth_verify_ssl
     )
 
 
-def get_keycloak_client() -> Optional[KeycloakClient]:
-    """Get or create Keycloak client instance."""
-    global _keycloak_client
+def get_oauth_client() -> Optional[OAuthClient]:
+    """Get or create OAuth client instance."""
+    global _oauth_client
     
-    config = get_keycloak_config()
+    config = get_oauth_config()
     
     if not config.enabled:
         return None
     
-    if _keycloak_client is None or _keycloak_client.config.server_url != config.server_url:
-        _keycloak_client = KeycloakClient(config)
+    if _oauth_client is None or _oauth_client.config.server_url != config.server_url:
+        _oauth_client = OAuthClient(config)
     
-    return _keycloak_client
+    return _oauth_client
 
 
-def reset_keycloak_client():
-    """Reset Keycloak client (call after config changes)."""
-    global _keycloak_client
-    _keycloak_client = None
+def reset_oauth_client():
+    """Reset OAuth client (call after config changes)."""
+    global _oauth_client
+    _oauth_client = None
+
+
+# Backward-compat aliases
+get_keycloak_config = get_oauth_config
+get_keycloak_client = get_oauth_client
+reset_keycloak_client = reset_oauth_client

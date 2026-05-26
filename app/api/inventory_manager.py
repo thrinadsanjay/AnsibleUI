@@ -550,12 +550,18 @@ async def add_host_to_master(
         raise HTTPException(status_code=400, detail=f"Host '{request.name}' already exists")
     
     # Add host
+    # Localhost must always use local connection — never SSH
+    _local_names = {'localhost', '127.0.0.1', '::1'}
+    effective_connection = request.ansible_connection
+    if request.name in _local_names and not effective_connection:
+        effective_connection = 'local'
+
     new_host = InventoryHost(
         name=request.name,
         ansible_host=request.ansible_host,
         ansible_port=request.ansible_port,
         ansible_user=request.ansible_user,
-        ansible_connection=request.ansible_connection,
+        ansible_connection=effective_connection,
         variables=request.variables
     )
     hosts.append(new_host)

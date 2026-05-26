@@ -40,7 +40,7 @@
     <li class="nav-item">
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-backups"
               onclick="loadBackups()">
-        <i class="bi bi-archive me-1"></i>Playbook Backups
+        <i class="bi bi-archive me-1"></i>Backups
       </button>
     </li>
   </ul>
@@ -266,40 +266,40 @@
       <div class="row">
         <div class="col-lg-8">
 
-          <!-- Keycloak SSO -->
+          <!-- OAuth SSO -->
           <div class="card mb-4">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-              <h5 class="card-title mb-0"><i class="bi bi-shield-lock me-2"></i>Keycloak SSO Settings</h5>
+              <h5 class="card-title mb-0"><i class="bi bi-shield-lock me-2"></i>OAuth SSO Settings</h5>
               <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" id="keycloak_enabled">
-                <label class="form-check-label" for="keycloak_enabled">Enable</label>
+                <input class="form-check-input" type="checkbox" id="oauth_enabled">
+                <label class="form-check-label" for="oauth_enabled">Enable</label>
               </div>
             </div>
             <div class="card-body">
               <div class="alert alert-info mb-3 small">
-                <i class="bi bi-info-circle me-2"></i>Configure Keycloak to enable Single Sign-On.
+                <i class="bi bi-info-circle me-2"></i>Configure any OAuth/OIDC provider to enable Single Sign-On.
               </div>
               <div class="row">
                 <div class="col-md-8 mb-3">
-                  <label class="form-label" for="keycloak_server_url">Keycloak Server URL</label>
-                  <input type="url" class="form-control" id="keycloak_server_url" placeholder="https://keycloak.example.com">
+                  <label class="form-label" for="oauth_server_url">OAuth Provider URL</label>
+                  <input type="url" class="form-control" id="oauth_server_url" placeholder="https://oauth.example.com">
                 </div>
                 <div class="col-md-4 mb-3">
-                  <label class="form-label" for="keycloak_realm">Realm</label>
-                  <input type="text" class="form-control" id="keycloak_realm" value="master">
+                  <label class="form-label" for="oauth_realm">Realm / Tenant</label>
+                  <input type="text" class="form-control" id="oauth_realm" value="master">
                 </div>
               </div>
               <div class="row">
                 <div class="col-md-6 mb-3">
-                  <label class="form-label" for="keycloak_client_id">Client ID</label>
-                  <input type="text" class="form-control" id="keycloak_client_id" placeholder="ansible-ui">
+                  <label class="form-label" for="oauth_client_id">Client ID</label>
+                  <input type="text" class="form-control" id="oauth_client_id" placeholder="ansible-ui">
                 </div>
                 <div class="col-md-6 mb-3">
-                  <label class="form-label" for="keycloak_client_secret">Client Secret</label>
+                  <label class="form-label" for="oauth_client_secret">Client Secret</label>
                   <div class="input-group">
-                    <input type="password" class="form-control" id="keycloak_client_secret">
-                    <button class="btn btn-outline-secondary" type="button" onclick="toggleKeycloakSecret()">
-                      <i class="bi bi-eye" id="keycloak-secret-icon"></i>
+                    <input type="password" class="form-control" id="oauth_client_secret">
+                    <button class="btn btn-outline-secondary" type="button" onclick="toggleOAuthSecret()">
+                      <i class="bi bi-eye" id="oauth-secret-icon"></i>
                     </button>
                   </div>
                 </div>
@@ -308,20 +308,20 @@
               <h6 class="mb-3">Admin API Access (Optional)</h6>
               <div class="row">
                 <div class="col-md-6 mb-3">
-                  <label class="form-label" for="keycloak_admin_username">Admin Username</label>
-                  <input type="text" class="form-control" id="keycloak_admin_username" placeholder="admin">
+                  <label class="form-label" for="oauth_admin_username">Admin Username</label>
+                  <input type="text" class="form-control" id="oauth_admin_username" placeholder="admin">
                 </div>
                 <div class="col-md-6 mb-3">
-                  <label class="form-label" for="keycloak_admin_password">Admin Password</label>
-                  <input type="password" class="form-control" id="keycloak_admin_password">
+                  <label class="form-label" for="oauth_admin_password">Admin Password</label>
+                  <input type="password" class="form-control" id="oauth_admin_password">
                 </div>
               </div>
               <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="keycloak_verify_ssl" checked>
-                <label class="form-check-label" for="keycloak_verify_ssl">Verify SSL Certificate</label>
+                <input class="form-check-input" type="checkbox" id="oauth_verify_ssl" checked>
+                <label class="form-check-label" for="oauth_verify_ssl">Verify SSL Certificate</label>
               </div>
               <button type="button" class="btn btn-outline-primary" onclick="testKeycloakConnection()">
-                <i class="bi bi-plug me-1"></i>Test Keycloak Connection
+                <i class="bi bi-plug me-1"></i>Test OAuth Connection
               </button>
             </div>
           </div>
@@ -340,7 +340,7 @@
           <div class="card">
             <div class="card-header bg-white"><h5 class="card-title mb-0"><i class="bi bi-info-circle me-2"></i>About SSO</h5></div>
             <div class="card-body">
-              <p class="text-muted small mb-0">Single Sign-On lets users log in with their Keycloak credentials. Requires a running Keycloak instance and a configured client.</p>
+              <p class="text-muted small mb-0">Single Sign-On lets users log in with OAuth/OIDC credentials. Requires a reachable OAuth provider and a configured client.</p>
             </div>
           </div>
         </div>
@@ -427,7 +427,7 @@
     <div class="tab-pane fade" id="tab-backups">
       <div class="card">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
-          <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Playbook Backups (Soft Deleted)</h5>
+          <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Recycle Bin</h5>
           <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
             <i class="bi bi-arrow-clockwise me-1"></i>Refresh
           </button>
@@ -435,9 +435,9 @@
         <div class="card-body p-0">
           <div class="table-responsive">
             <table class="table table-hover mb-0">
-              <thead class="table-light"><tr><th>Backup Name</th><th>Actions</th></tr></thead>
+              <thead class="table-light"><tr><th>Type</th><th>Name</th><th>Actions</th></tr></thead>
               <tbody id="backups-table-body">
-                <tr><td colspan="2" class="text-center py-3 text-muted">Loading…</td></tr>
+                <tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>
               </tbody>
             </table>
           </div>
@@ -814,9 +814,9 @@ function toggleProxyAuthType() {
     document.getElementById('proxy-auth-password-fields').style.display = t === 'password' ? 'block' : 'none';
 }
 
-function toggleKeycloakSecret() {
-    const input = document.getElementById('keycloak_client_secret');
-    const icon  = document.getElementById('keycloak-secret-icon');
+function toggleOAuthSecret() {
+    const input = document.getElementById('oauth_client_secret');
+    const icon  = document.getElementById('oauth-secret-icon');
     input.type  = input.type === 'password' ? 'text' : 'password';
     icon.className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
 }
@@ -836,14 +836,14 @@ async function loadSettings() {
         g('local_inventory_file', s.local_inventory_file);
         g('local_group_vars_file', s.local_group_vars_file);
         g('ansible_timeout', s.ansible_timeout || 300);
-        g('keycloak_server_url', s.keycloak_server_url);
-        g('keycloak_realm', s.keycloak_realm || 'master');
-        g('keycloak_client_id', s.keycloak_client_id);
-        g('keycloak_client_secret', s.keycloak_client_secret === '********' ? '' : s.keycloak_client_secret);
-        g('keycloak_admin_username', s.keycloak_admin_username);
-        g('keycloak_admin_password', s.keycloak_admin_password === '********' ? '' : s.keycloak_admin_password);
-        c('keycloak_enabled', s.keycloak_enabled);
-        c('keycloak_verify_ssl', s.keycloak_verify_ssl !== false);
+        g('oauth_server_url', s.oauth_server_url);
+        g('oauth_realm', s.oauth_realm || 'master');
+        g('oauth_client_id', s.oauth_client_id);
+        g('oauth_client_secret', s.oauth_client_secret === '********' ? '' : s.oauth_client_secret);
+        g('oauth_admin_username', s.oauth_admin_username);
+        g('oauth_admin_password', s.oauth_admin_password === '********' ? '' : s.oauth_admin_password);
+        c('oauth_enabled', s.oauth_enabled);
+        c('oauth_verify_ssl', s.oauth_verify_ssl !== false);
 
         document.getElementById('last-updated-date').textContent = s.last_updated ? new Date(s.last_updated).toLocaleString() : '-';
         document.getElementById('last-updated-by').textContent   = s.updated_by || '-';
@@ -894,12 +894,12 @@ async function saveSettings(applyImmediately = false) {
         local_group_vars_file:   g('local_group_vars_file'),
         remote_connection_id:    activeConnId,
         ansible_timeout:         parseInt(g('ansible_timeout')) || 300,
-        keycloak_enabled:        c('keycloak_enabled'),
-        keycloak_server_url:     g('keycloak_server_url'),
-        keycloak_realm:          g('keycloak_realm') || 'master',
-        keycloak_client_id:      g('keycloak_client_id'),
-        keycloak_admin_username: g('keycloak_admin_username'),
-        keycloak_verify_ssl:     c('keycloak_verify_ssl'),
+        oauth_enabled:        c('oauth_enabled'),
+        oauth_server_url:     g('oauth_server_url'),
+        oauth_realm:          g('oauth_realm') || 'master',
+        oauth_client_id:      g('oauth_client_id'),
+        oauth_admin_username: g('oauth_admin_username'),
+        oauth_verify_ssl:     c('oauth_verify_ssl'),
     };
 
     // Copy all remote fields from the active connection
@@ -927,11 +927,11 @@ async function saveSettings(applyImmediately = false) {
         settings.remote_group_vars_file  = activeConn.group_vars_file || 'vars/group_vars.yml';
     }
 
-    // Keycloak sensitive fields
-    const kcSec = g('keycloak_client_secret');
-    if (kcSec && kcSec !== '********') settings.keycloak_client_secret = kcSec;
-    const kcPw = g('keycloak_admin_password');
-    if (kcPw && kcPw !== '********') settings.keycloak_admin_password = kcPw;
+    // OAuth sensitive fields
+    const oauthSec = g('oauth_client_secret');
+    if (oauthSec && oauthSec !== '********') settings.oauth_client_secret = oauthSec;
+    const oauthPw = g('oauth_admin_password');
+    if (oauthPw && oauthPw !== '********') settings.oauth_admin_password = oauthPw;
 
     let showProgress = false;
     try {
@@ -1043,14 +1043,14 @@ async function resetSettings() {
 }
 
 async function testKeycloakConnection() {
-    const url = document.getElementById('keycloak_server_url')?.value;
-    if (!url) { showToast('Enter Keycloak server URL', 'warning'); return; }
+    const url = document.getElementById('oauth_server_url')?.value;
+    if (!url) { showToast('Enter OAuth provider URL', 'warning'); return; }
     await saveSettings();
     try {
-        const r = await fetch('/auth/keycloak/test', { method:'POST' });
+    const r = await fetch('/auth/oauth/test', { method:'POST' });
         const result = await r.json();
         if (result.status === 'connected') showToast(`Connected! Issuer: ${result.issuer}`, 'success');
-        else showToast(`Keycloak failed: ${result.message}`, 'error');
+    else showToast(`OAuth failed: ${result.message}`, 'error');
     } catch(e) { showToast('Error: ' + e.message, 'error'); }
 }
 
@@ -1128,34 +1128,89 @@ function showNAlert(id, msg, type) {
 
 async function loadBackups() {
     const tbody = document.getElementById('backups-table-body');
-    tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">Loading…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>';
     try {
-        const backups = await fetch('/api/playbooks/backups').then(r => r.json());
-        if (!backups.length) {
-            tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">No backups found.</td></tr>';
+    const fetchJson = async (url) => {
+      const response = await fetch(url);
+      const text = await response.text();
+      let payload = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch (e) {
+        const preview = (text || '').trim().slice(0, 120);
+        throw new Error(`Invalid JSON from ${url}: ${preview || 'empty response'}`);
+      }
+      if (!response.ok) {
+        const detail = payload && payload.detail ? payload.detail : `${response.status} ${response.statusText}`;
+        throw new Error(`${url}: ${detail}`);
+      }
+      return payload;
+    };
+
+        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles] = await Promise.all([
+      fetchJson('/api/playbooks/backups'),
+      fetchJson('/api/roles/backups'),
+      fetchJson('/api/playbooks/deleted'),
+      fetchJson('/api/roles/deleted'),
+        ]);
+
+        const rows = [];
+
+        playbookBackups.forEach(name => {
+            rows.push({ type: 'Playbook Backup', name, kind: 'playbook_backup' });
+        });
+
+        roleBackups.forEach(name => {
+            rows.push({ type: 'Role Backup', name, kind: 'role_backup' });
+        });
+
+        deletedPlaybooks.forEach(name => {
+            rows.push({ type: 'Deleted Playbook', name, kind: 'playbook_hidden' });
+        });
+
+        deletedRoles.forEach(name => {
+            rows.push({ type: 'Deleted Role', name, kind: 'role_hidden' });
+        });
+
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">No backups or hidden items found.</td></tr>';
             return;
         }
-        tbody.innerHTML = backups.map(b => `
+
+        tbody.innerHTML = rows.map(row => `
             <tr>
-              <td><i class="bi bi-archive me-2 text-muted"></i>${esc(b)}</td>
-              <td><button class="btn btn-sm btn-outline-success" onclick="restoreBackup('${esc(b)}')">
+              <td><span class="badge text-bg-light border">${esc(row.type)}</span></td>
+              <td><i class="bi bi-archive me-2 text-muted"></i>${esc(row.name)}</td>
+              <td><button class="btn btn-sm btn-outline-success" onclick="restoreBackupItem('${esc(row.kind)}', '${esc(row.name)}')">
                     <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
                   </button></td>
             </tr>`).join('');
-    } catch(e) { tbody.innerHTML = `<tr><td colspan="2" class="text-danger py-3">Error: ${e.message}</td></tr>`; }
+    } catch(e) { tbody.innerHTML = `<tr><td colspan="3" class="text-danger py-3">Error: ${e.message}</td></tr>`; }
 }
 
-async function restoreBackup(name) {
+async function restoreBackupItem(kind, name) {
   showConfirmDialog({
-    title: 'Restore Playbook Backup',
-    message: `Restore backup <strong>${esc(name)}</strong>?`,
+    title: 'Restore Item',
+    message: `Restore <strong>${esc(name)}</strong>?`,
     yesText: 'Yes, Restore',
     cancelText: 'Cancel',
     onYes: async () => {
       try {
-        const r = await fetch(`/api/playbooks/backups/${encodeURIComponent(name)}/restore`, { method:'POST' });
+        const endpointByKind = {
+          playbook_backup: `/api/playbooks/backups/${encodeURIComponent(name)}/restore`,
+          role_backup: `/api/roles/backups/${encodeURIComponent(name)}/restore`,
+          playbook_hidden: `/api/playbooks/${encodeURIComponent(name)}/restore`,
+          role_hidden: `/api/roles/${encodeURIComponent(name)}/restore`,
+        };
+        const endpoint = endpointByKind[kind];
+        if (!endpoint) {
+          showToast('Unknown backup item type', 'error');
+          return;
+        }
+
+        const r = await fetch(endpoint, { method:'POST' });
         if (r.ok) {
-          showActionDialog({ title: 'Backup Restored', message: 'Playbook backup restored successfully.', okText: 'OK' });
+          showActionDialog({ title: 'Restored', message: 'Item restored successfully.', okText: 'OK' });
           loadBackups();
         } else {
           const e = await r.json();
@@ -1169,7 +1224,12 @@ async function restoreBackup(name) {
 }
 
 function esc(s) {
-    return s == null ? '' : String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return s == null ? '' : String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
 }
 
 // ── Saved Connections ─────────────────────────────────────────────────────────

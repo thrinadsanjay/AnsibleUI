@@ -34,7 +34,7 @@ from .core.role_scanner import RoleScanner
 from .auth import AuthMiddleware, get_current_user
 from .auth.middleware import get_user_context
 from .auth.routes import router as auth_router, set_templates
-from .auth.keycloak_routes import router as keycloak_router
+from .auth.keycloak_routes import router as oauth_router, legacy_router as keycloak_legacy_router
 from .auth.models import init_db
 from .api import playbooks_router, inventory_router, executor_router, settings_router
 from .api.schedules import router as schedules_router
@@ -245,9 +245,13 @@ async def lifespan(app: FastAPI):
         except FileNotFoundError:
             print(f"Warning: Inventory file not found at {settings.inventory_path}")
             print("Creating empty inventory...")
-            # Create empty inventory file
+            # Create default inventory file with localhost properly configured
             settings.inventory_path.parent.mkdir(parents=True, exist_ok=True)
-            settings.inventory_path.write_text("# Ansible Inventory\n[all]\n")
+            settings.inventory_path.write_text(
+                "# Ansible Inventory\n"
+                "[all]\n"
+                "localhost ansible_connection=local\n"
+            )
             parser = InventoryParser(settings.inventory_path)
             set_parser(parser)
     
@@ -336,7 +340,8 @@ app.add_middleware(SessionMiddleware, secret_key=settings.secret_key)
 
 # Include routers
 app.include_router(auth_router)
-app.include_router(keycloak_router)
+app.include_router(oauth_router)
+app.include_router(keycloak_legacy_router)
 app.include_router(playbooks_router)
 app.include_router(inventory_router)
 app.include_router(executor_router)
@@ -374,7 +379,7 @@ async def dashboard(request: Request, user: str = Depends(get_current_user)):
     """Render the main dashboard."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "dashboard.html",
+        "pages/dashboard.html",
         {
             "request": request,
             "user": user,
@@ -400,7 +405,7 @@ async def playbook_page(
     
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "playbook.html",
+        "pages/playbook.html",
         {
             "request": request,
             "user": user,
@@ -427,7 +432,7 @@ async def role_page(
         return RedirectResponse(url="/", status_code=302)
     
     return templates.TemplateResponse(
-        "role.html",
+        "pages/role.html",
         {
             "request": request,
             "user": user,
@@ -443,7 +448,7 @@ async def history_page(request: Request, user: str = Depends(get_current_user)):
     """Render the execution history page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "history.html",
+        "pages/history.html",
         {
             "request": request,
             "user": user,
@@ -458,7 +463,7 @@ async def settings_page(request: Request, user: str = Depends(get_current_user))
     """Render the settings page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "settings.html",
+        "pages/settings.html",
         {
             "request": request,
             "user": user,
@@ -472,7 +477,7 @@ async def settings_page(request: Request, user: str = Depends(get_current_user))
 async def users_page(request: Request, user: str = Depends(get_current_user)):
     """Render the user management page."""
     return templates.TemplateResponse(
-        "users.html",
+        "pages/users.html",
         {
             "request": request,
             "user": user,
@@ -486,7 +491,7 @@ async def access_control_page(request: Request, user: str = Depends(get_current_
     """Render the unified Access Control management page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "access_control.html",
+        "pages/access_control.html",
         {
             "request": request,
             "user": user,
@@ -500,7 +505,7 @@ async def access_control_page(request: Request, user: str = Depends(get_current_
 async def rbac_page(request: Request, user: str = Depends(get_current_user)):
     """Render the RBAC management page."""
     return templates.TemplateResponse(
-        "rbac.html",
+        "pages/rbac.html",
         {
             "request": request,
             "user": user,
@@ -514,7 +519,7 @@ async def roles_page(request: Request, user: str = Depends(get_current_user)):
     """Render the Ansible roles listing page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "roles_page.html",
+        "pages/roles_page.html",
         {
             "request": request,
             "user": user,
@@ -529,7 +534,7 @@ async def variables_page(request: Request, user: str = Depends(get_current_user)
     """Render the global variables management page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "variables.html",
+        "pages/variables.html",
         {
             "request": request,
             "user": user,
@@ -544,7 +549,7 @@ async def inventory_page(request: Request, user: str = Depends(get_current_user)
     """Render the inventory management page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "inventory.html",
+        "pages/inventory.html",
         {
             "request": request,
             "user": user,
@@ -559,7 +564,7 @@ async def schedules_page(request: Request, user: str = Depends(get_current_user)
     """Render the schedules page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "schedules.html",
+        "pages/schedules.html",
         {"request": request, "user": user, "user_context": user_context, "active_page": "schedules"}
     )
 
@@ -569,7 +574,7 @@ async def notifications_page(request: Request, user: str = Depends(get_current_u
     """Render the notifications settings page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "notifications.html",
+        "pages/notifications.html",
         {"request": request, "user": user, "user_context": user_context, "active_page": "notifications"}
     )
 
@@ -579,7 +584,7 @@ async def approvals_page(request: Request, user: str = Depends(get_current_user)
     """Render the approvals management page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "approvals.html",
+        "pages/approvals.html",
         {"request": request, "user": user, "user_context": user_context, "active_page": "approvals"}
     )
 
@@ -589,8 +594,19 @@ async def vault_page(request: Request, user: str = Depends(get_current_user)):
     """Render the vault management page."""
     user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "vault.html",
+        "pages/vault.html",
         {"request": request, "user": user, "user_context": user_context, "active_page": "vault"}
+    )
+
+
+@app.get("/profile", response_class=HTMLResponse)
+@app.get("/profile/", response_class=HTMLResponse)
+async def profile_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the current user profile page."""
+    user_context = get_user_context(request)
+    return templates.TemplateResponse(
+        "pages/profile.html",
+        {"request": request, "user": user, "user_context": user_context, "active_page": "profile"}
     )
 
 
@@ -611,10 +627,15 @@ async def health_check():
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc):
     """Handle 404 errors."""
+    current_user = getattr(request.state, "user", "")
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "dashboard.html",
+        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "pages/dashboard.html",
         {
             "request": request,
+            "user": current_user,
+            "user_context": user_context,
+            "active_page": "",
             "error": "Page not found",
             "status_code": 404
         },
@@ -625,10 +646,15 @@ async def not_found_handler(request: Request, exc):
 @app.exception_handler(500)
 async def server_error_handler(request: Request, exc):
     """Handle 500 errors."""
+    current_user = getattr(request.state, "user", "")
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
-        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "dashboard.html",
+        "error.html" if (APP_DIR / "templates" / "error.html").exists() else "pages/dashboard.html",
         {
             "request": request,
+            "user": current_user,
+            "user_context": user_context,
+            "active_page": "",
             "error": "Internal server error",
             "status_code": 500
         },

@@ -25,6 +25,9 @@ class PlaybookField:
     placeholder: Optional[str] = None
     description: Optional[str] = None
     advanced: bool = False
+    accept: Optional[str] = None
+    upload_destination_enabled: bool = False
+    destination_dir: Optional[str] = None
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -37,7 +40,10 @@ class PlaybookField:
             "options": self.options,
             "placeholder": self.placeholder,
             "description": self.description,
-            "advanced": self.advanced
+            "advanced": self.advanced,
+            "accept": self.accept,
+            "upload_destination_enabled": self.upload_destination_enabled,
+            "destination_dir": self.destination_dir,
         }
 
 
@@ -74,6 +80,10 @@ class Playbook:
     main_file: str = "main.yml"
     schema_app_name: Optional[str] = None
     schema_tags: List[str] = field(default_factory=list)
+    uploads_enabled: bool = False
+    uploads_destination_dir: Optional[str] = None
+    uploads_allowed_tags: List[str] = field(default_factory=list)
+    is_deleted: bool = False
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -85,7 +95,11 @@ class Playbook:
             "actions": [a.to_dict() for a in self.actions],
             "main_file": self.main_file,
             "schema_app_name": self.schema_app_name,
-            "schema_tags": self.schema_tags
+            "schema_tags": self.schema_tags,
+            "uploads_enabled": self.uploads_enabled,
+            "uploads_destination_dir": self.uploads_destination_dir,
+            "uploads_allowed_tags": self.uploads_allowed_tags,
+            "is_deleted": self.is_deleted,
         }
 
 
@@ -250,6 +264,10 @@ class PlaybookScanner:
         if not schema:
             return
 
+        # Soft-delete marker used to hide playbooks in UI without deleting content.
+        # Accept both "deleted" and "is_deleted" for compatibility.
+        playbook.is_deleted = bool(schema.get("deleted") or schema.get("is_deleted"))
+
         # Optional classification metadata for Option A mapping sync
         # Supported aliases in ui_schema.yml: application | app_name | app
         app_name = schema.get("application") or schema.get("app_name") or schema.get("app")
@@ -274,10 +292,33 @@ class PlaybookScanner:
         
         # Parse description
         playbook.description = schema.get("description", "")
+
+        # Parse global upload settings
+        uploads_cfg = schema.get("uploads") if isinstance(schema.get("uploads"), dict) else {}
+        playbook.uploads_enabled = bool(
+            schema.get("uploads_enabled", uploads_cfg.get("enabled", False))
+        )
+        playbook.uploads_destination_dir = (
+            schema.get("uploads_destination_dir")
+            or uploads_cfg.get("destination_dir")
+        )
+        raw_upload_tags = schema.get("uploads_allowed_tags", uploads_cfg.get("tags", []))
+        if isinstance(raw_upload_tags, list):
+            playbook.uploads_allowed_tags = [str(t).strip() for t in raw_upload_tags if str(t).strip()]
+        elif isinstance(raw_upload_tags, str):
+            playbook.uploads_allowed_tags = [t.strip() for t in raw_upload_tags.split(',') if t.strip()]
+        else:
+            playbook.uploads_allowed_tags = []
         
         # Parse fields
         fields_data = schema.get("fields", [])
         for field_data in fields_data:
+            if field_data.get("type") == "file":
+                # Legacy migration: file uploads are now configured at schema level.
+                playbook.uploads_enabled = True
+                if not playbook.uploads_destination_dir:
+                    playbook.uploads_destination_dir = field_data.get("destination_dir")
+                continue
             field = PlaybookField(
                 name=field_data.get("name", ""),
                 field_type=field_data.get("type", "text"),
@@ -287,7 +328,10 @@ class PlaybookScanner:
                 options=field_data.get("options", []),
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
-                advanced=field_data.get("advanced", False)
+                advanced=field_data.get("advanced", False),
+                accept=field_data.get("accept"),
+                upload_destination_enabled=field_data.get("upload_destination_enabled", False),
+                destination_dir=field_data.get("destination_dir"),
             )
             if field.name:
                 playbook.fields.append(field)
@@ -295,6 +339,12 @@ class PlaybookScanner:
         # Parse advanced fields
         advanced_fields_data = schema.get("advanced_fields", [])
         for field_data in advanced_fields_data:
+            if field_data.get("type") == "file":
+                # Legacy migration: file uploads are now configured at schema level.
+                playbook.uploads_enabled = True
+                if not playbook.uploads_destination_dir:
+                    playbook.uploads_destination_dir = field_data.get("destination_dir")
+                continue
             field = PlaybookField(
                 name=field_data.get("name", ""),
                 field_type=field_data.get("type", "text"),
@@ -304,7 +354,10 @@ class PlaybookScanner:
                 options=field_data.get("options", []),
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
-                advanced=True  # Mark as advanced
+                advanced=True,  # Mark as advanced
+                accept=field_data.get("accept"),
+                upload_destination_enabled=field_data.get("upload_destination_enabled", False),
+                destination_dir=field_data.get("destination_dir"),
             )
             if field.name:
                 playbook.fields.append(field)
@@ -333,9 +386,12 @@ class PlaybookScanner:
                 "name": pb.name,
                 "description": pb.description,
                 "has_schema": len(pb.fields) > 0,
-                "action_count": len(pb.actions)
+                "action_count": len(pb.actions),
+                "schema_app_name": pb.schema_app_name,
+                "schema_tags": pb.schema_tags,
             }
             for pb in self.playbooks.values()
+            if not pb.is_deleted
         ]
     
     def get_playbook(self, name: str) -> Optional[Playbook]:

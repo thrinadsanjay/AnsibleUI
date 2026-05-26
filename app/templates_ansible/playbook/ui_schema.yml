@@ -17,7 +17,16 @@
 # ============================================================================
 # BASIC FIELDS - Shown by default
 # ============================================================================
-fields: []
+fields:
+  # target_hosts: REQUIRED — defines which hosts this playbook runs against.
+  # Ansible UI automatically populates this from the host picker.
+  # Manual runners must supply:  -e "target_hosts=hostname_or_group"
+  - name: target_hosts
+    type: text
+    label: "Target Hosts"
+    description: "Hosts or groups to execute this playbook against. Selected automatically when running from Ansible UI."
+    required: true
+    placeholder: "e.g. server1 or webservers"
 
 # Example fields (uncomment to use):
 #   - name: service_name

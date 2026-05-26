@@ -23,11 +23,456 @@ let _insightsBodyVisible = true;
 
 // Tag management
 let availableTags = [];
-let selectedIncludeTags = new Set();
-let selectedSkipTags = new Set();
+let selectedIncludeTags = _includeTags;
+let selectedSkipTags = _skipTags;
 
 // Last run params — used for Rerun
 let _lastRunParams = null;
+
+// File upload state by schema field name
+let _fileUploadState = {};
+let _activeUploadFieldName = null;
+let _uploadsEnabled = false;
+let _uploadsAllowedIncludeTags = new Set();
+
+// ============================================================================
+// File Upload Helpers (for schema field type: file)
+// ============================================================================
+function _getFileFieldElement(varName) {
+    return document.getElementById(`fuf-${varName}`);
+}
+
+function _resolveUploadDir(fieldEl) {
+    const playbookPath = fieldEl.dataset.playbookPath || '';
+    const destinationEnabled = fieldEl.dataset.uploadDestinationEnabled === 'true';
+    const destinationDir = (fieldEl.dataset.destinationDir || '').trim();
+    if (!destinationEnabled || !destinationDir) {
+        return `${playbookPath.replace(/[\\/]+$/, '')}/uploads`;
+    }
+    if (/^(?:[a-zA-Z]:[\\/]|\/)/.test(destinationDir)) {
+        return destinationDir;
+    }
+    return `${playbookPath.replace(/[\\/]+$/, '')}/${destinationDir.replace(/^[\\/]+/, '')}`;
+}
+
+function _parseUploadsConfigFromYaml(yamlText) {
+    const enabledMatch = yamlText.match(/^[ \t]*uploads_enabled:[ \t]*(true|false)/mi);
+    const destinationMatch = yamlText.match(/^[ \t]*uploads_destination_dir:[ \t]*["']?([^\n"']*)["']?/mi);
+    const inlineTagsMatch = yamlText.match(/^[ \t]*uploads_allowed_tags:[ \t]*\[(.*?)\][ \t]*$/mi);
+    const blockTagsMatch = yamlText.match(/^[ \t]*uploads_allowed_tags:[ \t]*\n((?:[ \t]*-[ \t]*[^\n]+\n?)*)/mi);
+
+    let allowedTags = [];
+    if (inlineTagsMatch && inlineTagsMatch[1].trim()) {
+        allowedTags = inlineTagsMatch[1]
+            .split(',')
+            .map(t => t.trim().replace(/^['"]|['"]$/g, ''))
+            .filter(Boolean);
+    } else if (blockTagsMatch && blockTagsMatch[1].trim()) {
+        allowedTags = blockTagsMatch[1]
+            .split('\n')
+            .map(line => line.replace(/^[ \t]*-[ \t]*/, '').trim().replace(/^['"]|['"]$/g, ''))
+            .filter(Boolean);
+    }
+
+    return {
+        enabled: enabledMatch ? enabledMatch[1].toLowerCase() === 'true' : false,
+        destinationDir: destinationMatch ? (destinationMatch[1] || '').trim() : '',
+        allowedTags,
+    };
+}
+
+function _normalizeTagSet(tags) {
+    const normalized = new Set();
+    (tags || []).forEach(tag => {
+        const t = String(tag || '').trim().toLowerCase();
+        if (t) normalized.add(t);
+    });
+    return normalized;
+}
+
+function updateUploadVisibilityByIncludeTags() {
+    const card = document.getElementById('global-uploads-card');
+    const hint = document.getElementById('uploads-tags-hint');
+    if (!card) return;
+
+    const allowed = _uploadsAllowedIncludeTags;
+    const selected = _normalizeTagSet(Array.from(_includeTags));
+    const allowedList = Array.from(allowed);
+    const selectedList = Array.from(selected);
+    const debugState = ` [debug: enabled=${_uploadsEnabled}; allowed=${allowedList.length ? allowedList.join(', ') : '(none)'}; selected=${selectedList.length ? selectedList.join(', ') : '(none)'}]`;
+
+    if (!_uploadsEnabled) {
+        card.classList.add('d-none');
+        if (hint) {
+            hint.classList.add('d-none');
+            hint.textContent = '';
+        }
+        return;
+    }
+
+    if (!allowed.size) {
+        card.classList.remove('d-none');
+        if (hint) {
+            hint.classList.remove('d-none');
+            hint.textContent = 'Uploads enabled with no required tag filter.' + debugState;
+        }
+        return;
+    }
+
+    const matched = Array.from(selected).some(tag => allowed.has(tag));
+    if (matched) {
+        card.classList.remove('d-none');
+        if (hint) {
+            hint.classList.remove('d-none');
+            hint.textContent = 'Upload box enabled: at least one required Include tag is selected.' + debugState;
+        }
+    } else {
+        card.classList.add('d-none');
+        if (hint) {
+            const required = allowedList.join(', ');
+            hint.classList.remove('d-none');
+            hint.textContent = `Upload box appears when Include tags contain any of: ${required}` + debugState;
+        }
+    }
+}
+
+function syncTagSelectionState() {
+    updateTagCount('include');
+    updateTagCount('skip');
+    updateHiddenTagInput('include');
+    updateHiddenTagInput('skip');
+
+    if (availableTags.length) {
+        renderTagChecklists();
+    }
+}
+
+function _normalizePathForCompare(pathText) {
+    return String(pathText || '')
+        .replace(/\\/g, '/')
+        .replace(/\/+/g, '/')
+        .replace(/\/+$/, '')
+        .toLowerCase();
+}
+
+async function _readApiJsonResponse(resp, contextLabel) {
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+
+    if (contentType.includes('application/json')) {
+        return await resp.json();
+    }
+
+    const text = await resp.text();
+    const preview = (text || '').trim().slice(0, 180);
+    const looksLikeHtml = /^<!doctype html|^<html/i.test(preview);
+
+    if (looksLikeHtml) {
+        throw new Error(
+            `${contextLabel} failed: server returned HTML instead of JSON (HTTP ${resp.status}). ` +
+            `Possible auth/session expiry or reverse-proxy error page.`
+        );
+    }
+
+    throw new Error(
+        `${contextLabel} failed: unexpected response format (HTTP ${resp.status}). ` +
+        `Response: ${preview || 'empty response'}`
+    );
+}
+
+async function _uploadFilesViaLegacyEndpoint(playbookName, files, destinationDir) {
+    const uploaded = [];
+
+    for (const file of files) {
+        const formData = new FormData();
+        formData.append('file', file);
+        if (destinationDir) {
+            formData.append('destination_dir', destinationDir);
+        }
+
+        const resp = await fetch(`/api/playbooks/${encodeURIComponent(playbookName)}/upload-file`, {
+            method: 'POST',
+            body: formData,
+        });
+
+        const result = await _readApiJsonResponse(resp, 'Upload');
+        if (!resp.ok) {
+            throw new Error(result.detail || 'Upload failed');
+        }
+
+        // Normalize legacy single-file response to the new multi-file shape.
+        uploaded.push({
+            filename: result.filename,
+            size: result.size,
+            path: result.path,
+            relative_path: result.relative_path,
+        });
+    }
+
+    return {
+        upload_dir: uploaded.length
+            ? (uploaded[0].upload_dir || uploaded[0].path.replace(/[\\/][^\\/]+$/, ''))
+            : '',
+        files: uploaded,
+    };
+}
+
+async function loadGlobalUploadsConfig() {
+    const card = document.getElementById('global-uploads-card');
+    const fieldEl = _getFileFieldElement('uploaded_files');
+    if (!card || !fieldEl) return;
+
+    try {
+        let enabled = fieldEl.dataset.uploadsEnabled === 'true';
+        if (!enabled) {
+            enabled = fieldEl.dataset.uploadDestinationEnabled === 'true' || !card.classList.contains('d-none');
+        }
+        let destinationDir = (fieldEl.dataset.destinationDir || '').trim();
+        let allowedTags = String(fieldEl.dataset.allowedTags || '')
+            .split(',')
+            .map(t => t.trim())
+            .filter(Boolean);
+
+        const resp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/ui_schema/parsed`);
+        if (resp.ok) {
+            const parsed = await resp.json();
+            if (Object.prototype.hasOwnProperty.call(parsed, 'uploads_enabled')) {
+                enabled = !!parsed.uploads_enabled;
+                destinationDir = parsed.uploads_destination_dir || '';
+                allowedTags = Array.isArray(parsed.uploads_allowed_tags) ? parsed.uploads_allowed_tags : allowedTags;
+            } else {
+                const rawResp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/ui_schema`);
+                if (rawResp.ok) {
+                    const rawSchema = await rawResp.text();
+                    const fallback = _parseUploadsConfigFromYaml(rawSchema);
+                    enabled = fallback.enabled;
+                    destinationDir = fallback.destinationDir;
+                    allowedTags = fallback.allowedTags || [];
+                }
+            }
+        } else {
+            const rawResp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/ui_schema`);
+            if (rawResp.ok) {
+                const rawSchema = await rawResp.text();
+                const fallback = _parseUploadsConfigFromYaml(rawSchema);
+                enabled = fallback.enabled;
+                destinationDir = fallback.destinationDir;
+                allowedTags = fallback.allowedTags || allowedTags;
+            }
+        }
+
+        _uploadsEnabled = !!enabled;
+        _uploadsAllowedIncludeTags = _normalizeTagSet(allowedTags);
+
+        if (enabled) {
+            fieldEl.dataset.uploadDestinationEnabled = destinationDir ? 'true' : 'false';
+            fieldEl.dataset.destinationDir = destinationDir;
+            fieldEl.dataset.allowedTags = Array.from(_uploadsAllowedIncludeTags).join(',');
+        } else {
+            card.classList.add('d-none');
+        }
+
+        updateUploadVisibilityByIncludeTags();
+    } catch (e) {
+        // Keep current server-rendered state if fetch fails.
+    }
+}
+
+function initFileUploadFields() {
+    document.querySelectorAll('.file-upload-field').forEach(fieldEl => {
+        const varName = fieldEl.dataset.varName;
+        const pathEl = document.getElementById(`fuf-path-${varName}`);
+        if (pathEl) {
+            pathEl.textContent = _resolveUploadDir(fieldEl);
+        }
+        renderUploadedFiles(varName);
+    });
+}
+
+function openFileUploadModal(varName) {
+    const fieldEl = _getFileFieldElement(varName);
+    if (!fieldEl) return;
+
+    _activeUploadFieldName = varName;
+    document.getElementById('file-upload-modal-field-name').textContent = fieldEl.dataset.fieldLabel || varName;
+    document.getElementById('file-upload-modal-destination').textContent = _resolveUploadDir(fieldEl);
+    document.getElementById('file-upload-accept-hint').textContent = fieldEl.dataset.accept
+        ? `Accepted file types: ${fieldEl.dataset.accept}`
+        : 'Any allowed file type can be uploaded.';
+    const input = document.getElementById('file-upload-input');
+    input.value = '';
+    input.accept = fieldEl.dataset.accept || '';
+    document.getElementById('file-upload-error').classList.add('d-none');
+    renderSelectedUploadFiles();
+    renderExistingUploadFiles(varName);
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('fileUploadModal')).show();
+}
+
+function renderSelectedUploadFiles() {
+    const listEl = document.getElementById('file-upload-selected-list');
+    const files = Array.from(document.getElementById('file-upload-input').files || []);
+    if (!files.length) {
+        listEl.className = 'file-upload-modal-list text-muted small';
+        listEl.textContent = 'No files selected';
+        return;
+    }
+    listEl.className = 'file-upload-modal-list';
+    listEl.innerHTML = files.map(file => `
+        <div class="file-upload-chip">
+            <i class="bi bi-file-earmark"></i>
+            <span>${_esc(file.name)}</span>
+            <span class="text-muted">${_humanSize(file.size || 0)}</span>
+        </div>
+    `).join('');
+}
+
+function renderExistingUploadFiles(varName) {
+    const listEl = document.getElementById('file-upload-existing-list');
+    const state = _fileUploadState[varName];
+    if (!state || !state.files.length) {
+        listEl.className = 'file-upload-modal-list text-muted small';
+        listEl.textContent = 'No files uploaded yet';
+        return;
+    }
+    listEl.className = 'file-upload-modal-list';
+    listEl.innerHTML = state.files.map(file => `
+        <div class="file-upload-chip">
+            <i class="bi bi-check-circle text-success"></i>
+            <span>${_esc(file.filename)}</span>
+        </div>
+    `).join('');
+}
+
+function renderUploadedFiles(varName) {
+    const emptyEl = document.getElementById(`fuf-empty-${varName}`);
+    const listEl = document.getElementById(`fuf-list-${varName}`);
+    const clearBtn = document.getElementById(`fuf-clear-btn-${varName}`);
+    const state = _fileUploadState[varName];
+
+    if (!state || !state.files.length) {
+        if (emptyEl) emptyEl.classList.remove('d-none');
+        if (listEl) {
+            listEl.classList.add('d-none');
+            listEl.innerHTML = '';
+        }
+        if (clearBtn) clearBtn.disabled = true;
+        return;
+    }
+
+    if (emptyEl) emptyEl.classList.add('d-none');
+    if (listEl) {
+        listEl.classList.remove('d-none');
+        listEl.innerHTML = state.files.map(file => `
+            <div class="file-upload-chip">
+                <i class="bi bi-file-earmark-arrow-up"></i>
+                <span>${_esc(file.filename)}</span>
+                <span class="text-muted">${_humanSize(file.size || 0)}</span>
+            </div>
+        `).join('');
+    }
+    if (clearBtn) clearBtn.disabled = false;
+}
+
+async function uploadSelectedFiles() {
+    const input = document.getElementById('file-upload-input');
+    const files = Array.from(input.files || []);
+    const errorEl = document.getElementById('file-upload-error');
+    const submitBtn = document.getElementById('file-upload-submit-btn');
+    if (!_activeUploadFieldName) return;
+    if (!files.length) {
+        errorEl.textContent = 'Select one or more files to upload.';
+        errorEl.classList.remove('d-none');
+        return;
+    }
+
+    const fieldEl = _getFileFieldElement(_activeUploadFieldName);
+    const formData = new FormData();
+    files.forEach(file => formData.append('files', file));
+    const destinationDir = (fieldEl.dataset.destinationDir || '').trim();
+    if (fieldEl.dataset.uploadDestinationEnabled === 'true' && destinationDir) {
+        formData.append('destination_dir', destinationDir);
+    }
+    const expectedUploadDir = _resolveUploadDir(fieldEl);
+
+    errorEl.classList.add('d-none');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Uploading...';
+
+    try {
+        const resp = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/upload-files`, {
+            method: 'POST',
+            body: formData,
+        });
+        let result;
+
+        if (resp.status === 404) {
+            // Backward-compatible fallback for deployments that still expose /upload-file only.
+            result = await _uploadFilesViaLegacyEndpoint(PLAYBOOK_NAME, files, destinationDir);
+        } else {
+            result = await _readApiJsonResponse(resp, 'Upload');
+            if (!resp.ok) {
+                throw new Error(result.detail || 'Upload failed');
+            }
+        }
+
+        // Verify files are really written where expected before confirming success in UI.
+        const requestedCustomPath = fieldEl.dataset.uploadDestinationEnabled === 'true' && destinationDir;
+        if (requestedCustomPath) {
+            const expected = _normalizePathForCompare(expectedUploadDir);
+            const actual = _normalizePathForCompare(result.upload_dir);
+            if (!actual || !actual.startsWith(expected)) {
+                throw new Error(
+                    `Upload directory mismatch. Expected under: ${expectedUploadDir}, got: ${result.upload_dir || 'unknown'}`
+                );
+            }
+            const wrongFiles = (result.files || []).filter(f => {
+                const p = _normalizePathForCompare(f.path);
+                return !p.startsWith(expected + '/');
+            });
+            if (wrongFiles.length > 0) {
+                throw new Error(
+                    `Some files were not saved in requested destination (${expectedUploadDir}).`
+                );
+            }
+        }
+
+        const existing = _fileUploadState[_activeUploadFieldName]?.files || [];
+        const merged = [...existing];
+        result.files.forEach(file => {
+            const idx = merged.findIndex(existingFile => existingFile.filename === file.filename);
+            if (idx >= 0) {
+                merged[idx] = file;
+            } else {
+                merged.push(file);
+            }
+        });
+
+        _fileUploadState[_activeUploadFieldName] = {
+            uploadDir: result.upload_dir,
+            files: merged,
+        };
+
+        renderUploadedFiles(_activeUploadFieldName);
+        renderExistingUploadFiles(_activeUploadFieldName);
+        input.value = '';
+        renderSelectedUploadFiles();
+        showToast(`${result.files.length} file(s) uploaded to ${result.upload_dir}`, 'success');
+        bootstrap.Modal.getInstance(document.getElementById('fileUploadModal'))?.hide();
+    } catch (error) {
+        errorEl.textContent = error.message;
+        errorEl.classList.remove('d-none');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="bi bi-cloud-arrow-up me-1"></i>Upload';
+    }
+}
+
+function clearUploadedFiles(varName) {
+    delete _fileUploadState[varName];
+    renderUploadedFiles(varName);
+    if (_activeUploadFieldName === varName) {
+        renderExistingUploadFiles(varName);
+    }
+}
 
 // ============================================================================
 // Initialization
@@ -36,6 +481,8 @@ document.addEventListener('DOMContentLoaded', async function() {
     await loadInventoryInfo();
     await loadInventorySelectors();
     loadMergedVariables();
+    await loadGlobalUploadsConfig();
+    initFileUploadFields();
     updateTargetsPreview();
     loadInsights();
     initVaultFields();
@@ -121,7 +568,10 @@ async function loadAvailableTags() {
         if (availableTags.length === 0) {
             renderEmptyTagsList();
         } else {
-            renderTagChecklists();
+            const tagsSection = document.getElementById('tags-section');
+            if (tagsSection) tagsSection.style.display = 'block';
+            _renderTagPills();
+            syncTagSelectionState();
         }
     } catch (error) {
         console.warn('Failed to load tags:', error);
@@ -140,8 +590,10 @@ function renderEmptyTagsList() {
             <div class="text-muted" style="font-size: 0.75rem;">Add tags to your playbook tasks</div>
         </div>
     `;
-    document.getElementById('include-tags-checklist').innerHTML = emptyHtml;
-    document.getElementById('skip-tags-checklist').innerHTML = emptyHtml;
+    const includeChecklist = document.getElementById('include-tags-checklist');
+    const skipChecklist = document.getElementById('skip-tags-checklist');
+    if (includeChecklist) includeChecklist.innerHTML = emptyHtml;
+    if (skipChecklist) skipChecklist.innerHTML = emptyHtml;
 }
 
 /**
@@ -157,6 +609,7 @@ function renderTagChecklists() {
  */
 function renderTagChecklist(type) {
     const container = document.getElementById(`${type}-tags-checklist`);
+    if (!container) return;
     const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
     const otherTags = type === 'include' ? selectedSkipTags : selectedIncludeTags;
     
@@ -183,19 +636,25 @@ function renderTagChecklist(type) {
  * Handle tag checkbox change
  */
 function handleTagCheckboxChange(type, tag, checked) {
-    const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
-    
-    if (checked) {
-        tags.add(tag);
+    if (type === 'include') {
+        if (checked) {
+            _includeTags.add(tag);
+            _skipTags.delete(tag);
+        } else {
+            _includeTags.delete(tag);
+        }
     } else {
-        tags.delete(tag);
+        if (checked) {
+            _skipTags.add(tag);
+            _includeTags.delete(tag);
+        } else {
+            _skipTags.delete(tag);
+        }
     }
-    
-    updateTagCount(type);
-    updateHiddenTagInput(type);
-    
-    // Re-render both checklists to update disabled states
-    renderTagChecklists();
+
+    _renderTagPills();
+    syncTagSelectionState();
+    updateUploadVisibilityByIncludeTags();
 }
 
 /**
@@ -204,9 +663,8 @@ function handleTagCheckboxChange(type, tag, checked) {
 function updateTagCount(type) {
     const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
     const badge = document.getElementById(`${type}-tags-count`);
-    if (badge) {
-        badge.textContent = tags.size;
-    }
+    if (!badge) return;
+    badge.textContent = tags.size;
 }
 
 /**
@@ -214,7 +672,9 @@ function updateTagCount(type) {
  */
 function updateHiddenTagInput(type) {
     const tags = type === 'include' ? selectedIncludeTags : selectedSkipTags;
-    document.getElementById(`${type}-tags`).value = Array.from(tags).join(',');
+    const input = document.getElementById(`${type}-tags`);
+    if (!input) return;
+    input.value = Array.from(tags).join(',');
 }
 
 /**
@@ -474,7 +934,7 @@ function getFormVariables() {
     const inputs = form.querySelectorAll('input[name], select[name], textarea[name]');
     
     inputs.forEach(input => {
-        if (['check_mode', 'verbose'].includes(input.name)) return;
+        if (['check_mode', 'verbose', 'target_hosts'].includes(input.name)) return;
         
         if (input.type === 'checkbox') {
             variables[input.name] = input.checked;
@@ -482,6 +942,19 @@ function getFormVariables() {
             variables[input.name] = input.type === 'number' ? Number(input.value) : input.value;
         }
     });
+
+    document.querySelectorAll('.file-upload-field').forEach(fieldEl => {
+        const varName = fieldEl.dataset.varName;
+        const state = _fileUploadState[varName];
+        if (!state || !state.files.length) {
+            return;
+        }
+        variables[varName] = state.files.map(file => file.filename);
+        variables[`${varName}_paths`] = state.files.map(file => file.path);
+        variables[`${varName}_upload_dir`] = state.uploadDir;
+    });
+
+    delete variables.target_hosts;
     
     return variables;
 }
@@ -595,10 +1068,13 @@ function toggleInsightsBody() {
 }
 
 function _renderTagPills() {
-    const tags = (_insights && _insights.tags) ? _insights.tags : [];
+    const tags = (_insights && Array.isArray(_insights.tags) && _insights.tags.length)
+        ? _insights.tags
+        : availableTags;
     _renderContainer('include-tags-container', tags, 'include');
     _renderContainer('skip-tags-container',    tags, 'skip');
     _updateTagCount();
+    updateUploadVisibilityByIncludeTags();
 }
 
 function _renderContainer(containerId, tags, mode) {
@@ -623,6 +1099,7 @@ function toggleTag(tag, mode) {
         if (_skipTags.has(tag))    _skipTags.delete(tag);    else { _skipTags.add(tag);    _includeTags.delete(tag); }
     }
     _renderTagPills();
+    syncTagSelectionState();
 }
 
 function _updateTagCount() {
@@ -688,6 +1165,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
     // Hide rerun button while executing
     const rerunBtn = document.getElementById('rerun-btn');
     if (rerunBtn) rerunBtn.style.display = 'none';
+    const reloadBtn = document.getElementById('reload-page-btn');
+    if (reloadBtn) reloadBtn.style.display = 'none';
 
     try {
         enterExecutionMode();
@@ -733,6 +1212,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             updateStatus('pending_approval', '—');
             showToast('Execution queued — awaiting admin approval', 'warning');
             document.getElementById('console-footer').style.display = 'flex';
+            const reloadBtnPending = document.getElementById('reload-page-btn');
+            if (reloadBtnPending) reloadBtnPending.style.display = 'inline-flex';
             isExecuting = false;
             abortController = null;
             exitExecutionMode();
@@ -770,6 +1251,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
         // Show rerun button now that a run has completed
         const rerunBtnPost = document.getElementById('rerun-btn');
         if (rerunBtnPost) rerunBtnPost.style.display = 'inline-flex';
+        const reloadBtnPost = document.getElementById('reload-page-btn');
+        if (reloadBtnPost) reloadBtnPost.style.display = 'inline-flex';
 
         if (result.status === 'success') {
             showToast('Playbook executed successfully', 'success');
@@ -794,6 +1277,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
         // Show rerun even on error/cancel (same params may be worth retrying)
         const rerunBtnErr = document.getElementById('rerun-btn');
         if (rerunBtnErr) rerunBtnErr.style.display = 'inline-flex';
+        const reloadBtnErr = document.getElementById('reload-page-btn');
+        if (reloadBtnErr) reloadBtnErr.style.display = 'inline-flex';
     } finally {
         isExecuting = false;
         abortController = null;
@@ -848,6 +1333,8 @@ function enterExecutionMode() {
     if (consoleFooter) consoleFooter.style.display = 'flex';
     const stopBtn = document.getElementById('stop-btn');
     if (stopBtn) stopBtn.style.display = 'inline-flex';
+    const reloadBtn = document.getElementById('reload-page-btn');
+    if (reloadBtn) reloadBtn.style.display = 'none';
     
     // Expand console
     const consoleBody = document.getElementById('console-body');
@@ -921,12 +1408,18 @@ function clearOutput() {
     const footer = document.getElementById('console-footer');
     const toggleBtn = document.getElementById('toggle-form-btn');
     const rerunBtn  = document.getElementById('rerun-btn');
+    const reloadBtn = document.getElementById('reload-page-btn');
     if (content) { content.textContent = ''; content.style.display = 'none'; }
     if (placeholder) placeholder.style.display = 'flex';
     if (footer) footer.style.display = 'none';
     if (toggleBtn) toggleBtn.style.display = 'none';
     if (rerunBtn)  rerunBtn.style.display  = 'none';
+    if (reloadBtn) reloadBtn.style.display = 'none';
     clearGeneratedFilesBar();
+}
+
+function reloadPlaybookPage() {
+    window.location.reload();
 }
 
 /**
@@ -1517,6 +2010,17 @@ async function executePlaybook(event) {
         const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
         const tags      = _includeTags.size ? [..._includeTags] : null;
         const skipTags  = _skipTags.size    ? [..._skipTags]    : null;
+
+        // Validate required file upload fields before attempting execution
+        const requiredFileFields = document.querySelectorAll('.file-upload-field[data-required="true"]');
+        for (const fieldEl of requiredFileFields) {
+            const varName = fieldEl.dataset.varName;
+            const state = _fileUploadState[varName];
+            if (!state || !state.files.length) {
+                showToast(`Required file field "${varName}" has no uploaded files`, 'error');
+                return;
+            }
+        }
 
         // Resolve vault field references (type: vault) — fetch actual values before execution
         for (const key of Object.keys(variables)) {

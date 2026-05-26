@@ -6,11 +6,19 @@
 
 **Created:** {{date}}
 
+**Template Updated:** 2026-05-25
+
 ---
 
 ## Overview
 
 This playbook was generated from a template and is ready for customization. It includes all the necessary files and structure to get started quickly.
+
+### Latest Platform Updates
+
+- UI now supports componentized page templates and centralized theme variables.
+- Upload handling supports destination folder controls and include-tag-based visibility.
+- Schema Builder and Playbook execution UI are aligned with the new `pages/` and `components/` template structure.
 
 ---
 
@@ -230,4 +238,4 @@ Add debug tasks to inspect variables:
 
 ---
 
-**Last Updated:** {{date}}
+**Last Updated:** 2026-05-25

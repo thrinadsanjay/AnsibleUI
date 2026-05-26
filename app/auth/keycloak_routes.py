@@ -1,5 +1,7 @@
-"""
-Keycloak OAuth routes for SSO authentication.
+"""Generic OAuth/OIDC routes for SSO authentication.
+
+Implementation remains compatible with existing Keycloak integrations,
+but public endpoint naming is provider-agnostic (/auth/oauth/*).
 """
 
 import secrets
@@ -8,33 +10,36 @@ from fastapi import APIRouter, Request, HTTPException, Depends
 from fastapi.responses import RedirectResponse
 from datetime import datetime
 
-from .keycloak import get_keycloak_client, get_keycloak_config, KeycloakClient
+from .keycloak import get_oauth_client as get_keycloak_client, get_oauth_config as get_keycloak_config, OAuthClient as KeycloakClient
 from .utils import create_session_token
 from .models import User, Role, get_async_session
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 
-router = APIRouter(prefix="/auth/keycloak", tags=["keycloak"])
+router = APIRouter(prefix="/auth/oauth", tags=["oauth"])
+# Backward-compatible aliases for older clients still calling /auth/keycloak/*
+legacy_router = APIRouter(prefix="/auth/keycloak", tags=["oauth-legacy"])
 
 
 def require_keycloak_enabled():
-    """Dependency to check if Keycloak is enabled."""
+    """Dependency to check if OAuth/OIDC SSO is enabled."""
     config = get_keycloak_config()
     if not config.enabled:
-        raise HTTPException(status_code=400, detail="Keycloak authentication is not enabled")
+        raise HTTPException(status_code=400, detail="OAuth authentication is not enabled")
     return config
 
 
 @router.get("/login")
+@legacy_router.get("/login")
 async def keycloak_login(request: Request, config=Depends(require_keycloak_enabled)):
     """
-    Initiate Keycloak OAuth2 login flow.
-    Redirects to Keycloak authorization endpoint.
+    Initiate OAuth2 login flow.
+    Redirects to provider authorization endpoint.
     """
     client = get_keycloak_client()
     if not client:
-        raise HTTPException(status_code=500, detail="Keycloak client not configured")
+        raise HTTPException(status_code=500, detail="OAuth client not configured")
     
     # Generate state for CSRF protection
     state = secrets.token_urlsafe(32)
@@ -43,7 +48,7 @@ async def keycloak_login(request: Request, config=Depends(require_keycloak_enabl
     request.session["oauth_state"] = state
     
     # Build redirect URI
-    redirect_uri = str(request.url_for("keycloak_callback"))
+    redirect_uri = str(request.url_for("oauth_callback"))
     
     # Get authorization URL
     auth_url = await client.get_authorization_url(redirect_uri, state)
@@ -51,7 +56,8 @@ async def keycloak_login(request: Request, config=Depends(require_keycloak_enabl
     return RedirectResponse(url=auth_url)
 
 
-@router.get("/callback")
+@router.get("/callback", name="oauth_callback")
+@legacy_router.get("/callback")
 async def keycloak_callback(
     request: Request,
     code: Optional[str] = None,
@@ -60,7 +66,7 @@ async def keycloak_callback(
     error_description: Optional[str] = None
 ):
     """
-    Handle Keycloak OAuth2 callback.
+    Handle OAuth2 callback.
     Exchange authorization code for tokens and create session.
     """
     # Check for errors
@@ -90,13 +96,13 @@ async def keycloak_callback(
     client = get_keycloak_client()
     if not client:
         return RedirectResponse(
-            url="/login?error=Keycloak not configured",
+            url="/login?error=OAuth provider not configured",
             status_code=303
         )
     
     try:
         # Exchange code for tokens
-        redirect_uri = str(request.url_for("keycloak_callback"))
+        redirect_uri = str(request.url_for("oauth_callback"))
         tokens = await client.exchange_code(code, redirect_uri)
         
         # Get user info
@@ -116,7 +122,7 @@ async def keycloak_callback(
         
         # Store session info
         request.session["user"] = user.username
-        request.session["auth_provider"] = "keycloak"
+        request.session["auth_provider"] = "oauth"
         request.session["access_token"] = tokens["access_token"]
         request.session["refresh_token"] = tokens.get("refresh_token")
         request.session["id_token"] = tokens.get("id_token")
@@ -141,19 +147,20 @@ async def keycloak_callback(
 
 
 @router.get("/logout")
+@legacy_router.get("/logout")
 async def keycloak_logout(request: Request):
     """
-    Logout from Keycloak and local session.
+    Logout from OAuth provider and local session.
     """
     client = get_keycloak_client()
     
-    # Get refresh token for Keycloak logout
+    # Get refresh token for provider logout
     refresh_token = request.session.get("refresh_token")
     
     # Clear local session
     request.session.clear()
     
-    # Logout from Keycloak
+    # Logout from provider
     if client and refresh_token:
         try:
             await client.logout(refresh_token)
@@ -168,10 +175,9 @@ async def keycloak_logout(request: Request):
 
 
 @router.get("/config")
+@legacy_router.get("/config")
 async def get_keycloak_status():
-    """
-    Get current Keycloak configuration status.
-    """
+    """Get current OAuth configuration status."""
     config = get_keycloak_config()
     
     return {
@@ -183,21 +189,18 @@ async def get_keycloak_status():
 
 
 @router.post("/test")
+@legacy_router.post("/test")
 async def test_keycloak_connection(config=Depends(require_keycloak_enabled)):
-    """
-    Test connection to Keycloak server.
-    """
+    """Test connection to OAuth/OIDC provider."""
     client = get_keycloak_client()
     if not client:
-        return {"status": "error", "message": "Keycloak client not configured"}
+        return {"status": "error", "message": "OAuth client not configured"}
     
     return await client.test_connection()
 
 
 async def get_or_create_keycloak_user(userinfo: dict, tokens: dict) -> Optional[User]:
-    """
-    Get or create a local user record for a Keycloak user.
-    """
+    """Get or create a local user record for an OAuth user."""
     provider_user_id = userinfo.get("sub")
     username = userinfo.get("preferred_username") or userinfo.get("email")
     email = userinfo.get("email", "")
@@ -211,7 +214,7 @@ async def get_or_create_keycloak_user(userinfo: dict, tokens: dict) -> Optional[
             select(User)
             .options(selectinload(User.roles))
             .where(
-                User.auth_provider == "keycloak",
+                User.auth_provider.in_(["keycloak", "oauth"]),
                 User.provider_user_id == provider_user_id
             )
         )
@@ -230,18 +233,19 @@ async def get_or_create_keycloak_user(userinfo: dict, tokens: dict) -> Optional[
         existing_user = result.scalar_one_or_none()
         
         if existing_user:
-            if existing_user.auth_provider == "keycloak":
+            if existing_user.auth_provider in ("keycloak", "oauth"):
                 # Same provider, different provider_id - update it
                 existing_user.provider_user_id = provider_user_id
+                existing_user.auth_provider = "oauth"
                 existing_user.last_login = datetime.utcnow()
                 await session.commit()
                 return existing_user
             else:
                 # Different auth provider - append suffix to username
-                username = f"{username}_kc"
+                username = f"{username}_oauth"
         
         # Create new user
-        # Check Keycloak groups/roles for admin status
+        # Check provider groups/roles for admin status
         kc_roles = userinfo.get("groups", []) + userinfo.get("realm_access", {}).get("roles", [])
         is_admin = "admin" in kc_roles or "Admin" in kc_roles or "realm-admin" in kc_roles
         
@@ -254,7 +258,7 @@ async def get_or_create_keycloak_user(userinfo: dict, tokens: dict) -> Optional[
         user = User(
             username=username,
             email=email,
-            auth_provider="keycloak",
+            auth_provider="oauth",
             provider_user_id=provider_user_id,
             is_active=True,
             is_admin=is_admin

@@ -57,6 +57,11 @@
 
         <!-- Roles List View -->
         <div id="roles-list-view" style="display: none;">
+            <div id="roles-list-header" class="role-list-header d-none">
+                <div>Name & Summary</div>
+                <div>Metadata</div>
+                <div class="text-end">Updated & Actions</div>
+            </div>
             <div id="roles-list-body-view" class="roles-list-stack"></div>
         </div>
     </div>
@@ -276,8 +281,10 @@ function renderGridView(roles) {
 
 function renderListView(roles) {
     const container = document.getElementById('roles-list-body-view');
+    const header = document.getElementById('roles-list-header');
 
     if (!roles || roles.length === 0) {
+        if (header) header.classList.add('d-none');
         container.innerHTML = `
             <div class="card text-center py-5">
                 <div>
@@ -288,6 +295,8 @@ function renderListView(roles) {
         `;
         return;
     }
+
+    if (header) header.classList.remove('d-none');
 
     container.innerHTML = roles.map(role => {
         const varsCount = Number.isFinite(role.vars_count) ? role.vars_count : (role.has_variables ? 1 : 0);
@@ -457,8 +466,7 @@ async function createRole() {
         }
 
         bootstrap.Modal.getOrCreateInstance(document.getElementById('createRoleModal')).hide();
-        showToast('Role created successfully', 'success');
-        await refreshRolesList();
+        showSuccessAndReload('Role created successfully');
     } catch (error) {
         console.error('Error creating role:', error);
         showToast(error.message, 'error');
@@ -480,8 +488,7 @@ async function deleteRole(roleName) {
             throw new Error(error.detail || 'Failed to delete role');
         }
 
-        showToast('Role deleted successfully', 'success');
-        await loadRolesList();
+        showSuccessAndReload('Role deleted successfully');
     } catch (error) {
         console.error('Error deleting role:', error);
         showToast(error.message, 'error');
@@ -505,6 +512,21 @@ function showToast(message, type = 'info') {
     } else {
         alert(message);
     }
+}
+
+function showSuccessAndReload(message) {
+    if (typeof showActionDialog === 'function') {
+        showActionDialog({
+            title: 'Success',
+            message,
+            okText: 'OK',
+            onOk: () => window.location.reload()
+        });
+        return;
+    }
+
+    alert(message);
+    window.location.reload();
 }
 </script>
 
@@ -597,6 +619,22 @@ function showToast(message, type = 'info') {
     gap: 0.65rem;
 }
 
+.role-list-header {
+    display: grid;
+    grid-template-columns: minmax(260px, 1.2fr) minmax(220px, 1fr) minmax(220px, 0.95fr);
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #7b1d1d;
+    padding: 0.42rem 0.9rem;
+    margin-bottom: 0.35rem;
+    border-radius: 10px;
+    background: rgba(122, 28, 28, 0.10);
+    border: 1px solid rgba(122, 28, 28, 0.20);
+}
+
 .role-list-row {
     display: grid;
     grid-template-columns: 52px minmax(0, 1fr);
@@ -605,13 +643,13 @@ function showToast(message, type = 'info') {
     padding: 0.9rem 1rem;
     border-radius: 14px;
     border: 1px solid rgba(122, 28, 28, 0.11);
-    background: var(--bs-body-bg);
+    background: #ffffff;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
     transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
 }
 
 .role-list-row:nth-child(even) {
-    background: color-mix(in srgb, var(--bs-body-bg) 92%, var(--primary) 8%);
+    background: #fff7f7;
 }
 
 .role-list-row:hover {
@@ -621,7 +659,7 @@ function showToast(message, type = 'info') {
 }
 
 [data-theme="dark"] .role-list-row:nth-child(even) {
-    background: color-mix(in srgb, var(--bs-body-bg) 88%, #a63232 12%);
+    background: #2b1d1d;
 }
 
 [data-theme="dark"] .role-list-row:hover {
@@ -659,7 +697,7 @@ function showToast(message, type = 'info') {
 .role-list-name {
     display: inline-block;
     font-weight: 700;
-    color: var(--bs-emphasis-color);
+    color: #1d1f23;
     margin-bottom: 0.18rem;
     font-size: 0.98rem;
     line-height: 1.2;
@@ -671,7 +709,7 @@ function showToast(message, type = 'info') {
 
 .role-list-description {
     font-size: 0.82rem;
-    color: var(--bs-secondary-color);
+    color: #495057;
     line-height: 1.35;
     max-width: 100ch;
 }
@@ -688,7 +726,7 @@ function showToast(message, type = 'info') {
     display: inline-flex;
     align-items: center;
     font-size: 0.72rem;
-    color: var(--bs-secondary-color);
+    color: #5f0f0f;
     background: rgba(108, 117, 125, 0.10);
     border: 1px solid rgba(108, 117, 125, 0.16);
     border-radius: 999px;
@@ -743,7 +781,7 @@ function showToast(message, type = 'info') {
     padding: 0.24rem 0.55rem;
     border-radius: 999px;
     background: rgba(108, 117, 125, 0.10);
-    color: var(--bs-emphasis-color);
+    color: #2f3337;
     font-size: 0.72rem;
     font-weight: 500;
 }
@@ -804,6 +842,10 @@ function showToast(message, type = 'info') {
 }
 
 @media (max-width: 991px) {
+    .role-list-header {
+        display: none;
+    }
+
     .roles-toolbar-group {
         width: 100%;
         justify-content: flex-start;
@@ -837,6 +879,32 @@ function showToast(message, type = 'info') {
         width: 100%;
         justify-content: flex-start;
     }
+}
+
+[data-theme="dark"] .role-list-header {
+    color: #f5bcbc;
+    background: rgba(166, 54, 54, 0.18);
+    border-color: rgba(166, 54, 54, 0.33);
+}
+
+[data-theme="dark"] .role-list-row {
+    background: #1f1f1f;
+}
+
+[data-theme="dark"] .role-list-name {
+    color: #f5f7fa;
+}
+
+[data-theme="dark"] .role-list-description {
+    color: #c5ccd3;
+}
+
+[data-theme="dark"] .role-meta-pill {
+    color: #e5e7eb;
+}
+
+[data-theme="dark"] .role-updated-chip {
+    color: #f3d3d3;
 }
 </style>
 {% endblock %}
