@@ -3,13 +3,14 @@ Roles API endpoints.
 Handles role discovery and metadata retrieval.
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 import os
 import shutil
 import datetime
 import re
+import yaml
 
 from ..auth.middleware import get_current_user
 from ..core.licensing import require_feature
@@ -108,6 +109,41 @@ def _template_dir() -> str:
 def _roles_dir() -> str:
     """Return absolute path to roles directory from settings."""
     return str(get_settings().roles_path)
+
+
+def _roles_backup_dir() -> str:
+    """Return absolute path to .backup directory inside roles."""
+    return os.path.join(_roles_dir(), '.backup')
+
+
+def _role_schema_path(role_name: str) -> str:
+    """Return ui_schema.yml path for role."""
+    return os.path.join(_roles_dir(), role_name, 'ui_schema.yml')
+
+
+def _load_schema(schema_file: str) -> Dict[str, Any]:
+    if not os.path.isfile(schema_file):
+        return {}
+    with open(schema_file, 'r', encoding='utf-8') as f:
+        raw = yaml.safe_load(f.read())
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_schema(schema_file: str, schema: Dict[str, Any]) -> None:
+    with open(schema_file, 'w', encoding='utf-8') as f:
+        yaml.safe_dump(schema, f, sort_keys=False, allow_unicode=False)
+
+
+def _set_role_deleted_flag(role_name: str, is_deleted: bool) -> None:
+    role_dir = os.path.join(_roles_dir(), role_name)
+    if not os.path.isdir(role_dir):
+        raise HTTPException(status_code=404, detail="Role not found")
+
+    schema_file = _role_schema_path(role_name)
+    schema = _load_schema(schema_file)
+    schema['deleted'] = bool(is_deleted)
+    schema['is_deleted'] = bool(is_deleted)
+    _write_schema(schema_file, schema)
 
 
 def _render_template_file(template_path: str, context: dict) -> str:
@@ -237,6 +273,73 @@ async def refresh_roles(user: str = Depends(get_current_user)):
     
     scanner.refresh()
     return {"status": "success", "message": "Roles refreshed", "count": len(scanner.roles)}
+
+
+@router.get("/deleted")
+async def list_deleted_roles(user: str = Depends(get_current_user)):
+    """List roles hidden via ui_schema deleted flag."""
+    if scanner is None:
+        raise HTTPException(status_code=500, detail="Role scanner not initialized")
+
+    deleted = []
+    for role in scanner.roles.values():
+        if getattr(role, 'is_deleted', False):
+            deleted.append(role.name)
+    return sorted(deleted)
+
+
+@router.get("/backups")
+async def list_role_backups(user: str = Depends(get_current_user)):
+    """List all soft-deleted role backups from roles/.backup."""
+    backup_dir = _roles_backup_dir()
+    if not os.path.isdir(backup_dir):
+        return []
+    entries = sorted(os.listdir(backup_dir), reverse=True)
+    return [e for e in entries if os.path.isdir(os.path.join(backup_dir, e))]
+
+
+@router.post("/backups/{backup_name}/restore", dependencies=[Depends(require_feature("settings_backups"))])
+async def restore_role_backup(backup_name: str, user: str = Depends(get_current_user)):
+    """Restore a soft-deleted role from roles/.backup."""
+    backup_dir = _roles_backup_dir()
+    backup_path = os.path.join(backup_dir, backup_name)
+    if not os.path.isdir(backup_path):
+        raise HTTPException(status_code=404, detail="Role backup not found")
+
+    original_name = '_'.join(backup_name.split('_')[:-2]) if backup_name.count('_') >= 2 else backup_name
+    restore_path = os.path.join(_roles_dir(), original_name)
+    if os.path.exists(restore_path):
+        raise HTTPException(status_code=409, detail=f"Role '{original_name}' already exists. Rename or remove it first.")
+
+    shutil.move(backup_path, restore_path)
+    _set_role_deleted_flag(original_name, False)
+    if scanner:
+        scanner.refresh()
+    return {"message": f"Role restored to {restore_path}"}
+
+
+@router.post("/{role_name}/delete")
+async def soft_delete_role(role_name: str, user: str = Depends(get_current_user)):
+    """Soft delete role by marking deleted in role ui_schema.yml."""
+    _set_role_deleted_flag(role_name, True)
+    if scanner:
+        scanner.refresh()
+    return {"message": f"Role '{role_name}' hidden from UI"}
+
+
+@router.delete("/{role_name}")
+async def soft_delete_role_alias(role_name: str, user: str = Depends(get_current_user)):
+    """DELETE alias for role soft delete used by existing UI."""
+    return await soft_delete_role(role_name, user)
+
+
+@router.post("/{role_name}/restore")
+async def restore_deleted_role(role_name: str, user: str = Depends(get_current_user)):
+    """Restore ui-Deleted Role by clearing deleted marker in ui_schema.yml."""
+    _set_role_deleted_flag(role_name, False)
+    if scanner:
+        scanner.refresh()
+    return {"message": f"Role '{role_name}' restored in UI"}
 
 
 @router.get("/{role_name}", response_model=RoleDetail)

@@ -40,7 +40,7 @@
     <li class="nav-item">
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-backups"
               onclick="loadBackups()">
-        <i class="bi bi-archive me-1"></i>Playbook Backups
+        <i class="bi bi-archive me-1"></i>Backups
       </button>
     </li>
   </ul>
@@ -427,7 +427,7 @@
     <div class="tab-pane fade" id="tab-backups">
       <div class="card">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
-          <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Playbook Backups (Soft Deleted)</h5>
+          <h5 class="card-title mb-0"><i class="bi bi-archive me-2"></i>Recycle Bin</h5>
           <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
             <i class="bi bi-arrow-clockwise me-1"></i>Refresh
           </button>
@@ -435,9 +435,9 @@
         <div class="card-body p-0">
           <div class="table-responsive">
             <table class="table table-hover mb-0">
-              <thead class="table-light"><tr><th>Backup Name</th><th>Actions</th></tr></thead>
+              <thead class="table-light"><tr><th>Type</th><th>Name</th><th>Actions</th></tr></thead>
               <tbody id="backups-table-body">
-                <tr><td colspan="2" class="text-center py-3 text-muted">Loading…</td></tr>
+                <tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>
               </tbody>
             </table>
           </div>
@@ -1128,34 +1128,89 @@ function showNAlert(id, msg, type) {
 
 async function loadBackups() {
     const tbody = document.getElementById('backups-table-body');
-    tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">Loading…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">Loading...</td></tr>';
     try {
-        const backups = await fetch('/api/playbooks/backups').then(r => r.json());
-        if (!backups.length) {
-            tbody.innerHTML = '<tr><td colspan="2" class="text-center py-3 text-muted">No backups found.</td></tr>';
+    const fetchJson = async (url) => {
+      const response = await fetch(url);
+      const text = await response.text();
+      let payload = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch (e) {
+        const preview = (text || '').trim().slice(0, 120);
+        throw new Error(`Invalid JSON from ${url}: ${preview || 'empty response'}`);
+      }
+      if (!response.ok) {
+        const detail = payload && payload.detail ? payload.detail : `${response.status} ${response.statusText}`;
+        throw new Error(`${url}: ${detail}`);
+      }
+      return payload;
+    };
+
+        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles] = await Promise.all([
+      fetchJson('/api/playbooks/backups'),
+      fetchJson('/api/roles/backups'),
+      fetchJson('/api/playbooks/deleted'),
+      fetchJson('/api/roles/deleted'),
+        ]);
+
+        const rows = [];
+
+        playbookBackups.forEach(name => {
+            rows.push({ type: 'Playbook Backup', name, kind: 'playbook_backup' });
+        });
+
+        roleBackups.forEach(name => {
+            rows.push({ type: 'Role Backup', name, kind: 'role_backup' });
+        });
+
+        deletedPlaybooks.forEach(name => {
+            rows.push({ type: 'Deleted Playbook', name, kind: 'playbook_hidden' });
+        });
+
+        deletedRoles.forEach(name => {
+            rows.push({ type: 'Deleted Role', name, kind: 'role_hidden' });
+        });
+
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">No backups or hidden items found.</td></tr>';
             return;
         }
-        tbody.innerHTML = backups.map(b => `
+
+        tbody.innerHTML = rows.map(row => `
             <tr>
-              <td><i class="bi bi-archive me-2 text-muted"></i>${esc(b)}</td>
-              <td><button class="btn btn-sm btn-outline-success" onclick="restoreBackup('${esc(b)}')">
+              <td><span class="badge text-bg-light border">${esc(row.type)}</span></td>
+              <td><i class="bi bi-archive me-2 text-muted"></i>${esc(row.name)}</td>
+              <td><button class="btn btn-sm btn-outline-success" onclick="restoreBackupItem('${esc(row.kind)}', '${esc(row.name)}')">
                     <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
                   </button></td>
             </tr>`).join('');
-    } catch(e) { tbody.innerHTML = `<tr><td colspan="2" class="text-danger py-3">Error: ${e.message}</td></tr>`; }
+    } catch(e) { tbody.innerHTML = `<tr><td colspan="3" class="text-danger py-3">Error: ${e.message}</td></tr>`; }
 }
 
-async function restoreBackup(name) {
+async function restoreBackupItem(kind, name) {
   showConfirmDialog({
-    title: 'Restore Playbook Backup',
-    message: `Restore backup <strong>${esc(name)}</strong>?`,
+    title: 'Restore Item',
+    message: `Restore <strong>${esc(name)}</strong>?`,
     yesText: 'Yes, Restore',
     cancelText: 'Cancel',
     onYes: async () => {
       try {
-        const r = await fetch(`/api/playbooks/backups/${encodeURIComponent(name)}/restore`, { method:'POST' });
+        const endpointByKind = {
+          playbook_backup: `/api/playbooks/backups/${encodeURIComponent(name)}/restore`,
+          role_backup: `/api/roles/backups/${encodeURIComponent(name)}/restore`,
+          playbook_hidden: `/api/playbooks/${encodeURIComponent(name)}/restore`,
+          role_hidden: `/api/roles/${encodeURIComponent(name)}/restore`,
+        };
+        const endpoint = endpointByKind[kind];
+        if (!endpoint) {
+          showToast('Unknown backup item type', 'error');
+          return;
+        }
+
+        const r = await fetch(endpoint, { method:'POST' });
         if (r.ok) {
-          showActionDialog({ title: 'Backup Restored', message: 'Playbook backup restored successfully.', okText: 'OK' });
+          showActionDialog({ title: 'Restored', message: 'Item restored successfully.', okText: 'OK' });
           loadBackups();
         } else {
           const e = await r.json();
@@ -1169,7 +1224,12 @@ async function restoreBackup(name) {
 }
 
 function esc(s) {
-    return s == null ? '' : String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return s == null ? '' : String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
 }
 
 // ── Saved Connections ─────────────────────────────────────────────────────────

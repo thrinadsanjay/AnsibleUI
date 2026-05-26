@@ -79,19 +79,13 @@ async def list_apps(
     username: str = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """List all apps (filtered by user access if not admin)."""
-    user_apps = get_user_apps(username, db)
-    permissions = get_user_permissions(username, db)
-    
-    # Super admin or users with APPS_READ permission see all apps
-    if Permissions.ALL in permissions or Permissions.APPS_READ in permissions:
-        apps = db.query(App).all()
-    else:
-        # Regular users see only their accessible apps
-        apps = db.query(App).filter(App.name.in_(user_apps)).all()
-    
+    """List all active apps with global playbook assignments."""
     from sqlalchemy import select
     server_name = get_current_server_name()
+
+    # Applications and playbook-to-app mappings are global UI metadata,
+    # so every authenticated user should see the same catalog.
+    apps = db.query(App).filter(App.is_active == True).all()
 
     app_ids = [app.id for app in apps]
     assignments_by_app_id = {app_id: [] for app_id in app_ids}

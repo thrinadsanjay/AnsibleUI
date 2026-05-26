@@ -78,6 +78,7 @@ class Role:
     has_files: bool = False
     templates_count: int = 0
     files_count: int = 0
+    is_deleted: bool = False
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -96,7 +97,8 @@ class Role:
             "has_templates": self.has_templates,
             "has_files": self.has_files,
             "templates_count": self.templates_count,
-            "files_count": self.files_count
+            "files_count": self.files_count,
+            "is_deleted": self.is_deleted,
         }
 
 
@@ -222,6 +224,8 @@ class RoleScanner:
             name=role_dir.name,
             path=role_dir
         )
+
+        self._parse_ui_schema_local(role, role_dir)
         
         # Parse meta/main.yml for role metadata
         self._parse_meta_local(role, role_dir)
@@ -261,6 +265,8 @@ class RoleScanner:
             name=name,
             path=Path(role_path)  # Store remote path as Path for API compat
         )
+
+        self._parse_ui_schema_remote(role, role_path)
         
         # Parse meta/main.yml for role metadata
         self._parse_meta_remote(role, role_path)
@@ -289,6 +295,36 @@ class RoleScanner:
         role.has_files = role.files_count > 0
         
         return role
+
+    def _parse_ui_schema_local(self, role: Role, role_dir: Path) -> None:
+        """Parse optional ui_schema.yml for role-level UI metadata."""
+        schema_path = role_dir / "ui_schema.yml"
+        if not schema_path.exists():
+            return
+        try:
+            with open(schema_path, "r", encoding="utf-8") as f:
+                schema = yaml.safe_load(f)
+            if isinstance(schema, dict):
+                role.is_deleted = bool(schema.get("deleted") or schema.get("is_deleted"))
+        except Exception as e:
+            print(f"Error parsing ui_schema for role {role.name}: {e}")
+
+    def _parse_ui_schema_remote(self, role: Role, role_path: str) -> None:
+        """Parse optional remote ui_schema.yml for role-level UI metadata."""
+        schema_path = f"{role_path}/ui_schema.yml"
+        try:
+            if not self.remote_executor.remote_is_dir(role_path):
+                return
+            if "ui_schema.yml" not in self.remote_executor.remote_list_dir(role_path):
+                return
+            content = self.remote_executor.remote_read_file(schema_path)
+            if not content:
+                return
+            schema = yaml.safe_load(content)
+            if isinstance(schema, dict):
+                role.is_deleted = bool(schema.get("deleted") or schema.get("is_deleted"))
+        except Exception as e:
+            print(f"Error parsing remote ui_schema for role {role.name}: {e}")
     
     def _parse_meta_local(self, role: Role, role_dir: Path) -> None:
         """Parse the meta/main.yml file from local filesystem."""
@@ -582,6 +618,8 @@ class RoleScanner:
         """Convert all roles to a list of dictionaries for JSON serialization."""
         result = []
         for role in self.get_all_roles():
+            if role.is_deleted:
+                continue
             updated_at = None
             try:
                 if not self.is_remote and role.path.exists():

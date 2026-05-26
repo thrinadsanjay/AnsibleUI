@@ -3,7 +3,7 @@ Playbooks API endpoints.
 Handles playbook discovery and schema retrieval.
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Request, Body, UploadFile, File, Form
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
@@ -41,12 +41,49 @@ def _backup_dir() -> str:
     return os.path.join(_playbooks_dir(), '.backup')
 
 
+def _playbook_schema_path(playbook_name: str) -> str:
+    """Return ui_schema.yml path for a playbook."""
+    return os.path.join(_playbooks_dir(), playbook_name, 'ui_schema.yml')
+
+
+def _load_schema(schema_file: str) -> Dict[str, Any]:
+    """Load ui schema as a dictionary."""
+    if not os.path.isfile(schema_file):
+        return {}
+    with open(schema_file, 'r', encoding='utf-8') as f:
+        raw = yaml.safe_load(f.read())
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_schema(schema_file: str, schema: Dict[str, Any]) -> None:
+    """Persist ui schema dictionary to disk."""
+    with open(schema_file, 'w', encoding='utf-8') as f:
+        yaml.safe_dump(schema, f, sort_keys=False, allow_unicode=False)
+
+
+def _set_playbook_deleted_flag(playbook_name: str, is_deleted: bool) -> None:
+    """Set deleted/is_deleted marker in ui_schema.yml."""
+    pb_dir = os.path.join(_playbooks_dir(), playbook_name)
+    if not os.path.isdir(pb_dir):
+        raise HTTPException(status_code=404, detail="Playbook not found")
+
+    schema_file = _playbook_schema_path(playbook_name)
+    schema = _load_schema(schema_file)
+    schema['deleted'] = bool(is_deleted)
+    schema['is_deleted'] = bool(is_deleted)
+    if 'fields' not in schema:
+        schema['fields'] = []
+    _write_schema(schema_file, schema)
+
+
 class PlaybookSummary(BaseModel):
     """Playbook summary response model."""
     name: str
     description: Optional[str] = None
     has_schema: bool = False
     action_count: int = 0
+    schema_app_name: Optional[str] = None
+    schema_tags: List[str] = []
 
 
 class PlaybookField(BaseModel):
@@ -257,6 +294,20 @@ async def list_backups(user: str = Depends(get_current_user)):
     return [e for e in entries if os.path.isdir(os.path.join(backup_dir, e))]
 
 
+@router.get("/deleted")
+async def list_deleted_playbooks(user: str = Depends(get_current_user)):
+    """List playbooks hidden via ui_schema deleted flag."""
+    if scanner is None:
+        raise HTTPException(status_code=500, detail="Scanner not initialized")
+
+    deleted = []
+    for pb in scanner.playbooks.values():
+        if getattr(pb, 'is_deleted', False):
+            deleted.append(pb.name)
+
+    return sorted(deleted)
+
+
 @router.post("/backups/{backup_name}/restore", dependencies=[Depends(require_feature("settings_backups"))])
 async def restore_backup(backup_name: str, user: str = Depends(get_current_user)):
     """Restore a soft-deleted playbook from backup."""
@@ -270,6 +321,9 @@ async def restore_backup(backup_name: str, user: str = Depends(get_current_user)
     if os.path.exists(restore_path):
         raise HTTPException(status_code=409, detail=f"Playbook '{original_name}' already exists. Rename or delete it first.")
     shutil.move(backup_path, restore_path)
+    _set_playbook_deleted_flag(original_name, False)
+    if scanner:
+        scanner.refresh()
     return {"message": f"Restored to {restore_path}"}
 
 
@@ -1241,17 +1295,20 @@ def _detect_vault_usage(content: str) -> dict:
 
 @router.post("/{name}/delete", dependencies=[Depends(require_feature("playbook_delete"))])
 async def soft_delete_playbook(name: str, user: str = Depends(get_current_user)):
-    """Soft delete playbook by moving to .backup with timestamp."""
-    playbooks_dir = _playbooks_dir()
-    backup_dir    = _backup_dir()
-    pb_dir = os.path.join(playbooks_dir, name)
-    if not os.path.isdir(pb_dir):
-        raise HTTPException(status_code=404, detail="Playbook not found")
-    os.makedirs(backup_dir, exist_ok=True)
-    timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    backup_path = os.path.join(backup_dir, f"{name}_{timestamp}")
-    shutil.move(pb_dir, backup_path)
-    return {"message": f"Playbook moved to backup: {backup_path}"}
+    """Soft delete playbook by marking deleted in ui_schema.yml."""
+    _set_playbook_deleted_flag(name, True)
+    if scanner:
+        scanner.refresh()
+    return {"message": f"Playbook '{name}' hidden from UI"}
+
+
+@router.post("/{name}/restore", dependencies=[Depends(require_feature("playbook_delete"))])
+async def restore_deleted_playbook(name: str, user: str = Depends(get_current_user)):
+    """Restore a ui-Deleted Playbook by clearing deleted flag in ui_schema.yml."""
+    _set_playbook_deleted_flag(name, False)
+    if scanner:
+        scanner.refresh()
+    return {"message": f"Playbook '{name}' restored in UI"}
 
 
 # (Stub) Schedule endpoint - to be implemented in schedules.py

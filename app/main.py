@@ -599,6 +599,17 @@ async def vault_page(request: Request, user: str = Depends(get_current_user)):
     )
 
 
+@app.get("/profile", response_class=HTMLResponse)
+@app.get("/profile/", response_class=HTMLResponse)
+async def profile_page(request: Request, user: str = Depends(get_current_user)):
+    """Render the current user profile page."""
+    user_context = get_user_context(request)
+    return templates.TemplateResponse(
+        "pages/profile.html",
+        {"request": request, "user": user, "user_context": user_context, "active_page": "profile"}
+    )
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
@@ -616,10 +627,15 @@ async def health_check():
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc):
     """Handle 404 errors."""
+    current_user = getattr(request.state, "user", "")
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "error.html" if (APP_DIR / "templates" / "error.html").exists() else "pages/dashboard.html",
         {
             "request": request,
+            "user": current_user,
+            "user_context": user_context,
+            "active_page": "",
             "error": "Page not found",
             "status_code": 404
         },
@@ -630,10 +646,15 @@ async def not_found_handler(request: Request, exc):
 @app.exception_handler(500)
 async def server_error_handler(request: Request, exc):
     """Handle 500 errors."""
+    current_user = getattr(request.state, "user", "")
+    user_context = get_user_context(request)
     return templates.TemplateResponse(
         "error.html" if (APP_DIR / "templates" / "error.html").exists() else "pages/dashboard.html",
         {
             "request": request,
+            "user": current_user,
+            "user_context": user_context,
+            "active_page": "",
             "error": "Internal server error",
             "status_code": 500
         },

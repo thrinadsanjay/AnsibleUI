@@ -83,6 +83,7 @@ class Playbook:
     uploads_enabled: bool = False
     uploads_destination_dir: Optional[str] = None
     uploads_allowed_tags: List[str] = field(default_factory=list)
+    is_deleted: bool = False
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -98,6 +99,7 @@ class Playbook:
             "uploads_enabled": self.uploads_enabled,
             "uploads_destination_dir": self.uploads_destination_dir,
             "uploads_allowed_tags": self.uploads_allowed_tags,
+            "is_deleted": self.is_deleted,
         }
 
 
@@ -262,6 +264,10 @@ class PlaybookScanner:
         if not schema:
             return
 
+        # Soft-delete marker used to hide playbooks in UI without deleting content.
+        # Accept both "deleted" and "is_deleted" for compatibility.
+        playbook.is_deleted = bool(schema.get("deleted") or schema.get("is_deleted"))
+
         # Optional classification metadata for Option A mapping sync
         # Supported aliases in ui_schema.yml: application | app_name | app
         app_name = schema.get("application") or schema.get("app_name") or schema.get("app")
@@ -380,9 +386,12 @@ class PlaybookScanner:
                 "name": pb.name,
                 "description": pb.description,
                 "has_schema": len(pb.fields) > 0,
-                "action_count": len(pb.actions)
+                "action_count": len(pb.actions),
+                "schema_app_name": pb.schema_app_name,
+                "schema_tags": pb.schema_tags,
             }
             for pb in self.playbooks.values()
+            if not pb.is_deleted
         ]
     
     def get_playbook(self, name: str) -> Optional[Playbook]:

@@ -558,6 +558,52 @@
         </div>
     </div>
 </div>
+
+<!-- Edit App Modal -->
+<div class="modal fade" id="editAppModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Edit App</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editAppForm">
+                    <div class="mb-3">
+                        <label class="form-label">App Name</label>
+                        <input type="text" class="form-control" id="editAppName" disabled>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Display Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="editAppDisplayName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="editAppDescription" rows="3"></textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <label class="form-label">Icon (Bootstrap Icon)</label>
+                            <input type="text" class="form-control" id="editAppIcon" placeholder="bi-box">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Color</label>
+                            <input type="color" class="form-control" id="editAppColor" value="#7a1c1c">
+                        </div>
+                    </div>
+                    <div class="mt-3 form-check">
+                        <input class="form-check-input" type="checkbox" id="editAppActive" checked>
+                        <label class="form-check-label" for="editAppActive">App is active</label>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="updateApp()">Save Changes</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -567,6 +613,7 @@ let allGroups = [];
 let allRoles = [];
 let allApps = [];
 let allPermissions = [];
+let currentEditAppName = null;
 
 // Load all data on page load
 document.addEventListener('DOMContentLoaded', function() {
@@ -746,19 +793,44 @@ function renderApps(apps) {
     apps.forEach(app => {
         const col = document.createElement('div');
         col.className = 'col-md-6 col-lg-4';
+        const safeName = escapeHtml(app.name || '');
+        const safeDisplayName = escapeHtml(app.display_name || app.name || '');
+        const safeDescription = escapeHtml(app.description || 'No description');
+        const safeIcon = escapeHtml(app.icon || 'bi-app');
+        const appColor = app.color || '#7a1c1c';
+        const appStateBadge = app.is_active
+            ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Active</span>'
+            : '<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Inactive</span>';
+
         col.innerHTML = `
             <div class="card">
                 <div class="card-body">
-                    <div class="d-flex align-items-center mb-3">
-                        <div class="rounded p-2 me-3" style="background-color: ${app.color}20;">
-                            <i class="bi ${app.icon || 'bi-app'} fs-3" style="color: ${app.color};"></i>
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div class="d-flex align-items-center">
+                            <div class="rounded p-2 me-3" style="background-color: ${appColor}20;">
+                                <i class="bi ${safeIcon} fs-3" style="color: ${appColor};"></i>
+                            </div>
+                            <div>
+                                <h6 class="mb-0">${safeDisplayName}</h6>
+                                <small class="text-muted">${safeName}</small>
+                            </div>
                         </div>
-                        <div>
-                            <h6 class="mb-0">${app.display_name}</h6>
-                            <small class="text-muted">${app.name}</small>
-                        </div>
+                        ${appStateBadge}
                     </div>
-                    <p class="text-muted small mb-0">${app.description || 'No description'}</p>
+
+                    <p class="text-muted small mb-2">${safeDescription}</p>
+                    <div class="small text-muted mb-3">
+                        <i class="bi bi-journal-code me-1"></i>Playbooks: ${Number(app.playbook_count || 0)}
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-sm btn-outline-primary" onclick="showEditAppModal('${escapeJs(app.name)}')">
+                            <i class="bi bi-pencil-square me-1"></i>Edit
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteApp('${escapeJs(app.name)}')" ${app.name === 'default' ? 'disabled' : ''}>
+                            <i class="bi bi-trash me-1"></i>Delete
+                        </button>
+                    </div>
                 </div>
             </div>
         `;
@@ -1317,9 +1389,8 @@ async function createGroup() {
         const data = await response.json();
         
         if (response.ok) {
-            showAlert(data.message, 'success');
             bootstrap.Modal.getInstance(document.getElementById('createGroupModal')).hide();
-            loadGroups();
+            showSuccessAndReload(data.message || 'Group created successfully');
         } else {
             showAlert(data.detail || 'Failed to create group', 'danger');
         }
@@ -1367,9 +1438,8 @@ async function createRole() {
         const data = await response.json();
         
         if (response.ok) {
-            showAlert(data.message, 'success');
             bootstrap.Modal.getInstance(document.getElementById('createRoleModal')).hide();
-            loadRoles();
+            showSuccessAndReload(data.message || 'Role created successfully');
         } else {
             showAlert(data.detail || 'Failed to create role', 'danger');
         }
@@ -1407,9 +1477,8 @@ async function createApp() {
         const data = await response.json();
         
         if (response.ok) {
-            showAlert('App created successfully', 'success');
             bootstrap.Modal.getInstance(document.getElementById('createAppModal')).hide();
-            await loadApps();
+            showSuccessAndReload(data.message || 'App created successfully');
         } else {
             showAlert(data.detail || 'Failed to create app', 'danger');
         }
@@ -1423,6 +1492,94 @@ function showCreateAppModal() {
     const modal = new bootstrap.Modal(document.getElementById('createAppModal'));
     document.getElementById('createAppForm').reset();
     modal.show();
+}
+
+function showEditAppModal(appName) {
+    const app = allApps.find(a => a.name === appName);
+    if (!app) {
+        showAlert('App not found', 'warning');
+        return;
+    }
+
+    currentEditAppName = app.name;
+    document.getElementById('editAppName').value = app.name || '';
+    document.getElementById('editAppDisplayName').value = app.display_name || app.name || '';
+    document.getElementById('editAppDescription').value = app.description || '';
+    document.getElementById('editAppIcon').value = app.icon || 'bi-box';
+    document.getElementById('editAppColor').value = app.color || '#7a1c1c';
+    document.getElementById('editAppActive').checked = app.is_active !== false;
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editAppModal')).show();
+}
+
+async function updateApp() {
+    if (!currentEditAppName) {
+        showAlert('No app selected for edit', 'warning');
+        return;
+    }
+
+    const displayName = document.getElementById('editAppDisplayName').value.trim();
+    const description = document.getElementById('editAppDescription').value.trim();
+    const icon = document.getElementById('editAppIcon').value.trim();
+    const color = document.getElementById('editAppColor').value;
+    const isActive = document.getElementById('editAppActive').checked;
+
+    if (!displayName) {
+        showAlert('Display name is required', 'warning');
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/rbac/apps/${encodeURIComponent(currentEditAppName)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                display_name: displayName,
+                description: description || null,
+                icon: icon || 'bi-box',
+                color: color || '#7a1c1c',
+                is_active: isActive
+            })
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('editAppModal')).hide();
+            showSuccessAndReload(data.message || 'App updated successfully');
+        } else {
+            showAlert(data.detail || 'Failed to update app', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to update app:', error);
+        showAlert('Failed to update app', 'danger');
+    }
+}
+
+async function deleteApp(appName) {
+    if (appName === 'default') {
+        showAlert('Default app cannot be deleted', 'warning');
+        return;
+    }
+
+    if (!confirm(`Deactivate app "${appName}"?`)) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/rbac/apps/${encodeURIComponent(appName)}`, {
+            method: 'DELETE'
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            showSuccessAndReload(data.message || 'App deactivated successfully');
+        } else {
+            showAlert(data.detail || 'Failed to delete app', 'danger');
+        }
+    } catch (error) {
+        console.error('Failed to delete app:', error);
+        showAlert('Failed to delete app', 'danger');
+    }
 }
 
 // ===== Helper Functions =====
@@ -1480,6 +1637,34 @@ function filterUsers() {
         (u.email && u.email.toLowerCase().includes(query))
     );
     renderUsers(filtered);
+}
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeJs(value) {
+    return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function showSuccessAndReload(message) {
+    if (typeof showActionDialog === 'function') {
+        showActionDialog({
+            title: 'Success',
+            message,
+            okText: 'OK',
+            onOk: () => window.location.reload()
+        });
+        return;
+    }
+
+    alert(message);
+    window.location.reload();
 }
 
 // ===== User Management Functions =====

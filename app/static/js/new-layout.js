@@ -395,9 +395,11 @@ async function loadApplications() {
         const playbooksResponse = await fetch('/api/playbooks');
         const playbooks = await playbooksResponse.json();
 
-        // Hydrate app mapping from RBAC app assignments.
+        // Hydrate app mapping from RBAC app assignments (fallback path).
         const appByPlaybook = new Map();
+        const appByName = new Map();
         apps.forEach(app => {
+            appByName.set(app.name, app);
             const assignedPlaybooks = Array.isArray(app.playbooks) ? app.playbooks : [];
             assignedPlaybooks.forEach(playbookName => {
                 appByPlaybook.set(playbookName, {
@@ -409,6 +411,20 @@ async function loadApplications() {
         });
 
         playbooks.forEach(playbook => {
+            const schemaAppName = typeof playbook.schema_app_name === 'string'
+                ? playbook.schema_app_name.trim()
+                : '';
+
+            // Primary source: ui_schema.yml classification from playbook metadata.
+            if (schemaAppName) {
+                const knownApp = appByName.get(schemaAppName);
+                playbook.app_id = knownApp ? knownApp.id : null;
+                playbook.app_name = schemaAppName;
+                playbook.app_display_name = knownApp ? (knownApp.display_name || knownApp.name) : schemaAppName;
+                return;
+            }
+
+            // Fallback source: DB playbook assignment mapping.
             const assignment = appByPlaybook.get(playbook.name);
             if (assignment) {
                 playbook.app_id = assignment.id;
@@ -631,6 +647,11 @@ function renderGroupedPlaybooks(groups, container) {
                                          onclick="navigate(event, '/playbook/${encodeURIComponent(p.name)}')">
                                 <i class="bi bi-play-circle"></i>
                                 <span class="item-text">${p.name}</span>
+                                <button class="favorite-btn" 
+                                        onclick="deletePlaybookFromSidebar(event, '${p.name.replace(/'/g, "\\'")}')" 
+                                        title="Delete from UI">
+                                    <i class="bi bi-trash"></i>
+                                </button>
                                 <button class="favorite-btn ${isFavoritePlaybook(p.name) ? 'active' : ''}" 
                                         onclick="toggleFavorite(event, 'playbook', '${p.name}')" 
                                         title="Favorite">
@@ -939,7 +960,9 @@ async function showBulkClassifyModal() {
         const tagsMap = tagsPayload.tags || {};
 
         const appByPlaybook = new Map();
+        const appByName = new Map();
         apps.forEach(app => {
+            appByName.set(app.name, app.display_name || app.name);
             const assignedPlaybooks = Array.isArray(app.playbooks) ? app.playbooks : [];
             assignedPlaybooks.forEach(name => {
                 appByPlaybook.set(name, app.display_name || app.name);
@@ -962,7 +985,10 @@ async function showBulkClassifyModal() {
         } else {
             listEl.innerHTML = playbooks.map(pb => {
                 const name = String(pb.name || '');
-                const appLabel = appByPlaybook.get(name) || 'Uncategorized';
+                const schemaApp = typeof pb.schema_app_name === 'string' ? pb.schema_app_name.trim() : '';
+                const appLabel = schemaApp
+                    ? (appByName.get(schemaApp) || schemaApp)
+                    : (appByPlaybook.get(name) || 'Uncategorized');
                 const tags = Array.isArray(tagsMap[name]) ? tagsMap[name] : [];
                 const tagsText = tags.length ? tags.join(', ') : 'No custom tags';
                 const safeName = escapeText(name);
@@ -1306,6 +1332,54 @@ async function createPlaybook() {
         await loadApplications();
     } catch (error) {
         showError('create-playbook-error', error.message || 'Failed to create playbook');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function deletePlaybookFromSidebar(event, playbookName) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const confirmed = confirm(`Delete playbook "${playbookName}" from UI? This keeps files on disk and hides it from the UI.`);
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        showLoading('Deleting playbook from UI...');
+        const response = await fetch(`/api/playbooks/${encodeURIComponent(playbookName)}/delete`, {
+            method: 'POST'
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.detail || 'Failed to delete playbook');
+        }
+
+        const goHome = window.location.pathname === `/playbook/${encodeURIComponent(playbookName)}`;
+        const onOk = () => {
+            if (goHome) {
+                window.location.href = '/';
+            } else {
+                window.location.reload();
+            }
+        };
+
+        if (typeof showActionDialog === 'function') {
+            showActionDialog({
+                title: 'Success',
+                message: `Playbook <strong>${playbookName}</strong> deleted from UI successfully.`,
+                okText: 'OK',
+                onOk
+            });
+        } else {
+            alert(`Playbook ${playbookName} deleted from UI successfully.`);
+            onOk();
+        }
+    } catch (error) {
+        console.error('Error deleting playbook:', error);
+        showToast(error.message || 'Failed to delete playbook', 'error');
     } finally {
         hideLoading();
     }

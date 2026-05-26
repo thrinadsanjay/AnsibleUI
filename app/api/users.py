@@ -38,6 +38,12 @@ class UserPasswordChange(BaseModel):
     new_password: str
 
 
+class SelfPasswordResetRequest(BaseModel):
+    current_password: str
+    new_password: str
+    confirm_password: str
+
+
 class UserResponse(BaseModel):
     id: int
     username: str
@@ -151,6 +157,91 @@ async def list_users(
             page=page,
             page_size=page_size
         )
+
+
+@router.get("/current", response_model=UserResponse)
+async def get_current_user_profile(current_user: str = Depends(get_current_user)):
+    """
+    Get current user information (safe static route for profile page).
+    """
+    async with get_async_session() as session:
+        result = await session.execute(
+            select(User)
+            .options(selectinload(User.roles))
+            .where(User.username == current_user)
+        )
+        user = result.scalar_one_or_none()
+
+        if not user:
+            # User from session but not in DB (legacy admin user)
+            return UserResponse(
+                id=0,
+                username=current_user or "admin",
+                email="",
+                auth_provider="local",
+                is_admin=True,
+                is_active=True,
+                roles=["admin"],
+                created_at=datetime.utcnow(),
+                last_login=datetime.utcnow()
+            )
+
+        return UserResponse(
+            id=user.id,
+            username=user.username,
+            email=user.email,
+            auth_provider=user.auth_provider,
+            is_admin=user.is_admin,
+            is_active=user.is_active,
+            roles=[r.name for r in user.roles] if user.roles else [],
+            created_at=user.created_at,
+            last_login=user.last_login
+        )
+
+
+@router.post("/current/password")
+async def reset_current_user_password(
+    payload: SelfPasswordResetRequest,
+    current_user: str = Depends(get_current_user)
+):
+    """
+    Reset password for the currently logged-in user.
+    """
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="New password and confirmation do not match")
+
+    if len(payload.new_password) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters")
+
+    async with get_async_session() as session:
+        result = await session.execute(
+            select(User).where(User.username == current_user)
+        )
+        user = result.scalar_one_or_none()
+
+        if not user:
+            raise HTTPException(
+                status_code=404,
+                detail="Current user was not found in the local database"
+            )
+
+        if user.auth_provider != "local":
+            raise HTTPException(
+                status_code=400,
+                detail="Password can only be changed for local users"
+            )
+
+        if not user.password_hash:
+            raise HTTPException(status_code=400, detail="Current password is not configured")
+
+        if not bcrypt.checkpw(payload.current_password.encode(), user.password_hash.encode()):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+        user.password_hash = hash_password(payload.new_password)
+        user.updated_at = datetime.utcnow()
+        await session.commit()
+
+    return {"message": "Password updated successfully"}
 
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -327,7 +418,7 @@ async def update_user(
 @router.delete("/{user_id}")
 async def delete_user(
     user_id: int,
-    current_user: dict = Depends(require_admin)
+    current_user: str = Depends(require_admin)
 ):
     """
     Delete a user.
@@ -343,7 +434,7 @@ async def delete_user(
             raise HTTPException(status_code=404, detail="User not found")
         
         # Don't allow deleting yourself
-        if user.username == current_user.get("username"):
+        if user.username == current_user:
             raise HTTPException(status_code=400, detail="Cannot delete your own account")
         
         # OAuth-managed users should be deleted from the identity provider
@@ -414,7 +505,7 @@ async def list_roles(current_user: dict = Depends(require_admin)):
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_current_user_info(current_user: dict = Depends(get_current_user)):
+async def get_current_user_info(current_user: str = Depends(get_current_user)):
     """
     Get current user information.
     """
@@ -422,7 +513,7 @@ async def get_current_user_info(current_user: dict = Depends(get_current_user)):
         result = await session.execute(
             select(User)
             .options(selectinload(User.roles))
-            .where(User.username == current_user.get("username"))
+            .where(User.username == current_user)
         )
         user = result.scalar_one_or_none()
         
@@ -430,7 +521,7 @@ async def get_current_user_info(current_user: dict = Depends(get_current_user)):
             # User from session but not in DB (legacy admin user)
             return UserResponse(
                 id=0,
-                username=current_user.get("username", "admin"),
+                username=current_user or "admin",
                 email="",
                 auth_provider="local",
                 is_admin=True,

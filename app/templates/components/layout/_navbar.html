@@ -76,7 +76,7 @@
                     <i class="bi bi-person-circle"></i>
                 </div>
                 <div class="user-info d-none d-md-flex">
-                    <span class="user-name">{{ user }}</span>
+                    <span class="user-name">{{ user_context.username if user_context and user_context.username else (user if user else 'User') }}</span>
                     {% if user == 'guest' %}
                     <span class="user-role">Guest</span>
                     {% elif user_context and user_context.is_admin %}
@@ -94,7 +94,7 @@
                             <i class="bi bi-person-circle"></i>
                         </div>
                         <div>
-                            <div class="fw-semibold">{{ user }}</div>
+                            <div class="fw-semibold">{{ user_context.username if user_context and user_context.username else (user if user else 'User') }}</div>
                             <div class="text-muted small">
                                 {% if user_context and user_context.is_admin %}Administrator{% else %}User{% endif %}
                             </div>
