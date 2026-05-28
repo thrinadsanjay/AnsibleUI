@@ -64,7 +64,7 @@ services:
 
     volumes:
       # Mount points for Ansible UI data and configuration for Testing/Development only. Remove if deployed any any other machine
-      - ./app:/app/app
+      #- ./app:/app/app
 
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
       - ./ansible_data:/ansible_data
