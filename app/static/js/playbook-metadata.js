@@ -23,10 +23,7 @@ async function loadMetadata() {
         
         metadataData = await response.json();
         displayMetadata(metadataData);
-        
-        // Show metadata panel
-        document.getElementById('metadata-panel').style.display = '';
-        
+
     } catch (error) {
         console.error('Error loading metadata:', error);
     }
@@ -221,24 +218,6 @@ function displayMetadata(data) {
         vaultDiv.innerHTML = details.join(' ');
     } else {
         document.getElementById('meta-vault-section').style.display = 'none';
-    }
-}
-
-/**
- * Toggle metadata body visibility
- */
-function toggleMetadataBody() {
-    const body = document.getElementById('metadata-body');
-    const chevron = document.getElementById('metadata-chevron');
-    
-    if (body.style.display === 'none') {
-        body.style.display = '';
-        chevron.classList.remove('bi-chevron-down');
-        chevron.classList.add('bi-chevron-up');
-    } else {
-        body.style.display = 'none';
-        chevron.classList.remove('bi-chevron-up');
-        chevron.classList.add('bi-chevron-down');
     }
 }
 

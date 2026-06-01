@@ -54,6 +54,311 @@ input:checked + .toggle-slider:before {
 .inventory-indicator.master { background-color: var(--playbook-inventory-master-dot); }
 
 /* ============================================================================
+   Top Control Cards
+   ============================================================================ */
+.section-heading-group {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+}
+
+.section-heading-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    box-shadow: var(--shadow-sm);
+}
+
+.section-heading-icon.inventory-accent {
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0.16) 0%, rgba(59, 130, 246, 0.08) 100%);
+    color: #2563eb;
+}
+
+.section-heading-icon.ssh-accent {
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.16) 0%, rgba(16, 185, 129, 0.08) 100%);
+    color: #10b981;
+}
+
+.section-heading-icon.variables-accent {
+    background: linear-gradient(180deg, rgba(139, 92, 246, 0.16) 0%, rgba(168, 85, 247, 0.08) 100%);
+    color: #7c3aed;
+}
+
+.section-subtitle {
+    font-size: 0.88rem;
+    color: var(--text-muted);
+    margin-top: 0.15rem;
+}
+
+#inventory-section,
+#ssh-section {
+    overflow: visible;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+    height: auto;
+    min-height: 0;
+}
+
+#inventory-section.collapsed,
+#ssh-section.collapsed {
+    height: auto;
+}
+
+#inventory-section {
+    border-left: 4px solid #3b82f6;
+}
+
+#ssh-section {
+    border-left: 4px solid #10b981;
+}
+
+#variables-section {
+    border-left: 4px solid #8b5cf6;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+}
+
+.inventory-topline {
+    display: grid;
+    grid-template-columns: minmax(240px, 0.95fr) minmax(220px, 1.05fr);
+    gap: 1rem;
+    align-items: end;
+}
+
+.inventory-target-card,
+.inventory-preview-card {
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.98) 0%, rgba(242, 246, 252, 0.95) 100%);
+    border: 1px solid rgba(203, 213, 225, 0.6);
+    border-radius: 14px;
+    padding: 0.95rem 1rem;
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: center;
+    min-height: 52px;
+}
+
+.inventory-target-card .form-label,
+.inventory-preview-card .form-label,
+#inventory-section .section-body .form-label,
+#ssh-section .section-body .form-label {
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    color: var(--text-secondary);
+}
+
+.inventory-target-card .form-label,
+.inventory-preview-card .form-label {
+    margin: 0;
+}
+
+.inventory-target-select {
+    font-size: 0.92rem;
+    font-weight: 500;
+    min-height: 2.7rem;
+    border-radius: 12px;
+    border: 1px solid rgba(203, 213, 225, 0.85);
+    background-color: rgba(255, 255, 255, 0.92);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    padding-left: 0.95rem;
+    padding-right: 2.4rem;
+}
+
+.inventory-target-select:focus,
+#inventory-section .form-select:focus,
+#ssh-section .form-select:focus {
+    border-color: rgba(59, 130, 246, 0.55);
+    box-shadow: 0 0 0 0.2rem rgba(59, 130, 246, 0.12);
+}
+
+#inventory-section .form-select,
+#ssh-section .form-select,
+#ssh-section .form-control,
+#inventory-section .form-control {
+    font-size: 0.9rem;
+    border-radius: 12px;
+}
+
+#inventory-section .form-select-sm,
+#ssh-section .form-select-sm,
+#ssh-section .form-control-sm,
+#inventory-section .form-control-sm {
+    font-size: 0.84rem;
+}
+
+#inventory-section .section-body,
+#ssh-section .section-body {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+}
+
+#inventory-section.collapsed .section-body,
+#ssh-section.collapsed .section-body {
+    height: 0;
+    min-height: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    overflow: hidden;
+}
+
+#inventory-section,
+#ssh-section {
+    align-self: start;
+}
+
+#group-select-container,
+#hosts-select-container,
+#ssh-vault-panel,
+#ssh-manual-panel {
+    width: 100%;
+}
+
+.targets-preview.compact {
+    min-height: 52px;
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+}
+
+.ssh-intro {
+    max-width: 56ch;
+    min-height: 2.2rem;
+    margin-bottom: 0.7rem !important;
+}
+
+.targets-preview.compact {
+    min-height: auto;
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font-size: 0.92rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ssh-mode-card {
+    margin: 0;
+    cursor: pointer;
+}
+
+.ssh-mode-card input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ssh-mode-card-body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 42px;
+    padding: 0.45rem 0.85rem;
+    border-radius: 12px;
+    border: 1px solid rgba(203, 213, 225, 0.75);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-weight: 600;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s, background 0.2s;
+}
+
+.ssh-mode-card-body i {
+    font-size: 1.1rem;
+}
+
+.ssh-mode-card input:checked + .ssh-mode-card-body {
+    border-color: #10b981;
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0.04) 100%);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+}
+
+.ssh-mode-card:hover .ssh-mode-card-body {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.inventory-dynamic-area,
+.ssh-dynamic-area {
+    margin-top: 0.65rem;
+    min-height: auto;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 0.15rem;
+}
+
+.inventory-topline {
+    margin-bottom: 0;
+}
+
+#inventory-section .section-header,
+#ssh-section .section-header {
+    padding: 12px 16px;
+}
+
+#inventory-section .section-body,
+#ssh-section .section-body {
+    padding: 14px 16px;
+}
+
+#inventory-section .section-heading-icon,
+#ssh-section .section-heading-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    font-size: 1rem;
+}
+
+#inventory-section .section-header h6,
+#ssh-section .section-header h6 {
+    font-size: 0.92rem;
+}
+
+#inventory-section .section-subtitle,
+#ssh-section .section-subtitle {
+    font-size: 0.8rem;
+}
+
+.inventory-target-card,
+.inventory-preview-card {
+    padding: 0.55rem 0.75rem;
+    min-height: auto;
+}
+
+.inventory-target-select {
+    font-size: 0.88rem;
+    min-height: 2.45rem;
+}
+
+.targets-preview.compact {
+    min-height: 44px;
+    padding: 8px 10px;
+}
+
+.ssh-mode-card-body {
+    min-height: 48px;
+    padding: 0.7rem 0.8rem;
+    border-radius: 12px;
+    font-size: 0.92rem;
+}
+
+#ssh-section .btn,
+#ssh-section .form-select-sm,
+#inventory-section .form-select {
+    font-size: 0.84rem;
+}
+
+/* ============================================================================
    Selected Targets Preview
    ============================================================================ */
 .targets-preview {
@@ -147,32 +452,141 @@ input:checked + .toggle-slider:before {
    ============================================================================ */
 .variables-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
 }
-@media (max-width: 992px) { .variables-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 1400px) { .variables-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 992px) { .variables-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 768px) { .variables-grid { grid-template-columns: 1fr; } }
 
 .variable-field-card {
-    background: var(--playbook-field-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 12px;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
 .variable-field-card:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px var(--primary-muted);
+    border-color: rgba(139, 92, 246, 0.48);
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+}
+.variable-field-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 12px 26px rgba(15, 23, 42, 0.07);
 }
 .variable-field-card label {
-    font-size: 0.85rem;
-    font-weight: 500;
-    color: var(--text-secondary);
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-primary);
 }
+
+.variable-field-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.variable-field-card > label.form-label {
+    margin: 0 !important;
+}
+
+.variable-field-card > .form-control,
+.variable-field-card > .form-select,
+.variable-field-card > textarea,
+.variable-field-card > .variable-toggle-row,
+.variable-field-card > .vault-field,
+.variable-field-card > .file-upload-field {
+    grid-column: 2;
+}
+
+.variable-field-card > .form-text,
+.variable-field-card > small.form-text {
+    grid-column: 1 / -1;
+}
+
+.variable-field-card:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+.variable-toggle-label {
+    margin: 0;
+    font-size: 0.9rem !important;
+    font-weight: 500 !important;
+    color: var(--text-primary) !important;
+}
+
+#variables-section .section-header .btn-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    border: 1px solid rgba(203, 213, 225, 0.72);
+    background: rgba(255, 255, 255, 0.88);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+#variables-section .section-header .btn-icon:hover {
+    transform: translateY(-1px);
+    border-color: rgba(139, 92, 246, 0.35);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+#variables-section .form-control,
+#variables-section .form-select,
+#variables-section textarea {
+    border-radius: 12px;
+    font-size: 0.92rem;
+}
+
+#variables-section .form-text,
+#variables-section small.form-text {
+    color: var(--text-muted) !important;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    margin-top: 0.75rem;
+}
+
+[data-theme="dark"] .variable-field-card {
+    background: linear-gradient(180deg, rgba(21, 32, 43, 0.96) 0%, rgba(15, 23, 42, 0.94) 100%);
+    border-color: rgba(100, 116, 139, 0.34);
+}
+
+[data-theme="dark"] #variables-section .section-header .btn-icon {
+    background: rgba(15, 23, 42, 0.82);
+    border-color: rgba(100, 116, 139, 0.38);
+}
+
+.variable-field-card > label.form-label {
+    width: 120px;
+    min-width: 120px;
+    margin: 0 !important;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.variable-field-card .form-control,
+.variable-field-card .form-select {
+    flex: 1;
+    height: 38px;
+}
+
+
 
 /* ============================================================================
    Section Cards
    ============================================================================ */
+#playbook-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
 .section-card {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -181,6 +595,109 @@ input:checked + .toggle-slider:before {
     transition: all 0.3s ease;
     position: relative;
 }
+
+#inventory-section,
+#ssh-section {
+    margin-bottom: 0;
+}
+
+#inventory-section {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+#ssh-section {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+#variables-section,
+#tags-section,
+#options-section {
+    grid-column: 1 / -1;
+}
+
+#variables-section {
+    grid-row: 2;
+}
+
+#tags-section {
+    grid-row: 3;
+}
+
+#options-section {
+    grid-row: 4;
+}
+
+@media (max-width: 992px) {
+    #playbook-form {
+        grid-template-columns: 1fr;
+    }
+
+    .inventory-topline,
+    .ssh-mode-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .inventory-target-card,
+    .inventory-preview-card,
+    .variable-field-card {
+        grid-template-columns: 1fr;
+    }
+
+    .variable-field-card > .form-control,
+    .variable-field-card > .form-select,
+    .variable-field-card > textarea,
+    .variable-field-card > .variable-toggle-row,
+    .variable-field-card > .vault-field,
+    .variable-field-card > .file-upload-field,
+    .variable-field-card > .form-text,
+    .variable-field-card > small.form-text {
+        grid-column: auto;
+    }
+
+    #inventory-section,
+    #ssh-section,
+    #variables-section,
+    #tags-section,
+    #options-section {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    #inventory-section,
+    #ssh-section {
+        height: auto;
+    }
+
+    #inventory-section .section-body,
+    #ssh-section .section-body,
+    .inventory-dynamic-area,
+    .ssh-dynamic-area {
+        height: auto;
+        min-height: 0;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+[data-theme="dark"] .inventory-target-card,
+[data-theme="dark"] .inventory-preview-card {
+    background: linear-gradient(180deg, rgba(21, 32, 43, 0.96) 0%, rgba(15, 23, 42, 0.94) 100%);
+    border-color: rgba(100, 116, 139, 0.34);
+}
+
+[data-theme="dark"] .inventory-target-select {
+    background-color: rgba(15, 23, 42, 0.86);
+    border-color: rgba(100, 116, 139, 0.44);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+[data-theme="dark"] .ssh-mode-card-body {
+    border-color: rgba(100, 116, 139, 0.38);
+    background: rgba(15, 23, 42, 0.82);
+}
+
 #options-section {
     overflow: visible !important;
     z-index: 100;
@@ -718,3 +1235,4 @@ body.execution-mode .section-card:not(.console-section):hover { opacity: 1; }
     #schema-table select,
     #schema-table textarea { font-size: 0.75rem; }
 }
+/*  */

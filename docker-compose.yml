@@ -41,9 +41,11 @@
 
 services:
   ansible-ui:
-    # Use Docker Hub image (auto-built via CI/CD)
-    # Change 'latest' to specific version like 'v1.2.3' for production
-    image: ${DOCKERHUB_USERNAME:-automationbuilder}/ansible-orchestrator-ui:${ANSIBLE_UI_VERSION:-latest}
+    # Build locally so mounted source, templates, and static assets stay in sync.
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ansibleui:local
     container_name: ansible-ui
     restart: unless-stopped
     dns: 
@@ -51,6 +53,15 @@ services:
 
     ports:
       - "8088:8888"
+
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8888"
+      - --reload
 
     env_file:
       - .env
@@ -64,13 +75,11 @@ services:
 
     volumes:
       # Mount points for Ansible UI data and configuration for Testing/Development only. Remove if deployed any any other machine
-      #- ./app:/app/app
+      - ./app:/app/app
 
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
-      - ./ansible_data:/ansible_data
+      - ./Ansible_Data:/Ansible
 
-      # Playbook path inside container (used in local mode)
-      - ../Ansible_GIT_LAB:/app/ansible_data
       # SQLite database (users, execution history, schedules)
       # Using host directory for persistence across container rebuilds
       - ./data:/app/data

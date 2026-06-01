@@ -38,7 +38,7 @@
                 <button class="btn btn-outline-secondary btn-sm roles-action-btn" onclick="refreshRolesList()" title="Refresh roles">
                     <i class="bi bi-arrow-clockwise"></i>
                 </button>
-                <button class="btn btn-primary btn-sm roles-action-btn" onclick="showCreateRoleModal()" title="Create role">
+                <button class="btn btn-primary btn-sm roles-action-btn" onclick="showRolesPageCreateRoleModal()" title="Create role">
                     <i class="bi bi-plus-lg"></i>
                 </button>
             </div>
@@ -68,7 +68,7 @@
 </div>
 
 <!-- Create Role Modal -->
-<div class="modal fade" id="createRoleModal" tabindex="-1">
+<div class="modal fade" id="rolesPageCreateRoleModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
@@ -104,7 +104,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" onclick="createRole()">
+                <button type="button" class="btn btn-primary" onclick="createRoleFromRolesPage()">
                     <i class="bi bi-plus me-1"></i>Create Role
                 </button>
             </div>
@@ -437,13 +437,13 @@ async function refreshRolesList() {
     }
 }
 
-function showCreateRoleModal() {
+window.showRolesPageCreateRoleModal = function showRolesPageCreateRoleModal() {
     document.getElementById('new-role-name').value = '';
     document.getElementById('new-role-description').value = '';
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('createRoleModal')).show();
-}
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('rolesPageCreateRoleModal')).show();
+};
 
-async function createRole() {
+window.createRoleFromRolesPage = async function createRoleFromRolesPage() {
     const name = document.getElementById('new-role-name').value.trim();
     const description = document.getElementById('new-role-description').value.trim();
     const author = document.getElementById('new-role-author').value.trim();
@@ -465,13 +465,13 @@ async function createRole() {
             throw new Error(error.detail || 'Failed to create role');
         }
 
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('createRoleModal')).hide();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('rolesPageCreateRoleModal')).hide();
         showSuccessAndReload('Role created successfully');
     } catch (error) {
         console.error('Error creating role:', error);
         showToast(error.message, 'error');
     }
-}
+};
 
 async function deleteRole(roleName) {
     if (!confirm(`Are you sure you want to delete role "${roleName}"?`)) {

@@ -4,7 +4,7 @@ Handles playbook discovery and schema retrieval.
 """
 
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Depends, Request, Body, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, Depends, Request, Body, UploadFile, File, Form, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 import os
@@ -199,6 +199,176 @@ def _create_from_template(template_type: str, target_path: str, name: str, descr
                 f.write(content)
 
 
+_HIDDEN_PARTS = {'.backup', '.git'}
+_EDIT_BLOCKLIST = {'ui_schema.yml', 'ui_schema.yaml', 'ui_schema_syntax.yml'}
+
+
+def _playbook_root(name: str) -> pathlib.Path:
+    """Return the resolved root directory for one playbook."""
+    root = pathlib.Path(_playbooks_dir()) / name
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Playbook not found")
+    return root.resolve()
+
+
+def _is_visible_editor_path(relative_path: pathlib.Path) -> bool:
+    """Allow only visible non-schema files to be shown in the editor."""
+    parts = relative_path.parts
+    if not parts:
+        return False
+    if any(part.startswith('.') for part in parts):
+        return False
+    if any(part in _HIDDEN_PARTS for part in parts):
+        return False
+    if relative_path.name.lower() in _EDIT_BLOCKLIST:
+        return False
+    return True
+
+
+def _resolve_playbook_file_path(name: str, relative_file_path: str, *, allow_create: bool = False) -> pathlib.Path:
+    """Resolve and validate a relative playbook file path."""
+    return _resolve_playbook_editor_path(name, relative_file_path, allow_create=allow_create)
+
+
+class FileContentRequest(BaseModel):
+    """Request body for saving or creating a text file."""
+    path: str
+    content: str = ""
+
+
+class FileValidationRequest(BaseModel):
+    """Request body for validating one editable text file."""
+    path: str
+    content: str = ""
+
+
+class FilePathRequest(BaseModel):
+    """Request body for operations that target one editor path."""
+    path: str
+
+
+class FileRenameRequest(BaseModel):
+    """Request body for renaming an editor path."""
+    old_path: str
+    new_path: str
+
+
+def _normalize_visible_relative_path(relative_file_path: str) -> pathlib.Path:
+    """Normalize one relative editor path and reject hidden/schema targets."""
+    relative_text = (relative_file_path or "").strip().replace("\\", "/")
+    if not relative_text:
+        raise HTTPException(status_code=400, detail="File path is required")
+
+    relative_path = pathlib.Path(relative_text)
+    if relative_path.is_absolute() or ".." in relative_path.parts:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    if not _is_visible_editor_path(relative_path):
+        raise HTTPException(status_code=403, detail="This path is not available in the editor")
+
+    return relative_path
+
+
+def _resolve_playbook_editor_path(
+    name: str,
+    relative_file_path: str,
+    *,
+    allow_create: bool = False,
+    allow_directory: bool = False,
+    expect_directory: bool = False,
+) -> pathlib.Path:
+    """Resolve and validate a visible playbook editor path for a file or folder."""
+    relative_path = _normalize_visible_relative_path(relative_file_path)
+    root = _playbook_root(name)
+    target = (root / relative_path).resolve()
+
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid file path") from exc
+
+    if allow_create:
+        return target
+
+    if expect_directory:
+        if not target.is_dir():
+            raise HTTPException(status_code=404, detail="Folder not found")
+        return target
+
+    if allow_directory and target.is_dir():
+        return target
+
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return target
+
+
+def _list_editor_files(root: pathlib.Path) -> List[Dict[str, Any]]:
+    """List visible editable files under one playbook directory."""
+    files: List[Dict[str, Any]] = []
+    for item in sorted(root.rglob("*")):
+        if not item.is_file():
+            continue
+        rel_path = item.relative_to(root)
+        if not _is_visible_editor_path(rel_path):
+            continue
+        stat = item.stat()
+        files.append({
+            "path": str(rel_path).replace("\\", "/"),
+            "name": item.name,
+            "size": stat.st_size,
+            "modified_at": datetime.datetime.fromtimestamp(stat.st_mtime).isoformat(),
+        })
+    return files
+
+
+def _validate_text_file(relative_path: str, content: str) -> Dict[str, Any]:
+    """Validate text content based on file extension."""
+    suffix = pathlib.Path(relative_path).suffix.lower()
+
+    if suffix in {'.yml', '.yaml'}:
+        try:
+            yaml.safe_load(content or "")
+            return {"valid": True, "language": "yaml", "errors": []}
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, 'problem_mark', None)
+            line = getattr(mark, 'line', 0) + 1 if mark else 1
+            column = getattr(mark, 'column', 0) + 1 if mark else 1
+            return {
+                "valid": False,
+                "language": "yaml",
+                "errors": [{
+                    "message": str(exc),
+                    "line": line,
+                    "column": column,
+                    "end_line": line,
+                    "end_column": column + 1,
+                    "severity": "error",
+                }],
+            }
+
+    if suffix == '.json':
+        import json
+        try:
+            json.loads(content or "")
+            return {"valid": True, "language": "json", "errors": []}
+        except json.JSONDecodeError as exc:
+            return {
+                "valid": False,
+                "language": "json",
+                "errors": [{
+                    "message": exc.msg,
+                    "line": exc.lineno,
+                    "column": exc.colno,
+                    "end_line": exc.lineno,
+                    "end_column": exc.colno + 1,
+                    "severity": "error",
+                }],
+            }
+
+    return {"valid": True, "language": "text", "errors": []}
+
+
 @router.get("", response_model=List[PlaybookSummary])
 async def list_playbooks(user: str = Depends(get_current_user)):
     """
@@ -377,6 +547,126 @@ async def save_playbook_raw(name: str, body: str = Body(..., media_type='text/ya
     return {"message": "Playbook saved"}
 
 
+@router.get("/{name}/files")
+async def list_playbook_files(name: str, user: str = Depends(get_current_user)):
+    """List editable files for a playbook, excluding schema and hidden files."""
+    return {"files": _list_editor_files(_playbook_root(name))}
+
+
+@router.get("/{name}/files/content", response_class=PlainTextResponse)
+async def get_playbook_file_content(
+    name: str,
+    path: str = Query(..., description="Relative file path inside the playbook directory"),
+    user: str = Depends(get_current_user),
+):
+    """Read one editable playbook file as UTF-8 text."""
+    file_path = _resolve_playbook_file_path(name, path)
+    try:
+        return file_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="This file is not a UTF-8 text file") from exc
+
+
+@router.post("/{name}/files/content", dependencies=[Depends(require_feature("playbook_edit"))])
+async def save_playbook_file_content(
+    name: str,
+    payload: FileContentRequest,
+    user: str = Depends(get_current_user),
+):
+    """Create or update one editable playbook file as UTF-8 text."""
+    file_path = _resolve_playbook_file_path(name, payload.path, allow_create=True)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text(payload.content, encoding="utf-8")
+
+    if scanner:
+        scanner.refresh()
+
+    return {
+        "message": "File saved successfully",
+        "path": str(file_path.relative_to(_playbook_root(name))).replace("\\", "/"),
+    }
+
+
+@router.post("/{name}/files/validate")
+async def validate_playbook_file_content(
+    name: str,
+    payload: FileValidationRequest,
+    user: str = Depends(get_current_user),
+):
+    """Validate one editable playbook file without saving it."""
+    file_path = _resolve_playbook_file_path(name, payload.path, allow_create=True)
+    root = _playbook_root(name)
+    relative_path = str(file_path.relative_to(root)).replace("\\", "/")
+    return _validate_text_file(relative_path, payload.content)
+
+
+@router.post("/{name}/files/folder", dependencies=[Depends(require_feature("playbook_edit"))])
+async def create_playbook_folder(
+    name: str,
+    payload: FilePathRequest,
+    user: str = Depends(get_current_user),
+):
+    """Create one visible folder inside the playbook editor root."""
+    folder_path = _resolve_playbook_editor_path(name, payload.path, allow_create=True, expect_directory=True)
+    if folder_path.exists() and not folder_path.is_dir():
+        raise HTTPException(status_code=409, detail="A file already exists at this path")
+
+    folder_path.mkdir(parents=True, exist_ok=True)
+
+    if scanner:
+        scanner.refresh()
+
+    return {
+        "message": "Folder created successfully",
+        "path": str(folder_path.relative_to(_playbook_root(name))).replace("\\", "/"),
+    }
+
+
+@router.post("/{name}/files/rename", dependencies=[Depends(require_feature("playbook_edit"))])
+async def rename_playbook_path(
+    name: str,
+    payload: FileRenameRequest,
+    user: str = Depends(get_current_user),
+):
+    """Rename one visible file or folder inside a playbook."""
+    source_path = _resolve_playbook_editor_path(name, payload.old_path, allow_directory=True)
+    target_path = _resolve_playbook_editor_path(name, payload.new_path, allow_create=True)
+
+    if target_path.exists():
+        raise HTTPException(status_code=409, detail="A file or folder already exists at the new path")
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    source_path.rename(target_path)
+
+    if scanner:
+        scanner.refresh()
+
+    return {
+        "message": "Path renamed successfully",
+        "path": str(target_path.relative_to(_playbook_root(name))).replace("\\", "/"),
+    }
+
+
+@router.post("/{name}/files/delete", dependencies=[Depends(require_feature("playbook_edit"))])
+async def delete_playbook_path(
+    name: str,
+    payload: FilePathRequest,
+    user: str = Depends(get_current_user),
+):
+    """Delete one visible file or folder inside a playbook."""
+    target_path = _resolve_playbook_editor_path(name, payload.path, allow_directory=True)
+
+    if target_path.is_dir():
+        shutil.rmtree(target_path)
+    else:
+        target_path.unlink()
+
+    if scanner:
+        scanner.refresh()
+
+    return {"message": "Path deleted successfully"}
+
+
 @router.get("/{name}/variables")
 async def detect_playbook_variables(name: str, user: str = Depends(get_current_user)):
     """Scan playbook and extract all variables."""
@@ -461,8 +751,11 @@ async def get_ui_schema_parsed(name: str, user: str = Depends(get_current_user))
     uploads_destination_dir = None
     uploads_allowed_tags = []
     if os.path.isfile(schema_file):
-        with open(schema_file, 'r', encoding='utf-8') as f:
-            raw = yaml.safe_load(f.read()) or {}
+        try:
+            with open(schema_file, 'r', encoding='utf-8') as f:
+                raw = yaml.safe_load(f.read()) or {}
+        except yaml.YAMLError:
+            raw = {}
         uploads_cfg = raw.get('uploads') if isinstance(raw.get('uploads'), dict) else {}
         uploads_enabled = bool(raw.get('uploads_enabled', uploads_cfg.get('enabled', False)))
         uploads_destination_dir = raw.get('uploads_destination_dir') or uploads_cfg.get('destination_dir')
@@ -678,33 +971,37 @@ async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
         uploads_destination_dir = None
         uploads_allowed_tags = []
         if os.path.isfile(schema_file):
-            with open(schema_file, 'r', encoding='utf-8') as f:
-                existing_schema = yaml.safe_load(f.read()) or {}
-                uploads_cfg = existing_schema.get('uploads') if isinstance(existing_schema.get('uploads'), dict) else {}
-                uploads_enabled = bool(existing_schema.get('uploads_enabled', uploads_cfg.get('enabled', False)))
-                uploads_destination_dir = existing_schema.get('uploads_destination_dir') or uploads_cfg.get('destination_dir')
-                raw_upload_tags = existing_schema.get('uploads_allowed_tags', uploads_cfg.get('tags', []))
-                if isinstance(raw_upload_tags, list):
-                    uploads_allowed_tags = [str(t).strip() for t in raw_upload_tags if str(t).strip()]
-                elif isinstance(raw_upload_tags, str):
-                    uploads_allowed_tags = [t.strip() for t in raw_upload_tags.split(',') if t.strip()]
-                else:
-                    uploads_allowed_tags = []
-                # Index existing fields by name
-                for field in existing_schema.get('fields', []):
-                    if field.get('type') == 'file':
-                        uploads_enabled = True
-                        if not uploads_destination_dir:
-                            uploads_destination_dir = field.get('destination_dir')
-                        continue
-                    existing_vars[field.get('name')] = field
-                for field in existing_schema.get('advanced_fields', []):
-                    if field.get('type') == 'file':
-                        uploads_enabled = True
-                        if not uploads_destination_dir:
-                            uploads_destination_dir = field.get('destination_dir')
-                        continue
-                    existing_vars[field.get('name')] = field
+            try:
+                with open(schema_file, 'r', encoding='utf-8') as f:
+                    existing_schema = yaml.safe_load(f.read()) or {}
+            except yaml.YAMLError:
+                existing_schema = {}
+
+            uploads_cfg = existing_schema.get('uploads') if isinstance(existing_schema.get('uploads'), dict) else {}
+            uploads_enabled = bool(existing_schema.get('uploads_enabled', uploads_cfg.get('enabled', False)))
+            uploads_destination_dir = existing_schema.get('uploads_destination_dir') or uploads_cfg.get('destination_dir')
+            raw_upload_tags = existing_schema.get('uploads_allowed_tags', uploads_cfg.get('tags', []))
+            if isinstance(raw_upload_tags, list):
+                uploads_allowed_tags = [str(t).strip() for t in raw_upload_tags if str(t).strip()]
+            elif isinstance(raw_upload_tags, str):
+                uploads_allowed_tags = [t.strip() for t in raw_upload_tags.split(',') if t.strip()]
+            else:
+                uploads_allowed_tags = []
+            # Index existing fields by name
+            for field in existing_schema.get('fields', []):
+                if field.get('type') == 'file':
+                    uploads_enabled = True
+                    if not uploads_destination_dir:
+                        uploads_destination_dir = field.get('destination_dir')
+                    continue
+                existing_vars[field.get('name')] = field
+            for field in existing_schema.get('advanced_fields', []):
+                if field.get('type') == 'file':
+                    uploads_enabled = True
+                    if not uploads_destination_dir:
+                        uploads_destination_dir = field.get('destination_dir')
+                    continue
+                existing_vars[field.get('name')] = field
         
         # Build schema data with status and source
         schema_data = []

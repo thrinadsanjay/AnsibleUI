@@ -113,6 +113,11 @@
             {% endblock %}
             {% endset %}
             {% include "components/layout/_header.html" %}
+            {% if self.page_header()|trim %}
+            <div class="content-header page-header-panel">
+                {% block page_header %}{% endblock %}
+            </div>
+            {% endif %}
             
             <!-- Page Content -->
             <div class="content-body">

@@ -2,12 +2,19 @@
   <!-- Inventory Section -->
   <div class="section-card" id="inventory-section">
     <div class="section-header" onclick="toggleSection('inventory-section')">
-      <h6>
-        <i class="bi bi-server"></i>
-        <span>Inventory</span>
-        <span class="inventory-indicator local" id="inventory-dot"
-            data-tooltip="Using Playbook Inventory"></span>
-      </h6>
+      <div class="section-heading-group">
+        <div class="section-heading-icon inventory-accent">
+          <i class="bi bi-server"></i>
+        </div>
+        <div>
+          <h6>
+            <span>Inventory</span>
+            <span class="inventory-indicator local" id="inventory-dot"
+                data-tooltip="Using Playbook Inventory"></span>
+          </h6>
+          <div class="section-subtitle">Configure deployment targets</div>
+        </div>
+      </div>
       <div class="d-flex align-items-center gap-3">
         <div class="d-flex align-items-center gap-2" onclick="event.stopPropagation()">
           <span class="small text-muted">Master</span>
@@ -20,10 +27,10 @@
       </div>
     </div>
     <div class="section-body">
-      <div class="row g-3">
-        <div class="col-md-4">
+      <div class="inventory-topline">
+        <div class="inventory-target-card">
           <label class="form-label small fw-medium">Target Type</label>
-          <select class="form-select" id="target-type" onchange="toggleTargetSelection()">
+          <select class="form-select form-select-lg inventory-target-select" id="target-type" onchange="toggleTargetSelection()">
             <option value="all">All Hosts</option>
             <option value="localhost">Localhost</option>
             <option value="group">Host Group</option>
@@ -31,44 +38,222 @@
           </select>
         </div>
 
-        <div class="col-md-4" id="group-select-container" style="display: none;">
-          <label class="form-label small fw-medium">Select Group</label>
-          <select class="form-select" id="target-group" onchange="updateTargetsPreview()">
-            <option value="">Choose group...</option>
-          </select>
-        </div>
-
-        <div class="col-md-8" id="hosts-select-container" style="display: none;">
-          <label class="form-label small fw-medium">Select Hosts</label>
-          <div id="hosts-checkboxes" class="border rounded p-2"
-             style="max-height: 150px; overflow-y: auto; background: var(--bs-gray-50);">
-            <span class="text-muted small">Loading hosts...</span>
+        <div class="inventory-preview-card" id="targets-preview-container">
+          <label class="form-label small fw-medium text-muted">
+            <i class="bi bi-bullseye me-1"></i>Selected Targets
+          </label>
+          <div class="targets-preview compact" id="targets-preview">
+            <span class="text-muted small">All hosts will be targeted</span>
           </div>
         </div>
       </div>
 
-      <div class="mt-3" id="targets-preview-container">
-        <label class="form-label small fw-medium text-muted">
-          <i class="bi bi-bullseye me-1"></i>Selected Targets
-        </label>
-        <div class="targets-preview" id="targets-preview">
-          <span class="text-muted small">All hosts will be targeted</span>
+      <div class="inventory-dynamic-area">
+        <div class="row g-3 mt-1">
+          <div class="col-md-6" id="group-select-container" style="display: none;">
+            <label class="form-label small fw-medium">Select Group</label>
+            <select class="form-select" id="target-group" onchange="updateTargetsPreview()">
+              <option value="">Choose group...</option>
+            </select>
+          </div>
+
+          <div class="col-12" id="hosts-select-container" style="display: none;">
+            <label class="form-label small fw-medium">Select Hosts</label>
+            <div id="hosts-checkboxes" class="border rounded p-2"
+               style="max-height: 150px; overflow-y: auto; background: var(--bs-gray-50);">
+              <span class="text-muted small">Loading hosts...</span>
+            </div>
+          </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div class="section-card" id="ssh-section">
+    <div class="section-header" onclick="toggleSection('ssh-section')">
+      <div class="section-heading-group">
+        <div class="section-heading-icon ssh-accent">
+          <i class="bi bi-key"></i>
+        </div>
+        <div>
+          <h6>
+            <span>SSH Credentials</span>
+            <span class="badge bg-secondary rounded-pill d-none" id="ssh-active-badge">Active</span>
+          </h6>
+          <div class="section-subtitle">Secure runtime credential injection</div>
+        </div>
+      </div>
+      <i class="bi bi-chevron-down section-toggle"></i>
+    </div>
+    <div class="section-body">
+      <!-- <p class="text-muted small mb-3 ssh-intro">
+        Inject SSH credentials at runtime without hardcoding them in inventory.
+        Credentials are fetched from a vault and passed securely to ansible-playbook.
+      </p> -->
+
+      <div class="ssh-mode-grid mb-3">
+        <label class="ssh-mode-card">
+          <input class="form-check-input" type="radio" name="ssh-mode"
+               id="ssh-mode-none" value="none" checked
+               onchange="onSshModeChange()">
+          <span class="ssh-mode-card-body">
+            <i class="bi bi-record-circle"></i>
+            <span>None</span>
+          </span>
+        </label>
+        <label class="ssh-mode-card">
+          <input class="form-check-input" type="radio" name="ssh-mode"
+               id="ssh-mode-vault" value="vault"
+               onchange="onSshModeChange()">
+          <span class="ssh-mode-card-body">
+            <i class="bi bi-safe2"></i>
+            <span>Use Vault Credentials</span>
+          </span>
+        </label>
+        <label class="ssh-mode-card">
+          <input class="form-check-input" type="radio" name="ssh-mode"
+               id="ssh-mode-manual" value="manual"
+               onchange="onSshModeChange()">
+          <span class="ssh-mode-card-body">
+            <i class="bi bi-pencil"></i>
+            <span>Manual Input</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="ssh-dynamic-area">
+        <div id="ssh-vault-panel" style="display:none">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-medium">Vault</label>
+              <select class="form-select form-select-sm" id="ssh-vault-name"
+                  onchange="onSshVaultChange()">
+                <option value="">Select vault…</option>
+              </select>
+            </div>
+            <div class="col-md-4" id="ssh-test-col" style="display:none">
+              <label class="form-label small fw-medium">&nbsp;</label><br>
+              <button type="button" class="btn btn-sm btn-outline-info"
+                  onclick="testSshConnection()" id="ssh-test-btn">
+                <i class="bi bi-lightning me-1"></i>Test Connection
+              </button>
+            </div>
+          </div>
+
+          <div id="ssh-vault-fields" class="mt-3" style="display:none">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label small fw-medium">SSH User key</label>
+                <select class="form-select form-select-sm" id="ssh-user-key">
+                  <option value="">— not mapped —</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-medium">Auth Type</label>
+                <select class="form-select form-select-sm" id="ssh-auth-type"
+                    onchange="onSshAuthTypeChange()">
+                  <option value="password">Password</option>
+                  <option value="key">SSH Private Key</option>
+                </select>
+              </div>
+            </div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-4" id="ssh-pw-key-col">
+                <label class="form-label small fw-medium">SSH Password key</label>
+                <select class="form-select form-select-sm" id="ssh-password-key">
+                  <option value="">— not mapped —</option>
+                </select>
+              </div>
+              <div class="col-md-4 d-none" id="ssh-privkey-key-col">
+                <label class="form-label small fw-medium">SSH Private Key key</label>
+                <select class="form-select form-select-sm" id="ssh-privkey-key">
+                  <option value="">— not mapped —</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-medium">Become Password key
+                  <span class="text-muted fw-normal">(optional)</span>
+                </label>
+                <select class="form-select form-select-sm" id="ssh-become-key">
+                  <option value="">— not mapped —</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div id="ssh-status" class="mt-2"></div>
+        </div>
+
+        <div id="ssh-manual-panel" style="display:none">
+          <div class="row g-3">
+            <div class="col-md-3">
+              <label class="form-label small fw-medium">SSH User</label>
+              <input type="text" class="form-control form-control-sm"
+                   id="ssh-manual-user" placeholder="e.g. ansible" autocomplete="off">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-medium">Auth Type</label>
+              <select class="form-select form-select-sm" id="ssh-manual-auth"
+                  onchange="onSshManualAuthChange()">
+                <option value="password">Password</option>
+                <option value="key">Private Key</option>
+              </select>
+            </div>
+            <div class="col-md-6" id="ssh-manual-pw-col">
+              <label class="form-label small fw-medium">SSH Password</label>
+              <div class="input-group input-group-sm">
+                <input type="password" class="form-control" id="ssh-manual-password"
+                     autocomplete="new-password">
+                <button class="btn btn-outline-secondary" type="button"
+                    onclick="togglePwVis('ssh-manual-password', this)">
+                  <i class="bi bi-eye"></i>
+                </button>
+              </div>
+            </div>
+            <div class="col-md-6 d-none" id="ssh-manual-key-col">
+              <label class="form-label small fw-medium">Private Key (PEM)</label>
+              <textarea class="form-control form-control-sm font-monospace"
+                    id="ssh-manual-privkey" rows="3"
+                    placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-medium">Become Password
+                <span class="text-muted fw-normal">(optional)</span>
+              </label>
+              <div class="input-group input-group-sm">
+                <input type="password" class="form-control" id="ssh-manual-become"
+                     autocomplete="new-password">
+                <button class="btn btn-outline-secondary" type="button"
+                    onclick="togglePwVis('ssh-manual-become', this)">
+                  <i class="bi bi-eye"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
   </div>
 
   <!-- Variables Section -->
   <div class="section-card" id="variables-section">
     <div class="section-header" onclick="toggleSection('variables-section')">
-      <h6>
-        <i class="bi bi-sliders2"></i>
-        <span>Variables</span>
-      {% set visible_fields = playbook.fields | rejectattr('name', 'equalto', 'target_hosts') | list %}
-      {% if visible_fields %}
-      <span class="badge bg-secondary rounded-pill">{{ visible_fields|length }}</span>
-        {% endif %}
-      </h6>
+      <div class="section-heading-group">
+        <div class="section-heading-icon variables-accent">
+          <i class="bi bi-sliders2"></i>
+        </div>
+        <div>
+          <h6>
+            <span>Variables</span>
+          {% set visible_fields = playbook.fields | rejectattr('name', 'equalto', 'target_hosts') | list %}
+          {% if visible_fields %}
+          <span class="badge bg-secondary rounded-pill">{{ visible_fields|length }}</span>
+            {% endif %}
+          </h6>
+          <div class="section-subtitle">Define variables for this playbook run</div>
+        </div>
+      </div>
       <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-sm btn-icon"
             onclick="event.stopPropagation(); showSchemaBuilder()"
@@ -118,13 +303,15 @@
                {% if field.required %}required{% endif %}>
 
           {% elif field.type == 'checkbox' %}
-          <div class="form-check">
-            <input type="checkbox"
-                 class="form-check-input"
-                 id="var-{{ field.name }}"
-                 name="{{ field.name }}"
-                 {% if field.default %}checked{% endif %}>
-            <label class="form-check-label small" for="var-{{ field.name }}">
+          <div class="variable-toggle-row">
+            <label class="toggle-switch mb-0" for="var-{{ field.name }}">
+              <input type="checkbox"
+                   id="var-{{ field.name }}"
+                   name="{{ field.name }}"
+                   {% if field.default %}checked{% endif %}>
+              <span class="toggle-slider"></span>
+            </label>
+            <label class="form-check-label small variable-toggle-label" for="var-{{ field.name }}">
               Enable
             </label>
           </div>
@@ -259,13 +446,15 @@
                    {% if field.required %}required{% endif %}>
 
               {% elif field.type == 'checkbox' %}
-              <div class="form-check">
-                <input type="checkbox"
-                     class="form-check-input"
-                     id="var-{{ field.name }}"
-                     name="{{ field.name }}"
-                     {% if field.default %}checked{% endif %}>
-                <label class="form-check-label small" for="var-{{ field.name }}">
+              <div class="variable-toggle-row">
+                <label class="toggle-switch mb-0" for="var-{{ field.name }}">
+                  <input type="checkbox"
+                       id="var-{{ field.name }}"
+                       name="{{ field.name }}"
+                       {% if field.default %}checked{% endif %}>
+                  <span class="toggle-slider"></span>
+                </label>
+                <label class="form-check-label small variable-toggle-label" for="var-{{ field.name }}">
                   Enable
                 </label>
               </div>
@@ -364,159 +553,6 @@
         No custom variables defined. Add a <code>ui_schema.yml</code> to define form fields.
       </div>
       {% endif %}
-    </div>
-  </div>
-
-  <div class="section-card collapsed" id="ssh-section">
-    <div class="section-header" onclick="toggleSection('ssh-section')">
-      <h6>
-        <i class="bi bi-terminal-split"></i>
-        <span>SSH Credentials</span>
-        <span class="badge bg-secondary rounded-pill d-none" id="ssh-active-badge">Active</span>
-      </h6>
-      <i class="bi bi-chevron-down section-toggle"></i>
-    </div>
-    <div class="section-body">
-      <p class="text-muted small mb-3">
-        Inject SSH credentials at runtime without hardcoding them in inventory.
-        Credentials are fetched from a vault and passed securely to ansible-playbook.
-      </p>
-
-      <div class="d-flex gap-3 mb-3">
-        <div class="form-check">
-          <input class="form-check-input" type="radio" name="ssh-mode"
-               id="ssh-mode-none" value="none" checked
-               onchange="onSshModeChange()">
-          <label class="form-check-label small" for="ssh-mode-none">None</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="radio" name="ssh-mode"
-               id="ssh-mode-vault" value="vault"
-               onchange="onSshModeChange()">
-          <label class="form-check-label small" for="ssh-mode-vault">
-            <i class="bi bi-safe2 me-1"></i>Use Vault Credentials
-          </label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="radio" name="ssh-mode"
-               id="ssh-mode-manual" value="manual"
-               onchange="onSshModeChange()">
-          <label class="form-check-label small" for="ssh-mode-manual">
-            <i class="bi bi-pencil me-1"></i>Manual Input
-          </label>
-        </div>
-      </div>
-
-      <div id="ssh-vault-panel" style="display:none">
-        <div class="row g-3">
-          <div class="col-md-4">
-            <label class="form-label small fw-medium">Vault</label>
-            <select class="form-select form-select-sm" id="ssh-vault-name"
-                onchange="onSshVaultChange()">
-              <option value="">Select vault…</option>
-            </select>
-          </div>
-          <div class="col-md-4" id="ssh-test-col" style="display:none">
-            <label class="form-label small fw-medium">&nbsp;</label><br>
-            <button type="button" class="btn btn-sm btn-outline-info"
-                onclick="testSshConnection()" id="ssh-test-btn">
-              <i class="bi bi-lightning me-1"></i>Test Connection
-            </button>
-          </div>
-        </div>
-
-        <div id="ssh-vault-fields" class="mt-3" style="display:none">
-          <div class="row g-3">
-            <div class="col-md-4">
-              <label class="form-label small fw-medium">SSH User key</label>
-              <select class="form-select form-select-sm" id="ssh-user-key">
-                <option value="">— not mapped —</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label small fw-medium">Auth Type</label>
-              <select class="form-select form-select-sm" id="ssh-auth-type"
-                  onchange="onSshAuthTypeChange()">
-                <option value="password">Password</option>
-                <option value="key">SSH Private Key</option>
-              </select>
-            </div>
-          </div>
-          <div class="row g-3 mt-1">
-            <div class="col-md-4" id="ssh-pw-key-col">
-              <label class="form-label small fw-medium">SSH Password key</label>
-              <select class="form-select form-select-sm" id="ssh-password-key">
-                <option value="">— not mapped —</option>
-              </select>
-            </div>
-            <div class="col-md-4 d-none" id="ssh-privkey-key-col">
-              <label class="form-label small fw-medium">SSH Private Key key</label>
-              <select class="form-select form-select-sm" id="ssh-privkey-key">
-                <option value="">— not mapped —</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label small fw-medium">Become Password key
-                <span class="text-muted fw-normal">(optional)</span>
-              </label>
-              <select class="form-select form-select-sm" id="ssh-become-key">
-                <option value="">— not mapped —</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div id="ssh-status" class="mt-2"></div>
-      </div>
-
-      <div id="ssh-manual-panel" style="display:none">
-        <div class="row g-3">
-          <div class="col-md-3">
-            <label class="form-label small fw-medium">SSH User</label>
-            <input type="text" class="form-control form-control-sm"
-                 id="ssh-manual-user" placeholder="e.g. ansible" autocomplete="off">
-          </div>
-          <div class="col-md-3">
-            <label class="form-label small fw-medium">Auth Type</label>
-            <select class="form-select form-select-sm" id="ssh-manual-auth"
-                onchange="onSshManualAuthChange()">
-              <option value="password">Password</option>
-              <option value="key">Private Key</option>
-            </select>
-          </div>
-          <div class="col-md-6" id="ssh-manual-pw-col">
-            <label class="form-label small fw-medium">SSH Password</label>
-            <div class="input-group input-group-sm">
-              <input type="password" class="form-control" id="ssh-manual-password"
-                   autocomplete="new-password">
-              <button class="btn btn-outline-secondary" type="button"
-                  onclick="togglePwVis('ssh-manual-password', this)">
-                <i class="bi bi-eye"></i>
-              </button>
-            </div>
-          </div>
-          <div class="col-md-6 d-none" id="ssh-manual-key-col">
-            <label class="form-label small fw-medium">Private Key (PEM)</label>
-            <textarea class="form-control form-control-sm font-monospace"
-                  id="ssh-manual-privkey" rows="3"
-                  placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
-          </div>
-          <div class="col-md-3">
-            <label class="form-label small fw-medium">Become Password
-              <span class="text-muted fw-normal">(optional)</span>
-            </label>
-            <div class="input-group input-group-sm">
-              <input type="password" class="form-control" id="ssh-manual-become"
-                   autocomplete="new-password">
-              <button class="btn btn-outline-secondary" type="button"
-                  onclick="togglePwVis('ssh-manual-become', this)">
-                <i class="bi bi-eye"></i>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </div>
   </div>
 

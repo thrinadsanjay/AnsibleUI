@@ -2,7 +2,8 @@
 # Ansible UI — Multi-stage Docker Build
 # ============================================================
 # Stage 1: compile Python wheels
-FROM automationbuilder/ansibleui:base AS builder
+FROM automationbuilder/ansible-orchestrator-ui:base AS builder
+#FROM python:3.11.15 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -25,7 +26,8 @@ RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 # ============================================================
 # Stage 2: production image
 # ============================================================
-FROM automationbuilder/ansibleui:base
+FROM automationbuilder/ansible-orchestrator-ui:base
+#FROM python:3.11.15
 
 # Build arguments for CI/CD versioning
 ARG VERSION=2.0.0
@@ -48,7 +50,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     # Application defaults (all overridable via docker-compose env:)
     APP_NAME="Ansible Playbook Manager" \
     DEBUG=false \
-    SECRET_KEY="change-this-in-production" \
+    #SECRET_KEY="change-this-in-production" \
     BASE_PATH=/ansible_data \
     PLAYBOOKS_DIR=playbooks \
     ROLES_DIR=roles \
@@ -56,7 +58,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     GROUP_VARS_FILE=vars/group_vars.yml \
     SESSION_EXPIRE_MINUTES=60 \
     ANSIBLE_TIMEOUT=300 \
-    ANSIBLE_HOST_KEY_CHECKING=False \
+    #ANSIBLE_HOST_KEY_CHECKING=False \
     # SQLite database directory
     DB_DIR=/app/data
 

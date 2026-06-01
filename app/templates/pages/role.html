@@ -15,11 +15,35 @@
 </li>
 {% endblock %}
 
+{% block page_header %}
+<div class="d-flex align-items-center justify-content-between gap-3 flex-wrap w-100">
+    <div>
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <h4 class="mb-0">
+                <i class="bi bi-puzzle me-2"></i>{{ role.name }}
+            </h4>
+            <span class="badge bg-secondary bg-opacity-10 text-secondary">Role</span>
+        </div>
+        {% if role.description %}
+        <p class="text-muted mb-0 small">{{ role.description }}</p>
+        {% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2 page-action-group">
+        <button type="button" class="btn btn-sm btn-outline-secondary page-icon-btn" onclick="openRoleInfoDrawer()" title="Show Role Info" aria-label="Show Role Info">
+            <i class="bi bi-info-circle"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary page-icon-btn" onclick="openRoleFileEditor('tasks/main.yml')" title="Edit Files" aria-label="Edit Files">
+            <i class="bi bi-code-square"></i>
+        </button>
+    </div>
+</div>
+{% endblock %}
+
 {% block content %}
 <div class="container-fluid py-4">
     <div class="row">
         <!-- Role Overview -->
-        <div class="col-lg-4 mb-4">
+        <div class="col-lg-4 mb-4" id="role-overview-column">
             <div class="card">
                 <div class="card-header bg-white">
                     <h5 class="card-title mb-0">
@@ -251,7 +275,7 @@
                 </div>
                 <div class="card-body">
                     <p class="text-muted small mb-3">Include this role in your playbook:</p>
-                    <pre class="bg-dark text-light p-3 rounded mb-3"><code>- hosts: your_hosts
+                    <pre class="role-usage-code mb-3"><code>- hosts: your_hosts
   roles:
     - role: {{ role.name }}
       {% if role.variables %}{% for var in role.variables[:3] %}
@@ -262,6 +286,164 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="modal fade" id="roleCodeEditorModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title">
+                        <i class="bi bi-code-square me-2"></i>Edit Role Files
+                    </h5>
+                    <div class="small text-muted">Browse and edit all role files except internal schema files.</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-lg-4">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <input type="search" id="role-code-editor-search" class="form-control form-control-sm" placeholder="Search files...">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.roleCodeEditor?.refresh()">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.roleCodeEditor?.createNew()">
+                                <i class="bi bi-file-earmark-plus"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.roleCodeEditor?.createFolder()" title="Create Folder">
+                                <i class="bi bi-folder-plus"></i>
+                            </button>
+                        </div>
+                        <div id="role-code-editor-file-list" class="list-group small" style="max-height: 60vh; overflow-y: auto;"></div>
+                    </div>
+                    <div class="col-lg-8">
+                        <div class="d-flex align-items-center justify-content-between mb-2 gap-2 flex-wrap">
+                            <div class="fw-medium text-break" id="role-code-editor-current-path">Select a file</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.roleCodeEditor?.renameCurrent()" title="Rename Current File">
+                                    <i class="bi bi-pencil-square"></i>
+                                </button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="window.roleCodeEditor?.deleteCurrent()" title="Delete Current File">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                                <div class="small text-muted" id="role-code-editor-status">Ready</div>
+                            </div>
+                        </div>
+                        <div id="role-code-editor-tabs" class="d-flex align-items-center gap-2 flex-wrap mb-2"></div>
+                        <textarea id="role-code-editor-textarea" class="form-control font-monospace" style="min-height: 60vh;"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" id="role-code-editor-save-btn" onclick="window.roleCodeEditor?.save()">
+                    <i class="bi bi-save me-1"></i>Save File
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="offcanvas offcanvas-end" id="roleInfoDrawer" tabindex="-1" aria-labelledby="roleInfoDrawerLabel" style="width:min(720px, 92vw);">
+    <div class="offcanvas-header border-bottom">
+        <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-info-circle text-secondary"></i>
+            <h5 class="offcanvas-title mb-0" id="roleInfoDrawerLabel">Role Information</h5>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div class="card mb-3">
+            <div class="card-body">
+                <dl class="role-meta-list mb-0">
+                    {% if role.description %}
+                    <dt>Description</dt>
+                    <dd>{{ role.description }}</dd>
+                    {% endif %}
+
+                    {% if role.author %}
+                    <dt>Author</dt>
+                    <dd>{{ role.author }}</dd>
+                    {% endif %}
+
+                    {% if role.license %}
+                    <dt>License</dt>
+                    <dd>{{ role.license }}</dd>
+                    {% endif %}
+
+                    {% if role.min_ansible_version %}
+                    <dt>Min Ansible Version</dt>
+                    <dd>{{ role.min_ansible_version }}</dd>
+                    {% endif %}
+
+                    <dt>Path</dt>
+                    <dd><code class="small">{{ role.path }}</code></dd>
+                </dl>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6 class="mb-3">Role Structure</h6>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge bg-primary">
+                        <i class="bi bi-list-task me-1"></i>Tasks
+                    </span>
+                    {% if role.has_handlers %}
+                    <span class="badge bg-info">
+                        <i class="bi bi-bell me-1"></i>Handlers
+                    </span>
+                    {% endif %}
+                    {% if role.variables %}
+                    <span class="badge bg-success">
+                        <i class="bi bi-gear me-1"></i>Variables
+                    </span>
+                    {% endif %}
+                    {% if role.has_templates %}
+                    <span class="badge bg-warning text-dark">
+                        <i class="bi bi-file-earmark-code me-1"></i>Templates
+                    </span>
+                    {% endif %}
+                    {% if role.has_files %}
+                    <span class="badge bg-secondary">
+                        <i class="bi bi-file-earmark me-1"></i>Files
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if role.platforms %}
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6 class="mb-3"><i class="bi bi-ubuntu me-2"></i>Supported Platforms</h6>
+                <ul class="list-unstyled mb-0">
+                    {% for platform in role.platforms %}
+                    <li class="mb-2">
+                        <i class="bi bi-check-circle text-success me-2"></i>{{ platform }}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if role.dependencies %}
+        <div class="card">
+            <div class="card-body">
+                <h6 class="mb-3"><i class="bi bi-diagram-3 me-2"></i>Dependencies</h6>
+                <ul class="list-unstyled mb-0">
+                    {% for dep in role.dependencies %}
+                    <li class="mb-2">
+                        <i class="bi bi-link-45deg text-primary me-2"></i>{{ dep }}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -287,8 +469,51 @@
 pre code {
     font-size: 0.875rem;
 }
+
+.page-action-group {
+    margin-left: auto;
+    justify-content: flex-end;
+}
+
+.page-icon-btn {
+    width: 2.35rem;
+    height: 2.35rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 999px;
+}
+
+.role-usage-code {
+    margin: 0;
+    padding: 1rem 1.1rem;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%);
+    color: #142133;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    overflow-x: auto;
+}
+
+.role-usage-code code {
+    display: block;
+    color: inherit;
+    font-family: 'Fira Code', 'Consolas', 'Monaco', monospace;
+    font-size: 0.84rem;
+    line-height: 1.6;
+    white-space: pre;
+}
+
+[data-theme="dark"] .role-usage-code {
+    background: linear-gradient(180deg, #1b2432 0%, #111827 100%);
+    border-color: rgba(148, 163, 184, 0.22);
+    color: #e5edf7;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
 </style>
 
+<script src="{{ url_for('static', path='js/file-browser-editor.js') }}"></script>
 <script>
 function toggleAllVariables() {
     const rows = document.querySelectorAll('.variable-value');
@@ -311,6 +536,36 @@ function copyUsageExample() {
     }
     
     copyToClipboard(example);
+}
+
+window.roleCodeEditor = window.createCodeEditor({
+    entityLabel: 'role',
+    entityTitle: 'Role',
+    modalId: 'roleCodeEditorModal',
+    fileListId: 'role-code-editor-file-list',
+    editorId: 'role-code-editor-textarea',
+    currentPathId: 'role-code-editor-current-path',
+    statusId: 'role-code-editor-status',
+    saveButtonId: 'role-code-editor-save-btn',
+    searchId: 'role-code-editor-search',
+    tabsId: 'role-code-editor-tabs',
+    listEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files`,
+    contentEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files/content`,
+    validateEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files/validate`,
+    createFolderEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files/folder`,
+    renameEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files/rename`,
+    deleteEndpoint: `/api/roles/${encodeURIComponent({{ role.name | tojson }})}/files/delete`,
+    defaultNewFile: 'tasks/new_file.yml'
+});
+
+function openRoleFileEditor(path = 'tasks/main.yml') {
+    window.roleCodeEditor?.open(path);
+}
+
+function openRoleInfoDrawer() {
+    const drawer = document.getElementById('roleInfoDrawer');
+    if (!drawer) return;
+    bootstrap.Offcanvas.getOrCreateInstance(drawer).show();
 }
 </script>
 {% endblock %}

@@ -2069,72 +2069,10 @@ async function executePlaybook(event) {
 // YAML Editor Functions
 // ============================================================================
 
-/**
- * Show the YAML editor modal and load current playbook content
- */
 async function showEditYAMLModal() {
-    const modal = new bootstrap.Modal(document.getElementById('editYAMLModal'));
-    const editor = document.getElementById('yaml-editor');
-    const errorDiv = document.getElementById('yaml-error');
-    
-    errorDiv.classList.add('d-none');
-    
-    try {
-        // Load current YAML content
-        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/raw`);
-        if (!response.ok) {
-            throw new Error('Failed to load playbook YAML');
-        }
-        
-        const yamlContent = await response.text();
-        editor.value = yamlContent;
-        
-        modal.show();
-    } catch (error) {
-        errorDiv.textContent = `Error loading YAML: ${error.message}`;
-        errorDiv.classList.remove('d-none');
+    if (!window.playbookCodeEditor) {
+        showToast('File editor is not available on this page', 'error');
+        return;
     }
-}
-
-/**
- * Save the edited YAML content
- */
-async function savePlaybookYAML() {
-    const editor = document.getElementById('yaml-editor');
-    const errorDiv = document.getElementById('yaml-error');
-    
-    errorDiv.classList.add('d-none');
-    
-    try {
-        const yamlContent = editor.value;
-        
-        // Save YAML
-        const response = await fetch(`/api/playbooks/${encodeURIComponent(PLAYBOOK_NAME)}/raw`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'text/yaml'
-            },
-            body: yamlContent
-        });
-        
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.detail || 'Failed to save playbook');
-        }
-        
-        // Close modal
-        bootstrap.Modal.getInstance(document.getElementById('editYAMLModal')).hide();
-        
-        // Show success message
-        showToast('Playbook YAML saved successfully', 'success');
-        
-        // Optionally reload page to reflect changes
-        setTimeout(() => {
-            location.reload();
-        }, 1000);
-        
-    } catch (error) {
-        errorDiv.textContent = error.message;
-        errorDiv.classList.remove('d-none');
-    }
+    await window.playbookCodeEditor.open('main.yml');
 }

@@ -844,32 +844,43 @@ async function saveSchema() {
         const basicFields = activeFields.filter(f => !f.advanced).map(cleanField);
         const advancedFields = activeFields.filter(f => f.advanced).map(cleanField);
         
-        // Build YAML content manually
+        // Build YAML content manually with valid empty-list formatting.
         let yamlContent = `---
 # UI Schema for ${PLAYBOOK_NAME}
 # Auto-generated and managed by Schema Builder
 # Last updated: ${new Date().toLocaleString()}
 
 uploads_enabled: ${schemaUploadsEnabled ? 'true' : 'false'}
-${schemaUploadsDestinationDir ? `uploads_destination_dir: "${escapeYaml(schemaUploadsDestinationDir)}"\n` : ''}
-${schemaUploadsAllowedTags.length ? `uploads_allowed_tags:\n${schemaUploadsAllowedTags.map(t => `  - "${escapeYaml(t)}"`).join('\n')}\n` : (schemaUploadsEnabled ? 'uploads_allowed_tags: []\n' : '')}
-
-fields:
 `;
-        
+
+        if (schemaUploadsDestinationDir) {
+            yamlContent += `uploads_destination_dir: "${escapeYaml(schemaUploadsDestinationDir)}"\n`;
+        }
+
+        if (schemaUploadsAllowedTags.length) {
+            yamlContent += 'uploads_allowed_tags:\n';
+            schemaUploadsAllowedTags.forEach(tag => {
+                yamlContent += `  - "${escapeYaml(tag)}"\n`;
+            });
+        } else if (schemaUploadsEnabled) {
+            yamlContent += 'uploads_allowed_tags: []\n';
+        }
+
+        yamlContent += '\nfields:';
         if (basicFields.length === 0) {
-            yamlContent += '  []\n';
+            yamlContent += ' []\n';
         } else {
+            yamlContent += '\n';
             basicFields.forEach(field => {
                 yamlContent += fieldToYaml(field);
             });
         }
-        
-        yamlContent += '\nadvanced_fields:\n';
-        
+
+        yamlContent += '\nadvanced_fields:';
         if (advancedFields.length === 0) {
-            yamlContent += '  []\n';
+            yamlContent += ' []\n';
         } else {
+            yamlContent += '\n';
             advancedFields.forEach(field => {
                 yamlContent += fieldToYaml(field);
             });
