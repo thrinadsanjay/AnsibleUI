@@ -75,6 +75,7 @@ class RemoteExecutor:
         self.remote_base_path = remote_base_path
         self.timeout = timeout
         self.executions: Dict[str, ExecutionResult] = {}
+        self._running_executions: set[str] = set()
         
         # Configurable paths (relative to base)
         self.playbooks_dir = playbooks_dir
@@ -235,6 +236,7 @@ class RemoteExecutor:
         self,
         playbook_name: str,
         playbook_file: str = "main.yml",
+        execution_id: Optional[str] = None,
         hosts: Optional[List[str]] = None,
         group: Optional[str] = None,
         extra_vars: Optional[Dict[str, Any]] = None,
@@ -248,7 +250,7 @@ class RemoteExecutor:
         """
         Execute an Ansible playbook on the remote server.
         """
-        execution_id = str(uuid.uuid4())[:8]
+        execution_id = execution_id or str(uuid.uuid4())[:8]
         
         result = ExecutionResult(
             execution_id=execution_id,
@@ -259,6 +261,7 @@ class RemoteExecutor:
             extra_vars=extra_vars or {}
         )
         self.executions[execution_id] = result
+        self._running_executions.add(execution_id)
         
         # Build command
         cmd = self._build_remote_command(
@@ -277,17 +280,40 @@ class RemoteExecutor:
         print(f"[RemoteExecutor] Executing: {cmd}")
         
         try:
-            # Run in thread pool to avoid blocking
+            client = self._get_client()
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=self.timeout)
+            channel = stdout.channel
             loop = asyncio.get_event_loop()
-            stdout, stderr, return_code = await loop.run_in_executor(
-                None, self._execute_remote_command, cmd
-            )
-            
-            result.stdout = stdout
-            result.stderr = stderr
-            result.return_code = return_code
+            started = loop.time()
+
+            while True:
+                while channel.recv_ready():
+                    data = channel.recv(4096)
+                    if not data:
+                        break
+                    result.stdout += data.decode("utf-8", errors="replace")
+
+                while channel.recv_stderr_ready():
+                    data = channel.recv_stderr(4096)
+                    if not data:
+                        break
+                    result.stderr += data.decode("utf-8", errors="replace")
+
+                if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
+                    break
+
+                if self.timeout and (loop.time() - started) > self.timeout:
+                    try:
+                        channel.close()
+                    except Exception:
+                        pass
+                    raise TimeoutError(f"Remote execution timed out after {self.timeout} seconds")
+
+                await asyncio.sleep(0.2)
+
+            result.return_code = channel.recv_exit_status()
             result.status = (
-                ExecutionStatus.SUCCESS if return_code == 0
+                ExecutionStatus.SUCCESS if result.return_code == 0
                 else ExecutionStatus.FAILED
             )
             
@@ -298,6 +324,7 @@ class RemoteExecutor:
         
         finally:
             result.finished_at = datetime.now()
+            self._running_executions.discard(execution_id)
         
         return result
     
@@ -459,6 +486,14 @@ class RemoteExecutor:
             reverse=True
         )[:limit]
         return [ex.to_dict() for ex in sorted_executions]
+
+    def cancel_execution(self, execution_id: str) -> bool:
+        """Cancellation is not currently supported for remote SSH executions."""
+        return False
+
+    def get_running_executions(self) -> List[str]:
+        """Return currently running remote execution IDs."""
+        return list(self._running_executions)
     
     def __del__(self):
         """Cleanup SSH connection."""

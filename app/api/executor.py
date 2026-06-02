@@ -3,8 +3,11 @@ Executor API endpoints.
 Handles playbook execution and history retrieval.
 """
 
-from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
+import asyncio
+import uuid
+from datetime import datetime
+from typing import List, Dict, Any, Optional, Tuple
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_user, require_non_guest
@@ -71,21 +74,41 @@ class ExecutionResult(BaseModel):
     skip_tags: List[str] = []
 
 
-@router.post("", response_model=ExecutionResult)
-async def execute_playbook(
-    request: ExecuteRequest,
-    user: str = Depends(require_non_guest)  # Block guest users
-):
-    """
-    Execute an Ansible playbook.
-    
-    This endpoint runs the playbook synchronously and returns the result.
-    For large playbooks, consider using the async endpoint.
-    Guest users cannot execute playbooks.
-    """
-    if executor is None:
-        raise HTTPException(status_code=500, detail="Executor not initialized")
+class AsyncExecutionAccepted(BaseModel):
+    execution_id: str
+    playbook_name: str
+    status: str
+    started_at: str
+    hosts: List[str] = []
+    message: Optional[str] = None
 
+
+async def _send_execution_notification(playbook_name: str, result) -> None:
+    """Send completion notification without impacting execution flow."""
+    try:
+        from ..api.notification import send_notification, NotificationMessage
+        status = result.status.value if hasattr(result.status, "value") else str(result.status)
+        subject = f"[AnsibleUI] Playbook '{playbook_name}' {status.capitalize()}"
+        body = (
+            f"Playbook: {playbook_name}\n"
+            f"Status: {status}\n"
+            f"Started: {result.started_at}\n"
+            f"Finished: {result.finished_at}\n"
+            f"Return code: {result.return_code}\n\n"
+            f"Stdout:\n{(result.stdout or '')[:500]}\n\n"
+            f"Stderr:\n{(result.stderr or '')[:500]}"
+        )
+        msg = NotificationMessage(subject=subject, body=body)
+        await send_notification(msg)
+    except Exception as notify_exc:
+        print(f"[WARN] Notification failed: {notify_exc}")
+
+
+async def _prepare_execution_payload(request: ExecuteRequest, user: str) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """
+    Returns (pending_approval_response, merged_extra_vars).
+    pending_approval_response is not None when approval is required.
+    """
     # ── License feature guards ────────────────────────────────────────────────
     if request.tags or request.skip_tags:
         if not is_feature_enabled("tag_execution"):
@@ -114,7 +137,6 @@ async def execute_playbook(
                 skip_tags=request.skip_tags,
             )
             saved = await submit_approval_request(approval, user)
-            # Return a synthetic "pending" result so the UI knows
             return {
                 "execution_id":  saved.id,
                 "playbook_name": request.playbook_name,
@@ -127,32 +149,53 @@ async def execute_playbook(
                 "hosts":         request.hosts or [],
                 "extra_vars":    request.extra_vars,
                 "duration":      None,
-            }
+            }, {}
     except Exception:
         pass  # If insights fails, proceed with normal execution
 
+    # Auto-inject target_hosts into extra_vars so playbooks using
+    # hosts: "{{ target_hosts }}" receive the correct value automatically.
+    # The value mirrors the --limit that will be applied (hosts list or group).
+    merged_vars = dict(request.extra_vars or {})
+    if 'target_hosts' not in merged_vars:
+        if request.hosts:
+            merged_vars['target_hosts'] = ','.join(request.hosts)
+        elif request.group:
+            merged_vars['target_hosts'] = request.group
+
+    # When localhost is targeted, force local connection so Ansible doesn't
+    # try to SSH to 127.0.0.1 (which fails if sshd isn't listening locally).
+    _localhost_names = {'localhost', '127.0.0.1', '::1'}
+    _targets_localhost = (
+        (request.hosts and any(h in _localhost_names for h in request.hosts))
+        or (request.group in _localhost_names)
+        or (str(merged_vars.get('target_hosts', '')) in _localhost_names)
+    )
+    if _targets_localhost and 'ansible_connection' not in merged_vars:
+        merged_vars['ansible_connection'] = 'local'
+
+    return None, merged_vars
+
+
+@router.post("", response_model=ExecutionResult)
+async def execute_playbook(
+    request: ExecuteRequest,
+    user: str = Depends(require_non_guest)  # Block guest users
+):
+    """
+    Execute an Ansible playbook.
+    
+    This endpoint runs the playbook synchronously and returns the result.
+    For large playbooks, consider using the async endpoint.
+    Guest users cannot execute playbooks.
+    """
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    pending_response, merged_vars = await _prepare_execution_payload(request, user)
+    if pending_response is not None:
+        return pending_response
+
     try:
-        # Auto-inject target_hosts into extra_vars so playbooks using
-        # hosts: "{{ target_hosts }}" receive the correct value automatically.
-        # The value mirrors the --limit that will be applied (hosts list or group).
-        merged_vars = dict(request.extra_vars or {})
-        if 'target_hosts' not in merged_vars:
-            if request.hosts:
-                merged_vars['target_hosts'] = ','.join(request.hosts)
-            elif request.group:
-                merged_vars['target_hosts'] = request.group
-
-        # When localhost is targeted, force local connection so Ansible doesn't
-        # try to SSH to 127.0.0.1 (which fails if sshd isn't listening locally).
-        _localhost_names = {'localhost', '127.0.0.1', '::1'}
-        _targets_localhost = (
-            (request.hosts and any(h in _localhost_names for h in request.hosts))
-            or (request.group in _localhost_names)
-            or (str(merged_vars.get('target_hosts', '')) in _localhost_names)
-        )
-        if _targets_localhost and 'ansible_connection' not in merged_vars:
-            merged_vars['ansible_connection'] = 'local'
-
         result = await executor.execute(
             playbook_name=request.playbook_name,
             playbook_file=request.playbook_file,
@@ -167,18 +210,7 @@ async def execute_playbook(
             user=user,
         )
 
-        # --- Notification logic ---
-        try:
-            from ..api.notification import send_notification, NotificationMessage
-            status = result.status
-            subject = f"[AnsibleUI] Playbook '{request.playbook_name}' {status.capitalize()}"
-            body = f"Playbook: {request.playbook_name}\nStatus: {status}\nStarted: {result.started_at}\nFinished: {result.finished_at}\nReturn code: {result.return_code}\n\nStdout:\n{result.stdout[:500]}\n\nStderr:\n{result.stderr[:500]}"
-            # Email notification
-            msg = NotificationMessage(subject=subject, body=body)
-            await send_notification(msg)
-        except Exception as notify_exc:
-            # Log but do not block execution result
-            print(f"[WARN] Notification failed: {notify_exc}")
+        await _send_execution_notification(request.playbook_name, result)
 
         return result.to_dict()
 
@@ -187,6 +219,72 @@ async def execute_playbook(
             status_code=500,
             detail=f"Execution failed: {str(e)}"
         )
+
+
+@router.post("/async", response_model=AsyncExecutionAccepted)
+async def execute_playbook_async(
+    request: ExecuteRequest,
+    user: str = Depends(require_non_guest)
+):
+    """
+    Start playbook execution in the background and return immediately.
+    UI can poll /api/execute/history/{execution_id} for live output.
+    """
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+
+    pending_response, merged_vars = await _prepare_execution_payload(request, user)
+    if pending_response is not None:
+        return {
+            "execution_id": pending_response["execution_id"],
+            "playbook_name": pending_response["playbook_name"],
+            "status": "pending_approval",
+            "started_at": pending_response["started_at"],
+            "hosts": pending_response.get("hosts", []),
+            "message": pending_response.get("stdout", "Queued for approval."),
+        }
+
+    async def _run_in_background():
+        try:
+            result = await executor.execute(
+                playbook_name=request.playbook_name,
+                playbook_file=request.playbook_file,
+                execution_id=execution_id,
+                hosts=request.hosts,
+                group=request.group,
+                extra_vars=merged_vars,
+                check_mode=request.check_mode,
+                verbose=request.verbose,
+                use_master_inventory=request.use_master_inventory,
+                tags=request.tags,
+                skip_tags=request.skip_tags,
+                user=user,
+            )
+            await _send_execution_notification(request.playbook_name, result)
+        except Exception as exc:
+            print(f"[ERROR] Background execution failed for {request.playbook_name}: {exc}")
+
+    execution_id = str(uuid.uuid4())[:8]
+    started_at = None
+    asyncio.create_task(_run_in_background())
+    for _ in range(20):
+        ex = executor.get_execution(execution_id) if hasattr(executor, "get_execution") else None
+        if ex is not None:
+            started_at = ex.started_at.isoformat()
+            break
+        await asyncio.sleep(0.05)
+
+    if started_at is None:
+        started_at = datetime.utcnow().isoformat()
+
+    return {
+        "execution_id": execution_id,
+        "playbook_name": request.playbook_name,
+        "status": "running",
+        "started_at": started_at,
+        "hosts": request.hosts or ([request.group] if request.group else []),
+        "message": "Execution started",
+    }
 
 
 @router.post("/cancel/{execution_id}")

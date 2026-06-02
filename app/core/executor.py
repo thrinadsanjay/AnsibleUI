@@ -286,6 +286,7 @@ class PlaybookExecutor:
         self,
         playbook_name: str,
         playbook_file: str = "main.yml",
+        execution_id: Optional[str] = None,
         hosts: Optional[List[str]] = None,
         group: Optional[str] = None,
         extra_vars: Optional[Dict[str, Any]] = None,
@@ -312,7 +313,7 @@ class PlaybookExecutor:
         Returns:
             ExecutionResult with execution details
         """
-        execution_id = str(uuid.uuid4())[:8]
+        execution_id = execution_id or str(uuid.uuid4())[:8]
         exec_start    = datetime.now()
         exec_log_path = get_execution_log_path(playbook_name, exec_start)
 
@@ -438,23 +439,39 @@ class PlaybookExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(playbook_dir),
+                env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
             )
             self._running_processes[execution_id] = process
 
             try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    process.communicate(),
-                    timeout=self.timeout,
-                )
-                result.stdout    = stdout_bytes.decode("utf-8", errors="replace")
-                result.stderr    = stderr_bytes.decode("utf-8", errors="replace")
-                result.return_code = process.returncode
+                stderr_header_written = False
 
-                # Write full output to per-execution log file
-                with open(exec_log_path, 'a', encoding='utf-8') as lf:
-                    lf.write(result.stdout)
-                    if result.stderr:
-                        lf.write(f"\n{'─' * 72}\nSTDERR\n{'─' * 72}\n{result.stderr}")
+                async def _stream_pipe(stream, is_stderr: bool = False):
+                    nonlocal stderr_header_written
+                    if stream is None:
+                        return
+                    with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                        while True:
+                            chunk = await stream.readline()
+                            if not chunk:
+                                break
+                            text = chunk.decode("utf-8", errors="replace")
+                            if is_stderr:
+                                if not stderr_header_written:
+                                    lf.write(f"\n{'─' * 72}\nSTDERR\n{'─' * 72}\n")
+                                    stderr_header_written = True
+                                result.stderr += text
+                            else:
+                                result.stdout += text
+                            lf.write(text)
+                            lf.flush()
+
+                stdout_task = asyncio.create_task(_stream_pipe(process.stdout, is_stderr=False))
+                stderr_task = asyncio.create_task(_stream_pipe(process.stderr, is_stderr=True))
+
+                await asyncio.wait_for(process.wait(), timeout=self.timeout)
+                await asyncio.gather(stdout_task, stderr_task)
+                result.return_code = process.returncode
 
                 if result.status == ExecutionStatus.CANCELLED:
                     result.stderr += "\n\n*** Execution cancelled by user ***"
@@ -466,7 +483,11 @@ class PlaybookExecutor:
 
             except asyncio.TimeoutError:
                 process.kill()
-                await process.communicate()
+                await process.wait()
+                try:
+                    await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+                except Exception:
+                    pass
                 result.status     = ExecutionStatus.FAILED
                 result.stderr     = f"Execution timed out after {self.timeout} seconds"
                 result.return_code = -1
