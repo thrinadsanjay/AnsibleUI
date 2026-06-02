@@ -1152,49 +1152,6 @@ async function executeAction(actionName, playbookFile, confirm, confirmMessage) 
     await runExecution(PLAYBOOK_NAME, playbookFile, targets, variables, false, 0, useMasterInventory, null, null);
 }
 
-function _sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-async function pollExecutionUntilComplete(executionId, signal) {
-    let lastStdoutLen = 0;
-    let lastStderrLen = 0;
-
-    while (true) {
-        const response = await fetch(`/api/execute/history/${encodeURIComponent(executionId)}`, {
-            signal,
-            cache: 'no-store',
-        });
-
-        if (!response.ok) {
-            throw new Error(`Failed to fetch live output (HTTP ${response.status})`);
-        }
-
-        const result = await response.json();
-        const stdout = result.stdout || '';
-        const stderr = result.stderr || '';
-
-        if (stdout.length > lastStdoutLen) {
-            appendOutput(stdout.slice(lastStdoutLen));
-            lastStdoutLen = stdout.length;
-        }
-
-        if (stderr.length > lastStderrLen) {
-            if (lastStderrLen === 0) {
-                appendOutput('\n\n─── STDERR ───\n');
-            }
-            appendOutput(stderr.slice(lastStderrLen));
-            lastStderrLen = stderr.length;
-        }
-
-        if (result.status !== 'running') {
-            return result;
-        }
-
-        await _sleep(700);
-    }
-}
-
 async function runExecution(playbookName, playbookFile, targets, variables, checkMode, verbose,
                              useMasterInventory = false, tags = null, skipTags = null) {
     isExecuting = true;
@@ -1214,8 +1171,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
     try {
         enterExecutionMode();
 
-        console.log('[runExecution] Sending POST /api/execute/async for:', playbookName);
-        const response = await fetch('/api/execute/async', {
+        console.log('[runExecution] Sending POST /api/execute for:', playbookName);
+        const response = await fetch('/api/execute', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1245,13 +1202,13 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
         if (!response.ok) {
             throw new Error(result.detail || 'Execution failed (HTTP ' + response.status + ')');
         }
-
+        
         // Store execution ID for potential cancellation
         currentExecutionId = result.execution_id;
 
         // Pending approval — not actually executed yet
         if (result.status === 'pending_approval') {
-            appendOutput(result.message || 'Queued for approval.');
+            appendOutput(result.stdout || 'Queued for approval.');
             updateStatus('pending_approval', '—');
             showToast('Execution queued — awaiting admin approval', 'warning');
             document.getElementById('console-footer').style.display = 'flex';
@@ -1262,21 +1219,30 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             exitExecutionMode();
             return;
         }
-
-        const finalResult = await pollExecutionUntilComplete(result.execution_id, abortController.signal);
+        
+        // Display output with syntax highlighting
+        let output = '';
+        if (result.stdout) {
+            output += result.stdout;
+        }
+        if (result.stderr) {
+            output += '\n\n─── STDERR ───\n' + result.stderr;
+        }
+        
+        appendOutput(output || 'No output');
         
         // Update status
-        const duration = finalResult.duration ? finalResult.duration.toFixed(1) + 's' : 
+        const duration = result.duration ? result.duration.toFixed(1) + 's' : 
             ((Date.now() - startTime) / 1000).toFixed(1) + 's';
-
-        updateStatus(finalResult.status, duration);
+        
+        updateStatus(result.status, duration);
 
         // Show generated files if any
-        if (finalResult.generated_files && finalResult.generated_files.length) {
+        if (result.generated_files && result.generated_files.length) {
             showGeneratedFilesBar(
-                finalResult.generated_files,
+                result.generated_files,
                 playbookName,
-                finalResult.execution_id
+                result.execution_id
             );
         } else {
             clearGeneratedFilesBar();
@@ -1288,9 +1254,9 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
         const reloadBtnPost = document.getElementById('reload-page-btn');
         if (reloadBtnPost) reloadBtnPost.style.display = 'inline-flex';
 
-        if (finalResult.status === 'success') {
+        if (result.status === 'success') {
             showToast('Playbook executed successfully', 'success');
-        } else if (finalResult.status === 'cancelled') {
+        } else if (result.status === 'cancelled') {
             showToast('Playbook execution cancelled', 'warning');
         } else {
             showToast('Playbook execution failed', 'error');
