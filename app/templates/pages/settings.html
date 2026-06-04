@@ -1147,11 +1147,12 @@ async function loadBackups() {
       return payload;
     };
 
-        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles] = await Promise.all([
+        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles, deletedApps] = await Promise.all([
       fetchJson('/api/playbooks/backups'),
       fetchJson('/api/roles/backups'),
       fetchJson('/api/playbooks/deleted'),
       fetchJson('/api/roles/deleted'),
+      fetchJson('/api/rbac/apps/deleted'),
         ]);
 
         const rows = [];
@@ -1170,6 +1171,10 @@ async function loadBackups() {
 
         deletedRoles.forEach(name => {
             rows.push({ type: 'Deleted Role', name, kind: 'role_hidden' });
+        });
+
+        deletedApps.forEach(name => {
+            rows.push({ type: 'Deleted App', name, kind: 'app_deleted' });
         });
 
         if (!rows.length) {
@@ -1201,6 +1206,7 @@ async function restoreBackupItem(kind, name) {
           role_backup: `/api/roles/backups/${encodeURIComponent(name)}/restore`,
           playbook_hidden: `/api/playbooks/${encodeURIComponent(name)}/restore`,
           role_hidden: `/api/roles/${encodeURIComponent(name)}/restore`,
+          app_deleted: `/api/rbac/apps/${encodeURIComponent(name)}/restore`,
         };
         const endpoint = endpointByKind[kind];
         if (!endpoint) {

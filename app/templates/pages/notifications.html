@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 
 {% block title %}Notifications - Ansible Playbook Manager{% endblock %}
 
@@ -40,7 +40,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Password</label>
-                            <input type="password" class="form-control" id="smtp_password" placeholder="••••••••">
+                            <input type="password" class="form-control" id="smtp_password" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢">
                         </div>
                         <div class="mb-3">
                             <label class="form-label">From Address</label>
@@ -275,11 +275,12 @@ async function loadBackups() {
             return payload;
         };
 
-        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles] = await Promise.all([
+        const [playbookBackups, roleBackups, deletedPlaybooks, deletedRoles, deletedApps] = await Promise.all([
             fetchJson('/api/playbooks/backups'),
             fetchJson('/api/roles/backups'),
             fetchJson('/api/playbooks/deleted'),
             fetchJson('/api/roles/deleted'),
+            fetchJson('/api/rbac/apps/deleted'),
         ]);
 
         const rows = [];
@@ -287,6 +288,7 @@ async function loadBackups() {
         roleBackups.forEach(name => rows.push({ type: 'Role Backup', name, kind: 'role_backup' }));
         deletedPlaybooks.forEach(name => rows.push({ type: 'Deleted Playbook', name, kind: 'playbook_hidden' }));
         deletedRoles.forEach(name => rows.push({ type: 'Deleted Role', name, kind: 'role_hidden' }));
+        deletedApps.forEach(name => rows.push({ type: 'Deleted App', name, kind: 'app_deleted' }));
 
         if (!rows.length) {
             tbody.innerHTML = '<tr><td colspan="3" class="text-center py-3 text-muted">No backups or hidden items found.</td></tr>';
@@ -322,6 +324,7 @@ async function restoreBackupItem(kind, name) {
                     role_backup: `/api/roles/backups/${encodeURIComponent(name)}/restore`,
                     playbook_hidden: `/api/playbooks/${encodeURIComponent(name)}/restore`,
                     role_hidden: `/api/roles/${encodeURIComponent(name)}/restore`,
+                    app_deleted: `/api/rbac/apps/${encodeURIComponent(name)}/restore`,
                 };
                 const endpoint = endpointByKind[kind];
                 if (!endpoint) {

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Playbook Executor Module.
 Handles safe execution of Ansible playbooks using subprocess.
 """
@@ -46,7 +46,7 @@ class ExecutionResult:
     extra_vars: Dict[str, Any] = field(default_factory=dict)
     # List of {name, original_path, size} dicts for files generated during the run
     generated_files: List[Dict] = field(default_factory=list)
-    # Run-parameter fields — stored so callers can replay the exact same execution
+    # Run-parameter fields â€” stored so callers can replay the exact same execution
     playbook_file: str = "main.yml"
     check_mode: bool = False
     verbose: int = 0
@@ -91,12 +91,12 @@ class ExecutionResult:
 # File-change detection helpers
 # ---------------------------------------------------------------------------
 
-# Extensions that belong to Ansible source / config — never collected
+# Extensions that belong to Ansible source / config â€” never collected
 _SKIP_EXTS: frozenset = frozenset({
     '.yml', '.yaml', '.j2', '.py', '.sh', '.bash',
     '.cfg', '.ini', '.md', '.rst', '.gitignore',
 })
-# Filenames that belong to Ansible source / config — never collected
+# Filenames that belong to Ansible source / config â€” never collected
 _SKIP_NAMES: frozenset = frozenset({
     'inventory', 'hosts', '.gitignore', '.gitkeep',
     'requirements.txt', 'readme.md', 'ansible.cfg',
@@ -186,7 +186,7 @@ def _collect_generated_files(
                 files_dir = Path(get_execution_files_dir(playbook_name, execution_id))
                 files_dir.mkdir(parents=True, exist_ok=True)
 
-            # Flatten relative path into a single filename (slashes → __)
+            # Flatten relative path into a single filename (slashes â†’ __)
             dest_name = rel.replace('/', '__').replace('\\', '__')
             dest = files_dir / dest_name
             try:
@@ -295,6 +295,7 @@ class PlaybookExecutor:
         user: str = None,
         tags: Optional[List[str]] = None,
         skip_tags: Optional[List[str]] = None,
+        execution_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook asynchronously.
@@ -312,11 +313,11 @@ class PlaybookExecutor:
         Returns:
             ExecutionResult with execution details
         """
-        execution_id = str(uuid.uuid4())[:8]
+        execution_id = execution_id or str(uuid.uuid4())[:8]
         exec_start    = datetime.now()
         exec_log_path = get_execution_log_path(playbook_name, exec_start)
 
-        # ── Validate playbook path ────────────────────────────────────────────
+        # â”€â”€ Validate playbook path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         playbook_dir  = self.playbooks_dir / playbook_name
         playbook_path = playbook_dir / playbook_file
 
@@ -353,7 +354,7 @@ class PlaybookExecutor:
             })
             return result
 
-        # ── Determine inventory ───────────────────────────────────────────────
+        # â”€â”€ Determine inventory â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         inventory_override = None
         if not use_master_inventory:
             for inv_candidate in [
@@ -367,7 +368,7 @@ class PlaybookExecutor:
                     inventory_override = inv_candidate
                     break
 
-        # ── SSH private key injection ─────────────────────────────────────────
+        # â”€â”€ SSH private key injection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         # If the caller passed __ssh_private_key_content, write it to a temp
         # file (chmod 600), pass --private-key to ansible, and clean up after.
         _ssh_key_tmp: Optional[str] = None
@@ -382,7 +383,7 @@ class PlaybookExecutor:
             os.chmod(_ssh_key_tmp, _stat.S_IRUSR | _stat.S_IWUSR)   # 0600
             app_logger.info("SSH private key written to temp file for execution %s", execution_id)
 
-        # ── Build command ─────────────────────────────────────────────────────
+        # â”€â”€ Build command â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         cmd = self._build_command(
             playbook_path=playbook_path,
             hosts=hosts,
@@ -396,7 +397,7 @@ class PlaybookExecutor:
             ssh_key_file=_ssh_key_tmp,
         )
 
-        # ── Create execution result placeholder ───────────────────────────────
+        # â”€â”€ Create execution result placeholder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         result = ExecutionResult(
             execution_id=execution_id,
             playbook_name=playbook_name,
@@ -415,7 +416,7 @@ class PlaybookExecutor:
         )
         self.executions[execution_id] = result
 
-        # ── Snapshot the playbook directory BEFORE execution ──────────────────
+        # â”€â”€ Snapshot the playbook directory BEFORE execution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         # Used to detect files generated by the playbook.
         _before_snapshot = _snapshot_dir(playbook_dir)
 
@@ -442,19 +443,31 @@ class PlaybookExecutor:
             self._running_processes[execution_id] = process
 
             try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    process.communicate(),
-                    timeout=self.timeout,
-                )
-                result.stdout    = stdout_bytes.decode("utf-8", errors="replace")
-                result.stderr    = stderr_bytes.decode("utf-8", errors="replace")
-                result.return_code = process.returncode
-
-                # Write full output to per-execution log file
                 with open(exec_log_path, 'a', encoding='utf-8') as lf:
-                    lf.write(result.stdout)
-                    if result.stderr:
-                        lf.write(f"\n{'─' * 72}\nSTDERR\n{'─' * 72}\n{result.stderr}")
+                    async def _consume_stream(stream, target_attr: str, header: str = ""):
+                        first_chunk = True
+                        while True:
+                            chunk = await stream.readline()
+                            if not chunk:
+                                break
+                            text = chunk.decode("utf-8", errors="replace")
+                            current = getattr(result, target_attr)
+                            setattr(result, target_attr, current + text)
+                            if header and first_chunk:
+                                lf.write(header)
+                                first_chunk = False
+                            lf.write(text)
+                            lf.flush()
+
+                    await asyncio.wait_for(
+                        asyncio.gather(
+                            _consume_stream(process.stdout, "stdout"),
+                            _consume_stream(process.stderr, "stderr", f"\n{'â”€' * 72}\nSTDERR\n{'â”€' * 72}\n"),
+                            process.wait(),
+                        ),
+                        timeout=self.timeout,
+                    )
+                result.return_code = process.returncode
 
                 if result.status == ExecutionStatus.CANCELLED:
                     result.stderr += "\n\n*** Execution cancelled by user ***"
@@ -491,7 +504,7 @@ class PlaybookExecutor:
             if execution_id in self._running_processes:
                 del self._running_processes[execution_id]
 
-            # ── Clean up SSH temp key file ────────────────────────────────────
+            # â”€â”€ Clean up SSH temp key file â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if _ssh_key_tmp:
                 try:
                     Path(_ssh_key_tmp).unlink(missing_ok=True)
@@ -502,7 +515,7 @@ class PlaybookExecutor:
             duration = (result.finished_at - exec_start).total_seconds()
             recap    = parse_play_recap(result.stdout)
 
-            # ── Collect files generated by the playbook ───────────────────────
+            # â”€â”€ Collect files generated by the playbook â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             result.generated_files = _collect_generated_files(
                 playbook_dir, _before_snapshot, execution_id, playbook_name
             )

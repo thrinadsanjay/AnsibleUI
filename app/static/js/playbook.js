@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Playbook Page JavaScript
  * Handles playbook execution, inventory management, and console output
  */
@@ -14,6 +14,7 @@ let isExecuting = false;
 let consoleExpanded = false;
 let abortController = null;
 let currentExecutionId = null;
+let executionPollTimer = null;
 
 // Insights state
 let _insights = null;
@@ -26,7 +27,7 @@ let availableTags = [];
 let selectedIncludeTags = _includeTags;
 let selectedSkipTags = _skipTags;
 
-// Last run params — used for Rerun
+// Last run params â€” used for Rerun
 let _lastRunParams = null;
 
 // File upload state by schema field name
@@ -488,7 +489,17 @@ document.addEventListener('DOMContentLoaded', async function() {
     initVaultFields();
     initSshSection();
     await loadAvailableTags();
+    updateExecutionContextSummary();
 });
+
+function openExecutionContextModal() {
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('executionContextModal')).show();
+}
+
+function applyExecutionContextSelection() {
+    updateExecutionContextSummary();
+    bootstrap.Modal.getInstance(document.getElementById('executionContextModal'))?.hide();
+}
 
 // ============================================================================
 // Section Toggle
@@ -814,6 +825,7 @@ function updateTargetsPreview() {
     
     if (targetType === 'localhost') {
         preview.innerHTML = '<span class="target-tag"><i class="bi bi-laptop me-1"></i>localhost</span>';
+        updateExecutionContextSummary();
         return;
     }
     
@@ -830,6 +842,7 @@ function updateTargetsPreview() {
                 </div>
             `;
         }
+        updateExecutionContextSummary();
         return;
     }
     
@@ -849,6 +862,7 @@ function updateTargetsPreview() {
         } else {
             preview.innerHTML = '<span class="text-muted small">Select a group</span>';
         }
+        updateExecutionContextSummary();
         return;
     }
     
@@ -864,6 +878,7 @@ function updateTargetsPreview() {
             ).join('');
         }
     }
+    updateExecutionContextSummary();
 }
 
 function removeHost(hostname) {
@@ -1158,11 +1173,9 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
     abortController = new AbortController();
     const startTime = Date.now();
 
-    // Store params so the Rerun button can replay this exact execution
     _lastRunParams = { playbookName, playbookFile, targets, variables,
                        checkMode, verbose, useMasterInventory, tags, skipTags };
 
-    // Hide rerun button while executing
     const rerunBtn = document.getElementById('rerun-btn');
     if (rerunBtn) rerunBtn.style.display = 'none';
     const reloadBtn = document.getElementById('reload-page-btn');
@@ -1171,8 +1184,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
     try {
         enterExecutionMode();
 
-        console.log('[runExecution] Sending POST /api/execute for:', playbookName);
-        const response = await fetch('/api/execute', {
+        console.log('[runExecution] Sending POST /api/execute/async for:', playbookName);
+        const response = await fetch('/api/execute/async', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1189,7 +1202,7 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             }),
             signal: abortController.signal
         });
-        
+
         let result;
         const contentType = response.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
@@ -1202,11 +1215,8 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
         if (!response.ok) {
             throw new Error(result.detail || 'Execution failed (HTTP ' + response.status + ')');
         }
-        
-        // Store execution ID for potential cancellation
-        currentExecutionId = result.execution_id;
 
-        // Pending approval — not actually executed yet
+        currentExecutionId = result.execution_id;
         if (result.status === 'pending_approval') {
             appendOutput(result.stdout || 'Queued for approval.');
             updateStatus('pending_approval', '—');
@@ -1216,55 +1226,16 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             if (reloadBtnPending) reloadBtnPending.style.display = 'inline-flex';
             isExecuting = false;
             abortController = null;
+            currentExecutionId = null;
             exitExecutionMode();
             return;
         }
-        
-        // Display output with syntax highlighting
-        let output = '';
-        if (result.stdout) {
-            output += result.stdout;
-        }
-        if (result.stderr) {
-            output += '\n\n─── STDERR ───\n' + result.stderr;
-        }
-        
-        appendOutput(output || 'No output');
-        
-        // Update status
-        const duration = result.duration ? result.duration.toFixed(1) + 's' : 
-            ((Date.now() - startTime) / 1000).toFixed(1) + 's';
-        
-        updateStatus(result.status, duration);
+        appendOutput(`[INFO] Execution started (${result.execution_id})...\n`);
+        updateStatus('running', '0.0s');
+        await pollExecutionOutput(result.execution_id, playbookName, startTime);
 
-        // Show generated files if any
-        if (result.generated_files && result.generated_files.length) {
-            showGeneratedFilesBar(
-                result.generated_files,
-                playbookName,
-                result.execution_id
-            );
-        } else {
-            clearGeneratedFilesBar();
-        }
-
-        // Show rerun button now that a run has completed
-        const rerunBtnPost = document.getElementById('rerun-btn');
-        if (rerunBtnPost) rerunBtnPost.style.display = 'inline-flex';
-        const reloadBtnPost = document.getElementById('reload-page-btn');
-        if (reloadBtnPost) reloadBtnPost.style.display = 'inline-flex';
-
-        if (result.status === 'success') {
-            showToast('Playbook executed successfully', 'success');
-        } else if (result.status === 'cancelled') {
-            showToast('Playbook execution cancelled', 'warning');
-        } else {
-            showToast('Playbook execution failed', 'error');
-        }
-        
     } catch (error) {
         if (error.name === 'AbortError') {
-            // User cancelled the request
             appendOutput('\n\n*** Execution stopped by user ***');
             updateStatus('cancelled', ((Date.now() - startTime) / 1000).toFixed(1) + 's');
             showToast('Execution stopped', 'warning');
@@ -1274,19 +1245,89 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
             updateStatus('failed', ((Date.now() - startTime) / 1000).toFixed(1) + 's');
             showToast('Execution error: ' + error.message, 'error');
         }
-        // Show rerun even on error/cancel (same params may be worth retrying)
         const rerunBtnErr = document.getElementById('rerun-btn');
         if (rerunBtnErr) rerunBtnErr.style.display = 'inline-flex';
         const reloadBtnErr = document.getElementById('reload-page-btn');
         if (reloadBtnErr) reloadBtnErr.style.display = 'inline-flex';
     } finally {
+        if (!executionPollTimer) {
+            isExecuting = false;
+            abortController = null;
+            currentExecutionId = null;
+            exitExecutionMode();
+        }
+    }
+}
+
+async function pollExecutionOutput(executionId, playbookName, startTime) {
+    let lastStdout = '';
+    let lastStderr = '';
+
+    const finishExecution = (status, duration, generatedFiles = []) => {
+        if (executionPollTimer) {
+            clearTimeout(executionPollTimer);
+            executionPollTimer = null;
+        }
+        updateStatus(status, duration);
+        if (generatedFiles && generatedFiles.length) {
+            showGeneratedFilesBar(generatedFiles, playbookName, executionId);
+        } else {
+            clearGeneratedFilesBar();
+        }
+        const rerunBtnPost = document.getElementById('rerun-btn');
+        if (rerunBtnPost) rerunBtnPost.style.display = 'inline-flex';
+        const reloadBtnPost = document.getElementById('reload-page-btn');
+        if (reloadBtnPost) reloadBtnPost.style.display = 'inline-flex';
         isExecuting = false;
         abortController = null;
         currentExecutionId = null;
         exitExecutionMode();
-    }
-}
+    };
 
+    const tick = async () => {
+        try {
+            const response = await fetch(`/api/execute/history/${encodeURIComponent(executionId)}`);
+            if (response.status === 404) {
+                executionPollTimer = setTimeout(tick, 500);
+                return;
+            }
+            if (!response.ok) throw new Error(`Polling failed (${response.status})`);
+            const result = await response.json();
+
+            if (result.stdout && result.stdout.length > lastStdout.length) {
+                appendOutput(result.stdout.slice(lastStdout.length));
+                lastStdout = result.stdout;
+            }
+            if (result.stderr && result.stderr.length > lastStderr.length) {
+                const delta = result.stderr.slice(lastStderr.length);
+                appendOutput((lastStderr ? '' : '\n\n─── STDERR ───\n') + delta);
+                lastStderr = result.stderr;
+            }
+
+            const duration = result.duration ? result.duration.toFixed(1) + 's' :
+                ((Date.now() - startTime) / 1000).toFixed(1) + 's';
+
+            if (['success', 'failed', 'cancelled'].includes(result.status)) {
+                if (result.status === 'success') showToast('Playbook executed successfully', 'success');
+                else if (result.status === 'cancelled') showToast('Playbook execution cancelled', 'warning');
+                else showToast('Playbook execution failed', 'error');
+                finishExecution(result.status, duration, result.generated_files || []);
+                return;
+            }
+
+            updateStatus(result.status, duration);
+        } catch (error) {
+            appendOutput(`\n[UI ERROR] ${error.message}\n`);
+            finishExecution('failed', ((Date.now() - startTime) / 1000).toFixed(1) + 's');
+            return;
+        }
+
+        executionPollTimer = setTimeout(tick, 1000);
+    };
+
+    executionPollTimer = setTimeout(tick, 0);
+    return;
+}
 async function stopExecution() {
     if (!isExecuting) return;
     
@@ -1487,7 +1528,7 @@ function updateStatus(status, duration = null) {
     }
 }
 
-// ── Shared helpers ────────────────────────────────────────────────────────────
+// â”€â”€ Shared helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function _setText(id, val) {
     const el = document.getElementById(id);
@@ -1500,7 +1541,7 @@ function _esc(s) {
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// ── Generated Files bar ───────────────────────────────────────────────────────
+// â”€â”€ Generated Files bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * Show the generated-files bar below the console after a run.
@@ -1690,7 +1731,7 @@ async function submitSchedule() {
         use_master_inventory: useMasterInv,
     };
 
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…'; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Savingâ€¦'; }
 
     try {
         const resp = await fetch('/api/schedules', {
@@ -1761,7 +1802,7 @@ function onVaultFieldVaultChange(fieldName) {
         .then(keys => {
             const keySel = document.getElementById(`vf-key-${fieldName}`);
             if (!keySel || !keyWrap) return;
-            keySel.innerHTML = '<option value="">Select secret key…</option>' +
+            keySel.innerHTML = '<option value="">Select secret keyâ€¦</option>' +
                 keys.map(k => `<option value="${_esc(k.key)}">${_esc(k.key)}\u2002(${_esc(k.type)})</option>`).join('');
             keyWrap.style.display = 'block';
         })
@@ -1773,7 +1814,7 @@ function onVaultFieldVaultChange(fieldName) {
 }
 
 // onVaultFieldPwChange: superseded by global modal (vault-session.js)
-function onVaultFieldPwChange(fieldName) { /* no-op — handled by vaultPromptUnlock */ }
+function onVaultFieldPwChange(fieldName) { /* no-op â€” handled by vaultPromptUnlock */ }
 
 function onVaultKeySelected(fieldName) {
     const vault  = document.getElementById(`vf-vault-${fieldName}`)?.value;
@@ -1782,7 +1823,7 @@ function onVaultKeySelected(fieldName) {
     const ok     = document.getElementById(`vf-ok-${fieldName}`);
 
     if (vault && key) {
-        // Store a reference string — actual value is injected server-side or fetched just before execution
+        // Store a reference string â€” actual value is injected server-side or fetched just before execution
         hidden.value = `__vault_ref__:${vault}:${key}`;
         ok.classList.remove('d-none');
     } else {
@@ -1820,6 +1861,7 @@ function onSshModeChange() {
     const badge = document.getElementById('ssh-active-badge');
     if (badge) badge.classList.toggle('d-none', mode === 'none');
     _sshCreds = null;
+    updateExecutionContextSummary();
 }
 
 function onSshVaultChange() {
@@ -1827,6 +1869,7 @@ function onSshVaultChange() {
     document.getElementById('ssh-vault-fields').style.display = 'none';
     document.getElementById('ssh-test-col').style.display     = 'none';
     _sshCreds = null;
+    updateExecutionContextSummary();
     if (!vault) return;
 
     // Show the global vault unlock modal; on success, populate key mappings
@@ -1849,11 +1892,11 @@ function onSshVaultChange() {
 }
 
 // onSshVaultPwChange: superseded by global modal (vault-session.js)
-function onSshVaultPwChange() { /* no-op — handled by vaultPromptUnlock */ }
+function onSshVaultPwChange() { /* no-op â€” handled by vaultPromptUnlock */ }
 
 function _populateSshKeySelects(keys) {
     const ids = ['ssh-user-key', 'ssh-password-key', 'ssh-privkey-key', 'ssh-become-key'];
-    const NONE = '<option value="">— not mapped —</option>';
+    const NONE = '<option value="">â€” not mapped â€”</option>';
     const AUTO = {
         'ssh-user-key':     ['ansible_user',                 'user',         'ssh_user'],
         'ssh-password-key': ['ansible_password',             'ssh_password', 'password'],
@@ -1881,12 +1924,61 @@ function onSshAuthTypeChange() {
     const type = document.getElementById('ssh-auth-type')?.value;
     document.getElementById('ssh-pw-key-col')?.classList.toggle('d-none', type !== 'password');
     document.getElementById('ssh-privkey-key-col')?.classList.toggle('d-none', type !== 'key');
+    updateExecutionContextSummary();
 }
 
 function onSshManualAuthChange() {
     const type = document.getElementById('ssh-manual-auth')?.value;
     document.getElementById('ssh-manual-pw-col')?.classList.toggle('d-none', type !== 'password');
     document.getElementById('ssh-manual-key-col')?.classList.toggle('d-none', type !== 'key');
+    updateExecutionContextSummary();
+}
+
+function updateExecutionContextSummary() {
+    const targetSummaryEl = document.getElementById('execution-context-summary-targets');
+    const sourceSummaryEl = document.getElementById('execution-context-summary-source');
+    const sshSummaryEl = document.getElementById('execution-context-summary-ssh');
+    if (!targetSummaryEl || !sourceSummaryEl || !sshSummaryEl) return;
+
+    const useMaster = document.getElementById('use-master-inventory')?.checked || false;
+    sourceSummaryEl.textContent = useMaster ? 'Master inventory' : 'Playbook inventory';
+
+    const targetType = document.getElementById('target-type')?.value || 'all';
+    const groupName = document.getElementById('target-group')?.value || '';
+    const selectedHosts = Array.from(document.querySelectorAll('.host-checkbox:checked')).map(cb => cb.value);
+    const inventory = window.currentInventory;
+
+    if (targetType === 'localhost') {
+        targetSummaryEl.textContent = 'Localhost';
+    } else if (targetType === 'group') {
+        if (!groupName) {
+            targetSummaryEl.textContent = 'No group selected';
+        } else {
+            const group = inventory?.groups?.find(g => g.name === groupName);
+            const count = group?.hosts?.length || 0;
+            targetSummaryEl.textContent = `${groupName} (${count} host${count === 1 ? '' : 's'})`;
+        }
+    } else if (targetType === 'hosts') {
+        targetSummaryEl.textContent = selectedHosts.length
+            ? `${selectedHosts.length} host${selectedHosts.length === 1 ? '' : 's'} selected`
+            : 'No hosts selected';
+    } else {
+        const count = inventory?.hosts?.length || 0;
+        targetSummaryEl.textContent = count ? `All hosts (${count})` : 'All hosts';
+    }
+
+    const sshMode = document.querySelector('input[name="ssh-mode"]:checked')?.value || 'none';
+    if (sshMode === 'vault') {
+        const vault = document.getElementById('ssh-vault-name')?.value || 'No vault selected';
+        const authType = document.getElementById('ssh-auth-type')?.value || 'password';
+        sshSummaryEl.textContent = vault ? `Vault: ${vault} (${authType})` : 'Vault credentials';
+    } else if (sshMode === 'manual') {
+        const user = document.getElementById('ssh-manual-user')?.value.trim();
+        const authType = document.getElementById('ssh-manual-auth')?.value || 'password';
+        sshSummaryEl.textContent = user ? `Manual: ${user} (${authType})` : `Manual input (${authType})`;
+    } else {
+        sshSummaryEl.textContent = 'No SSH credentials selected';
+    }
 }
 
 async function testSshConnection() {
@@ -1895,7 +1987,7 @@ async function testSshConnection() {
 
     const btn = document.getElementById('ssh-test-btn');
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testingâ€¦';
 
     const statusEl = document.getElementById('ssh-status');
 
@@ -1994,7 +2086,7 @@ async function _resolveSshCreds() {
 }
 
 // ============================================================================
-// Patched executePlaybook — injects SSH creds before execution
+// Patched executePlaybook â€” injects SSH creds before execution
 // ============================================================================
 const _origExecutePlaybook = executePlaybook;  // save original
 
@@ -2022,7 +2114,7 @@ async function executePlaybook(event) {
             }
         }
 
-        // Resolve vault field references (type: vault) — fetch actual values before execution
+        // Resolve vault field references (type: vault) â€” fetch actual values before execution
         for (const key of Object.keys(variables)) {
             const val = variables[key];
             if (typeof val === 'string' && val.startsWith('__vault_ref__:')) {

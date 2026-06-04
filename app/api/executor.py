@@ -3,6 +3,8 @@ Executor API endpoints.
 Handles playbook execution and history retrieval.
 """
 
+import asyncio
+from datetime import datetime
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from pydantic import BaseModel, Field
@@ -69,6 +71,14 @@ class ExecutionResult(BaseModel):
     group: Optional[str] = None
     tags: List[str] = []
     skip_tags: List[str] = []
+
+
+class ExecutionStartResponse(BaseModel):
+    execution_id: str
+    playbook_name: str
+    status: str
+    started_at: str
+    stdout: str = ""
 
 
 @router.post("", response_model=ExecutionResult)
@@ -187,6 +197,87 @@ async def execute_playbook(
             status_code=500,
             detail=f"Execution failed: {str(e)}"
         )
+
+
+@router.post("/async", response_model=ExecutionStartResponse)
+async def execute_playbook_async(
+    request: ExecuteRequest,
+    user: str = Depends(require_non_guest)
+):
+    """Start a playbook asynchronously so the UI can poll live output."""
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+
+    try:
+        from ..api.insights import get_insights
+        insights = await get_insights(request.playbook_name, user)
+        if insights.get("require_approval"):
+            from ..api.approvals import submit_approval_request, ApprovalRequest as AR
+            approval = AR(
+                playbook=request.playbook_name,
+                playbook_file=request.playbook_file,
+                user=user,
+                hosts=request.hosts,
+                group=request.group,
+                extra_vars=request.extra_vars,
+                check_mode=request.check_mode,
+                verbose=request.verbose,
+                use_master_inventory=request.use_master_inventory,
+                tags=request.tags,
+                skip_tags=request.skip_tags,
+            )
+            saved = await submit_approval_request(approval, user)
+            return {
+                "execution_id": saved.id,
+                "playbook_name": request.playbook_name,
+                "status": "pending_approval",
+                "started_at": saved.submitted_at,
+                "stdout": f"Execution queued for approval (request id: {saved.id}).\nAn admin must approve before this playbook will run.",
+            }
+    except Exception:
+        pass
+
+    execution_id = __import__("uuid").uuid4().hex[:8]
+    merged_vars = dict(request.extra_vars or {})
+    if 'target_hosts' not in merged_vars:
+        if request.hosts:
+            merged_vars['target_hosts'] = ','.join(request.hosts)
+        elif request.group:
+            merged_vars['target_hosts'] = request.group
+
+    _localhost_names = {'localhost', '127.0.0.1', '::1'}
+    _targets_localhost = (
+        (request.hosts and any(h in _localhost_names for h in request.hosts))
+        or (request.group in _localhost_names)
+        or (str(merged_vars.get('target_hosts', '')) in _localhost_names)
+    )
+    if _targets_localhost and 'ansible_connection' not in merged_vars:
+        merged_vars['ansible_connection'] = 'local'
+
+    asyncio.create_task(
+        executor.execute(
+            playbook_name=request.playbook_name,
+            playbook_file=request.playbook_file,
+            hosts=request.hosts,
+            group=request.group,
+            extra_vars=merged_vars,
+            check_mode=request.check_mode,
+            verbose=request.verbose,
+            use_master_inventory=request.use_master_inventory,
+            tags=request.tags,
+            skip_tags=request.skip_tags,
+            user=user,
+            execution_id=execution_id,
+        )
+    )
+
+    return {
+        "execution_id": execution_id,
+        "playbook_name": request.playbook_name,
+        "status": "running",
+        "started_at": datetime.now().isoformat(),
+        "stdout": "",
+    }
 
 
 @router.post("/cancel/{execution_id}")

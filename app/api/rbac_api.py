@@ -1,4 +1,4 @@
-"""
+﻿"""
 API endpoints for Role-Based Access Control (RBAC) management.
 
 Provides endpoints for managing apps, roles, and user role assignments.
@@ -119,6 +119,11 @@ async def create_app(
     # Check if app name already exists
     existing = db.query(App).filter(App.name == app_data.name).first()
     if existing:
+        if not existing.is_active:
+            raise HTTPException(
+                status_code=409,
+                detail=f"App '{app_data.name}' already exists in Recycle Bin. Restore it from Settings > Recycle Bin or reactivate it."
+            )
         raise HTTPException(status_code=400, detail=f"App '{app_data.name}' already exists")
     
     app = App(
@@ -155,6 +160,21 @@ async def create_app(
         db.commit()
     
     return app.to_dict()
+
+
+@router.get("/apps/deleted")
+async def list_deleted_apps(
+    username: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """List soft-deleted apps for the recycle bin."""
+    apps = (
+        db.query(App)
+        .filter(App.is_active == False)
+        .order_by(App.updated_at.desc(), App.name.asc())
+        .all()
+    )
+    return [app.name for app in apps]
 
 
 @router.get("/apps/{app_name}")
@@ -266,6 +286,38 @@ async def delete_app(
     db.commit()
     
     return {"message": f"App '{app_name}' deactivated"}
+
+
+@router.post("/apps/{app_name}/restore")
+async def restore_app(
+    app_name: str,
+    username: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Restore a soft-deleted app from the recycle bin."""
+    app = db.query(App).filter(App.name == app_name).first()
+    if not app:
+        raise HTTPException(status_code=404, detail=f"App '{app_name}' not found")
+
+    if app.is_active:
+        raise HTTPException(status_code=400, detail=f"App '{app_name}' is already active")
+
+    app.is_active = True
+    app.updated_at = datetime.utcnow()
+    db.commit()
+
+    user = db.query(User).filter(User.username == username).first()
+    audit = AuditLog(
+        user_id=user.id if user else None,
+        username=username,
+        action='app_restored',
+        resource=f"app:{app.name}",
+        details={'app_id': app.id}
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": f"App '{app_name}' restored"}
 
 
 # ===== Role Management Endpoints =====

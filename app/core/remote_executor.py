@@ -244,11 +244,12 @@ class RemoteExecutor:
         tags: Optional[List[str]] = None,
         skip_tags: Optional[List[str]] = None,
         user: Optional[str] = None,
+        execution_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook on the remote server.
         """
-        execution_id = str(uuid.uuid4())[:8]
+        execution_id = execution_id or str(uuid.uuid4())[:8]
         
         result = ExecutionResult(
             execution_id=execution_id,

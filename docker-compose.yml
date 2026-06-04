@@ -78,7 +78,7 @@ services:
       - ./app:/app/app
 
       # Ansible data — playbooks, inventory, vars, roles, vaults (for local mode)
-      - ./Ansible_Data:/Ansible
+      - ../Ansible_Data:/Ansible
 
       # SQLite database (users, execution history, schedules)
       # Using host directory for persistence across container rebuilds
