@@ -136,6 +136,15 @@ if (typeof window.hideLoading !== 'function') {
 // ============================================================
 
 function showActionDialog({ title = 'Completed', message = '', okText = 'OK', closeText = 'Close', onOk = null }) {
+    // Status messages go to the notification centre under the bell; the follow-up
+    // (reload/navigate) runs immediately and the notification shows on the next page.
+    if (window.AppNotify) {
+        const t = String(title).toLowerCase();
+        const type = /fail|error|denied|invalid/.test(t) ? 'error' : /warn/.test(t) ? 'warning' : 'success';
+        window.AppNotify.push({ title, message, type });
+        if (typeof onOk === 'function') setTimeout(onOk, 0);
+        return;
+    }
     const modalEl = document.getElementById('actionAckModal');
     if (!modalEl) {
         if (typeof onOk === 'function') onOk();
@@ -216,6 +225,8 @@ async function forceScanPlaybooks() {
 function setTheme(theme, save = true) {
     AppState.theme = theme;
     document.documentElement.setAttribute('data-theme', theme);
+    // keep Bootstrap's own components (tables, modals, close buttons…) in step
+    document.documentElement.setAttribute('data-bs-theme', theme === 'dark' ? 'dark' : 'light');
     
     // Update theme buttons
     document.querySelectorAll('.theme-btn').forEach(btn => {

@@ -9,11 +9,12 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import Query, APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_user, require_non_guest
 from ..config import get_settings
+from ..core import inventory_sources as _inv_src
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory-manager"])
 
@@ -57,12 +58,15 @@ class InventoryContent(BaseModel):
     raw_content: str
     hosts: List[InventoryHost]
     groups: List[InventoryGroup]
+    etag: Optional[str] = None          # content hash; send back as expected_etag when saving
 
 
 class SaveInventoryRequest(BaseModel):
     """Request to save inventory."""
-    content: str
+    content: str = Field(..., max_length=2 * 1024 * 1024)
     format: str = "ini"  # 'ini' or 'yaml'
+    # When set, the save is refused (409) if the file changed since it was read.
+    expected_etag: Optional[str] = Field(None, max_length=64)
 
 
 class AddHostRequest(BaseModel):
@@ -317,6 +321,64 @@ def _format_host_line(host: InventoryHost) -> str:
     return ' '.join(parts)
 
 
+def parse_yaml_inventory(content: str) -> tuple[List[InventoryHost], List[InventoryGroup]]:
+    """Hosts and groups of a YAML inventory (read-only view in the Inventory Manager)."""
+    import yaml
+    from ..core import inventory_sources as _src
+    try:
+        data = yaml.safe_load(content) or {}
+    except yaml.YAMLError:
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+    details: Dict[str, Any] = {}
+    names, groups = _src.parse_yaml(data, details)
+    host_vars = details.get("host_vars", {})
+    hosts = []
+    for n in names:
+        v = {k: str(val) for k, val in (host_vars.get(n) or {}).items() if not isinstance(val, (dict, list))}
+        port = v.pop("ansible_port", None)
+        hosts.append(InventoryHost(
+            name=n, ansible_host=v.pop("ansible_host", None),
+            ansible_port=int(port) if port and str(port).isdigit() else None,
+            ansible_user=v.pop("ansible_user", None), ansible_connection=v.pop("ansible_connection", None),
+            variables=v))
+    gvars = details.get("group_vars", {})
+    out_groups = [InventoryGroup(name=g, hosts=info["hosts"], children=info["children"],
+                                 variables={k: str(val) for k, val in (gvars.get(g) or {}).items()
+                                            if not isinstance(val, (dict, list))})
+                  for g, info in groups.items()]
+    return hosts, out_groups
+
+
+def _check_save(path: Optional[Path], request: "SaveInventoryRequest") -> None:
+    """Refuse stale or invalid saves before anything is written."""
+    from ..core import inventory_sources as _src
+    if request.expected_etag and path and path.exists():
+        current = _src.content_etag(path.read_text())
+        if current != request.expected_etag:
+            raise HTTPException(status_code=409, detail={
+                "message": "The inventory was changed by someone else since you opened it. Reload to see the latest version.",
+                "etag": current})
+    fmt = "yaml" if request.format == "yaml" else "ini"
+    errors = _src.validate(request.content, fmt)
+    if errors:
+        raise HTTPException(status_code=400, detail={
+            "message": f"Inventory has {len(errors)} syntax error{'s' if len(errors) != 1 else ''}",
+            "errors": errors[:50]})
+
+
+def _refresh_master_parser() -> None:
+    """Keep the cached master inventory (used by the playbook page) in step with saves."""
+    try:
+        from . import inventory as _inv_api
+        from ..core import InventoryParser
+        if isinstance(_inv_api.parser, InventoryParser):
+            _inv_api.parser = InventoryParser(get_settings().inventory_path)
+    except Exception:       # a stale cache must never fail the save
+        pass
+
+
 def backup_file(path: Path) -> Path:
     """Create a backup of a file."""
     if path.exists():
@@ -350,12 +412,12 @@ async def get_master_inventory(user: str = Depends(get_current_user)):
     if fmt == 'ini':
         hosts, groups = parse_ini_inventory(content)
     else:
-        # For YAML, just return raw content for now
-        hosts, groups = [], []
+        hosts, groups = parse_yaml_inventory(content)
     
     stat = path.stat()
     
     return InventoryContent(
+        etag=_inv_src.content_etag(content),
         file_info=InventoryFile(
             name=path.name,
             path=str(path),
@@ -378,6 +440,7 @@ async def save_master_inventory(
 ):
     """Save the master inventory."""
     path = get_master_inventory_path()
+    _check_save(path, request)
     
     # Backup before saving
     backup_file(path)
@@ -387,8 +450,10 @@ async def save_master_inventory(
     
     # Save content
     path.write_text(request.content)
+    _refresh_master_parser()
     
-    return {"status": "success", "message": "Master inventory saved", "path": str(path)}
+    return {"status": "success", "message": "Master inventory saved", "path": str(path),
+            "etag": _inv_src.content_etag(request.content)}
 
 
 @router.get("/playbooks", response_model=List[InventoryFile])
@@ -401,7 +466,8 @@ async def list_playbook_inventories(user: str = Depends(get_current_user)):
         return []
     
     for playbook_dir in settings.playbooks_path.iterdir():
-        if not playbook_dir.is_dir():
+        # hidden / "_archived" folders are skipped, like the playbook scanner does
+        if not playbook_dir.is_dir() or playbook_dir.name.startswith((".", "_")):
             continue
         
         inv_path = get_playbook_inventory_path(playbook_dir.name)
@@ -448,7 +514,8 @@ async def get_playbook_inventory(
             ),
             raw_content="",
             hosts=[],
-            groups=[]
+            groups=[],
+            etag=None
         )
     
     content = path.read_text()
@@ -457,11 +524,12 @@ async def get_playbook_inventory(
     if fmt == 'ini':
         hosts, groups = parse_ini_inventory(content)
     else:
-        hosts, groups = [], []
+        hosts, groups = parse_yaml_inventory(content)
     
     stat = path.stat()
     
     return InventoryContent(
+        etag=_inv_src.content_etag(content),
         file_info=InventoryFile(
             name=path.name,
             path=str(path),
@@ -496,6 +564,7 @@ async def save_playbook_inventory(
     
     # Backup if exists
     existing_path = get_playbook_inventory_path(playbook_name)
+    _check_save(existing_path, request)
     if existing_path:
         backup_file(existing_path)
         # Remove old file if format changed
@@ -505,7 +574,8 @@ async def save_playbook_inventory(
     # Save content
     path.write_text(request.content)
     
-    return {"status": "success", "message": f"Playbook inventory saved", "path": str(path)}
+    return {"status": "success", "message": f"Playbook inventory saved", "path": str(path),
+            "etag": _inv_src.content_etag(request.content)}
 
 
 @router.delete("/playbook/{playbook_name}")
@@ -829,3 +899,87 @@ async def list_master_hosts(user: str = Depends(get_current_user)):
     hosts, _ = parse_ini_inventory(content)
     
     return [h.name for h in hosts]
+
+
+# ── Inventory sources for the playbook page (Run Settings) ───────────────────
+
+
+def _playbook_dir_or_404(playbook_name: str) -> Path:
+    settings = get_settings()
+    playbook_dir = (settings.playbooks_path / playbook_name).resolve()
+    if playbook_dir.parent != settings.playbooks_path.resolve() or not playbook_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Playbook '{playbook_name}' not found")
+    return playbook_dir
+
+
+@router.get("/sources/{playbook_name}")
+async def list_inventory_sources(playbook_name: str, user: str = Depends(get_current_user)):
+    """Inventory files (INI/YAML) found in the playbook directory and next to the master inventory."""
+    playbook_dir = _playbook_dir_or_404(playbook_name)
+    settings = get_settings()
+    result = _inv_src.sources_for(playbook_dir, settings.inventory_path)
+    result["playbook_root"] = str(playbook_dir)
+    result["master_root"] = str(_inv_src.master_root(settings.inventory_path))
+
+    def short(p: Path) -> str:          # folder shown next to the file list, relative to BASE_PATH
+        try:
+            return p.resolve().relative_to(settings.base_dir.resolve()).as_posix() or "."
+        except ValueError:
+            return p.name
+    result["playbook_label"] = short(playbook_dir)
+    result["master_label"] = short(_inv_src.master_root(settings.inventory_path))
+    return result
+
+
+@router.get("/sources/{playbook_name}/parsed")
+async def parse_inventory_source(
+    playbook_name: str,
+    source: str = Query("playbook", pattern="^(playbook|master)$"),
+    file: str = Query(..., max_length=300),
+    user: str = Depends(get_current_user),
+):
+    """Hosts and groups of one discovered inventory file."""
+    playbook_dir = _playbook_dir_or_404(playbook_name)
+    path = _inv_src.resolve(playbook_dir, get_settings().inventory_path, source, file)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Inventory file not found")
+    return {"source": source, "file": file, "path": str(path), **_inv_src.parsed(path)}
+
+
+# ── Playbooks that target a group or host (warn before deleting it) ──────────
+
+_HOST_PATTERN_SPLIT = re.compile(r"[,:]")
+
+
+def _play_targets(path: Path) -> List[str]:
+    import yaml
+    try:
+        if path.stat().st_size > 512 * 1024:
+            return []
+        data = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return []
+    out: List[str] = []
+    for play in data if isinstance(data, list) else []:
+        hosts = play.get("hosts") if isinstance(play, dict) else None
+        for item in hosts if isinstance(hosts, list) else [hosts]:
+            if isinstance(item, str) and "{{" not in item:
+                out += [t.strip().lstrip("!&") for t in _HOST_PATTERN_SPLIT.split(item) if t.strip()]
+    return out
+
+
+@router.get("/references")
+async def inventory_references(
+    name: str = Query(..., min_length=1, max_length=200),
+    user: str = Depends(get_current_user),
+):
+    """Playbooks whose plays name *name* in `hosts:` (top-level .yml files of each playbook)."""
+    settings = get_settings()
+    found: List[Dict[str, str]] = []
+    root = settings.playbooks_path
+    if root.is_dir():
+        for pb in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
+            for f in sorted(pb.glob("*.y*ml")):
+                if f.suffix in (".yml", ".yaml") and name in _play_targets(f):
+                    found.append({"playbook": pb.name, "file": f.name})
+    return {"name": name, "references": found}

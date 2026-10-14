@@ -6,6 +6,12 @@
 <i class="bi bi-gear me-2"></i>Settings
 {% endblock %}
 
+{% set is_settings_admin = user_context and user_context.is_admin %}
+
+{% block extra_css %}
+<link href="/static/css/pages/settings-admin.css" rel="stylesheet">
+{% endblock %}
+
 {% block content %}
 <div class="container-fluid py-4">
 
@@ -43,6 +49,24 @@
         <i class="bi bi-archive me-1"></i>Backups
       </button>
     </li>
+    {% if is_settings_admin %}
+    <li class="nav-item-divider" aria-hidden="true"></li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-packages" data-admin-tab="packages">
+        <i class="bi bi-box-seam me-1"></i>Python Packages
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-galaxy" data-admin-tab="galaxy">
+        <i class="bi bi-collection me-1"></i>Roles &amp; Collections
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-credentials" data-admin-tab="credentials">
+        <i class="bi bi-key me-1"></i>Credentials &amp; Files
+      </button>
+    </li>
+    {% endif %}
   </ul>
 
   <div class="tab-content">
@@ -445,8 +469,101 @@
       </div>
     </div><!-- /tab-backups -->
 
+    {% if is_settings_admin %}
+    {% include "components/settings/_python_packages.html" %}
+    {% include "components/settings/_roles_collections.html" %}
+    {% include "components/settings/_credentials_files.html" %}
+    {% endif %}
+
   </div><!-- /tab-content -->
 </div>
+
+{% if is_settings_admin %}
+<!-- Floating operation log (pip / ansible-galaxy) — static/js/settings-oplog.js -->
+<div class="xc-window op-window" id="opLogWindow" role="dialog" aria-label="Operation log" hidden>
+  <div class="xc-titlebar" data-role="titlebar">
+    <i class="bi bi-terminal xc-title-icon" aria-hidden="true"></i>
+    <span class="xc-dot" data-role="dot"></span>
+    <div class="xc-title">
+      <span class="xc-title-main">Operation log</span>
+      <span class="xc-title-sub" data-role="subtitle">pip and ansible-galaxy operations</span>
+    </div>
+    <div class="xc-controls">
+      <button type="button" class="xc-btn" data-act="minimize" title="Minimize"><i class="bi bi-dash-lg"></i></button>
+      <button type="button" class="xc-btn" data-act="close" title="Close (running operations continue)"><i class="bi bi-x-lg"></i></button>
+    </div>
+  </div>
+  <div class="xc-tabs" role="tablist">
+    <button type="button" class="xc-tab" role="tab" data-pane="pip"><span class="xc-dot" data-role="dot-pip"></span><span class="xc-tab-label">Python packages</span></button>
+    <button type="button" class="xc-tab" role="tab" data-pane="galaxy"><span class="xc-dot" data-role="dot-galaxy"></span><span class="xc-tab-label">Roles &amp; Collections</span></button>
+  </div>
+  <div class="op-pane" data-pane="pip" role="tabpanel">
+    <div class="op-statusbar">
+      <span class="job-status" id="pkg-job-status"><span class="op-muted">No operation running</span></span>
+      <button type="button" class="xc-btn xc-btn-danger" id="pkg-job-cancel" hidden><i class="bi bi-stop-circle"></i><span>Cancel</span></button>
+    </div>
+    <div class="op-body">
+      <div class="job-log" id="pkg-job-log" role="log" aria-live="polite"><span class="job-log-empty">pip output appears here while an operation runs. Pick a recent operation to view its output.</span></div>
+      <aside class="op-history"><div class="op-history-title">Recent operations</div><div class="list-group adm-history" id="pkg-job-history"></div></aside>
+    </div>
+  </div>
+  <div class="op-pane" data-pane="galaxy" role="tabpanel" hidden>
+    <div class="op-statusbar">
+      <span class="job-status" id="galaxy-job-status"><span class="op-muted">No operation running</span></span>
+      <button type="button" class="xc-btn xc-btn-danger" id="galaxy-job-cancel" hidden><i class="bi bi-stop-circle"></i><span>Cancel</span></button>
+    </div>
+    <div class="op-body">
+      <div class="job-log" id="galaxy-job-log" role="log" aria-live="polite"><span class="job-log-empty">ansible-galaxy output appears here while an operation runs. Pick a recent operation to view its output.</span></div>
+      <aside class="op-history"><div class="op-history-title">Recent operations</div><div class="list-group adm-history" id="galaxy-job-history"></div></aside>
+    </div>
+  </div>
+</div>
+<div class="op-dock" id="opLogDock" aria-label="Operation log"></div>
+
+<!-- Shared confirmation / prompt dialogs for the administration tabs -->
+<div class="modal fade" id="adminConfirmModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" data-role="title">Please confirm</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div data-role="body"></div>
+        <div class="mt-3" data-role="input-wrap" hidden>
+          <label class="form-label small" data-role="input-label" for="admin-confirm-input"></label>
+          <input type="text" class="form-control form-control-sm adm-mono" id="admin-confirm-input" data-role="input" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" data-role="ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal fade" id="adminPromptModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" data-role="title">Enter a value</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div data-role="body"></div>
+        <label class="form-label small" data-role="label" for="admin-prompt-input"></label>
+        <input type="text" class="form-control adm-mono" id="admin-prompt-input" data-role="input" autocomplete="off" maxlength="128">
+        <select class="form-select" data-role="select" aria-label="Value" hidden></select>
+        <div class="invalid-feedback" data-role="feedback"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" data-role="ok">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <!-- Ansible Server Form Modal (Add / Edit) -->
 <div class="modal fade" id="saveConnectionModal" tabindex="-1">
@@ -757,6 +874,31 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if is_settings_admin %}
+<script src="/static/js/settings-admin-common.js"></script>
+<script src="/static/js/settings-oplog.js"></script>
+<script src="/static/js/settings-packages.js"></script>
+<script src="/static/js/settings-galaxy.js"></script>
+<script src="/static/js/settings-credentials.js"></script>
+<script>
+// Administration tabs load their data the first time they are shown; #tab-… deep links work.
+document.addEventListener('DOMContentLoaded', function () {
+    const loaders = { packages: window.SettingsPackages, galaxy: window.SettingsGalaxy, credentials: window.SettingsCredentials };
+    document.querySelectorAll('[data-admin-tab]').forEach(btn => {
+        btn.addEventListener('shown.bs.tab', () => {
+            loaders[btn.dataset.adminTab].init();
+            history.replaceState(null, '', btn.dataset.bsTarget);
+        });
+    });
+    const showHashTab = () => {
+        const target = location.hash && document.querySelector(`#settingsTabs [data-bs-target="${CSS.escape(location.hash)}"]`);
+        if (target) bootstrap.Tab.getOrCreateInstance(target).show();
+    };
+    window.addEventListener('hashchange', showHashTab);
+    showHashTab();
+});
+</script>
+{% endif %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     loadSettings();

@@ -1,52 +1,342 @@
-﻿<form id="playbook-form" onsubmit="return false;">
-  <div class="section-card execution-context-summary-card" id="execution-context-summary-section">
-    <div class="section-header execution-context-summary-header">
-      <div class="section-heading-group">
-        <div class="section-heading-icon inventory-accent">
-          <i class="bi bi-sliders"></i>
+<form id="playbook-form" onsubmit="return false;">
+  {% from "components/playbook/_variable_field.html" import variable_sections, variable_field %}
+  {% set visible_fields = playbook.fields | rejectattr('name', 'equalto', 'target_hosts') | list %}
+  {% set mode_field = (visible_fields | selectattr('name', 'equalto', playbook.mode_field) | list | first) if playbook.mode_field else none %}
+  {% set section_fields = visible_fields | rejectattr('name', 'equalto', playbook.mode_field or '') | list %}
+  {% set basic_fields = section_fields | rejectattr('advanced') | list %}
+  {% set advanced_fields = section_fields | selectattr('advanced') | list %}
+  {% set dep_ns = namespace(names=[]) %}
+  {% for f in visible_fields %}{% for d in (f.dependencies or []) %}{% set dep_ns.names = dep_ns.names + [d.source_field] %}{% endfor %}{% endfor %}
+
+  <!-- Workspace: Variables (left ~75%) · Run Settings + Execution Options (right ~25%) -->
+  <div class="pb-workspace" id="pb-workspace">
+
+    <!-- ═════════ Variables — behaviour in static/js/variables-form.js ═════════ -->
+    <section class="pb-panel pb-vars-panel" id="variables-section" aria-labelledby="pb-vars-title">
+      <div class="pb-panel-head">
+        <span class="pb-panel-icon"><i class="bi bi-layers"></i></span>
+        <h2 class="pb-panel-title" id="pb-vars-title">Variables</h2>
+        {% if visible_fields %}<span class="pb-count">{{ visible_fields|length }}</span>{% endif %}
+        <div class="vf-stats ms-auto" aria-live="polite">
+          <span class="vf-stat" id="vf-stat-required" hidden><i class="bi bi-asterisk"></i><span>0</span> required</span>
+          <span class="vf-stat vf-stat-missing" id="vf-stat-missing" hidden><i class="bi bi-exclamation-circle"></i><span>0</span> missing</span>
+          <span class="vf-stat vf-stat-modified" id="vf-stat-modified" hidden><i class="bi bi-pencil"></i><span>0</span> changed</span>
         </div>
-        <div>
+      </div>
+      <div class="pb-vars-toolbar">
+        <div class="vf-filter">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <input type="search" class="form-control form-control-sm" id="vf-filter"
+                 placeholder="Filter variables by name, label or help text…" aria-label="Filter variables" autocomplete="off"
+                 {% if not visible_fields %}disabled{% endif %}>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary pb-tool-btn" onclick="showSchemaBuilder()" title="Edit the form fields">
+          <i class="bi bi-diagram-3 me-1"></i>Schema Builder
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary pb-tool-btn" onclick="resetVariablesToDefaults()" title="Reset all variables to their defaults">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary pb-icon-btn" id="vf-toggle-all" title="Collapse all sections" aria-label="Collapse all sections">
+          <i class="bi bi-arrows-collapse"></i>
+        </button>
+      </div>
+      {% if mode_field %}
+      <!-- Operation mode: chosen first; fields can be limited to modes (Form Builder → Visibility) -->
+      <div class="pb-mode-bar" id="pb-mode-bar" data-mode-field="{{ mode_field.name }}">
+        <div class="pb-mode-text">
+          <span class="pb-mode-label">{{ mode_field.label or 'Operation Mode' }}{% if mode_field.required %}<span class="vf-req">*</span>{% endif %}</span>
+          {% if mode_field.help_text or mode_field.description %}<span class="pb-mode-help">{{ mode_field.help_text or mode_field.description }}</span>{% endif %}
+        </div>
+        <div class="pb-mode-seg" role="radiogroup" aria-label="{{ mode_field.label or 'Operation Mode' }}">
+          {% for opt in mode_field.options %}
+          <button type="button" class="pb-mode-btn" role="radio" data-mode="{{ opt }}" aria-checked="false">
+            <i class="bi {{ 'bi-trash3' if opt|lower in ['destroy', 'delete', 'remove', 'absent', 'terminate'] else ('bi-arrow-repeat' if opt|lower in ['update', 'upgrade', 'reconfigure', 'configure', 'restart'] else ('bi-plus-circle' if opt|lower in ['create', 'provision', 'deploy', 'present', 'install'] else 'bi-dot')) }}"></i>{{ opt|replace('_', ' ')|capitalize }}
+          </button>
+          {% endfor %}
+        </div>
+        <div class="pb-mode-field">{{ variable_field(mode_field, playbook) }}</div>
+      </div>
+      {% endif %}
+      <div class="pb-vars-scroll" id="pb-vars-scroll">
+        {% if visible_fields %}
+        <div id="variables-form">
+          {{ variable_sections(basic_fields, advanced_fields, playbook, dep_ns.names) }}
+        </div>
+        <div class="vf-no-match" id="vf-no-match" hidden>
+          <i class="bi bi-search"></i> No variables match the filter.
+        </div>
+        {% else %}
+        <div class="vf-empty">
+          <i class="bi bi-sliders2"></i>
+          <div class="fw-semibold">No variables defined</div>
+          <div>Add fields with the <b>Schema Builder</b> or a <code>ui_schema.yml</code> next to the playbook.</div>
+        </div>
+        {% endif %}
+
+  <div class="section-card" id="tags-section" style="display:none">
+          <div class="section-header" onclick="toggleSection('tags-section')">
           <h6>
-            <span>Run Settings</span>
-            <span class="badge bg-secondary rounded-pill d-none" id="ssh-active-badge">SSH Active</span>
+            <i class="bi bi-tags"></i>
+            <span>Tags</span>
+            <span class="badge bg-secondary rounded-pill" id="tags-active-count">0 active</span>
           </h6>
-          <div class="section-subtitle">Inventory and SSH summary for this playbook run</div>
+          <i class="bi bi-chevron-down section-toggle"></i>
+          </div>
+          <div class="section-body">
+          <div class="row g-3">
+            <div class="col-md-6">
+            <label class="form-label small fw-medium"><i class="bi bi-check2-circle me-1"></i>Include Tags</label>
+            <div id="include-tags-container" class="border rounded p-2" style="min-height:42px">
+              <span class="text-muted small">No tags — run all tasks</span>
+            </div>
+            </div>
+            <div class="col-md-6">
+            <label class="form-label small fw-medium"><i class="bi bi-x-circle me-1"></i>Skip Tags</label>
+            <div id="skip-tags-container" class="border rounded p-2" style="min-height:42px">
+              <span class="text-muted small">No skip tags</span>
+            </div>
+            </div>
+          </div>
+          <input type="hidden" id="include-tags" name="include_tags">
+          <input type="hidden" id="skip-tags" name="skip_tags">
+          <div class="form-text mt-2">Click a tag to toggle include/skip. Tags are passed as <code>--tags</code> / <code>--skip-tags</code> to ansible-playbook.</div>
+
+          <div id="uploads-tags-hint" class="form-text mt-2 d-none"></div>
+
+          <div class="variable-field-card variable-field mt-3 d-none" id="global-uploads-card">
+            <label class="form-label mb-2">
+            Uploaded Files
+            <span class="badge bg-info-subtle text-info-emphasis ms-1">Tag-gated</span>
+            </label>
+            <div class="file-upload-field"
+             id="fuf-uploaded_files"
+             data-var-name="uploaded_files"
+             data-field-label="Uploaded Files"
+             data-required="false"
+             data-accept=""
+             data-playbook-path="{{ playbook.path }}"
+             data-uploads-enabled="{{ 'true' if playbook.uploads_enabled else 'false' }}"
+             data-upload-destination-enabled="{{ 'true' if playbook.uploads_destination_dir else 'false' }}"
+             data-destination-dir="{{ playbook.uploads_destination_dir or '' }}"
+             data-allowed-tags="{{ (playbook.uploads_allowed_tags or [])|join(',') }}">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-primary btn-sm"
+              onclick="openFileUploadModal('uploaded_files')">
+            <i class="bi bi-upload me-1"></i>Upload Files
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm"
+              id="fuf-clear-btn-uploaded_files"
+              onclick="clearUploadedFiles('uploaded_files')"
+              disabled>
+            <i class="bi bi-trash me-1"></i>Clear
+            </button>
+            </div>
+            <div class="small text-muted mt-2">
+            Destination: <span id="fuf-path-uploaded_files"></span>
+            </div>
+            <div class="small text-muted">Variable <code>uploaded_files</code> stores filenames as a list. Helper vars: <code>uploaded_files_paths</code> and <code>uploaded_files_upload_dir</code>.</div>
+            <div class="file-upload-summary mt-2" id="fuf-summary-uploaded_files">
+            <div class="text-muted small" id="fuf-empty-uploaded_files">No files uploaded</div>
+            <div class="file-upload-list d-none" id="fuf-list-uploaded_files"></div>
+            </div>
+            </div>
+          </div>
+          </div>
         </div>
       </div>
-      <button type="button" class="btn btn-primary btn-sm execution-context-open-btn" onclick="openExecutionContextModal()">
-        <i class="bi bi-sliders2 me-1"></i>Configure Run
-      </button>
-    </div>
-    <div class="section-body execution-context-summary-body">
-      <div class="execution-context-summary-grid">
-        <div class="execution-summary-item">
-          <div class="execution-summary-label">Inventory</div>
-          <div class="execution-summary-value" id="execution-context-summary-targets">All hosts</div>
+    </section>
+
+    <!-- ═════════ Right column ═════════ -->
+    <aside class="pb-run-sidebar" aria-label="Run settings and execution">
+
+      <!-- Run Settings: inline selectors drive the controls in #executionContextModal (static/js/run-settings.js) -->
+      <section class="pb-panel pb-side-card" id="execution-context-summary-section" aria-labelledby="pb-run-title">
+        <div class="pb-panel-head">
+          <span class="pb-panel-icon"><i class="bi bi-gear"></i></span>
+          <div class="min-w-0">
+            <h2 class="pb-panel-title" id="pb-run-title">Run Settings</h2>
+            <div class="pb-panel-sub">Inventory and SSH for this run</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary pb-icon-btn ms-auto" onclick="openExecutionContextModal()"
+                  title="SSH credentials" aria-label="SSH credentials"><i class="bi bi-sliders2"></i></button>
+          <span class="badge bg-secondary rounded-pill d-none" id="ssh-active-badge">SSH</span>
         </div>
-        <div class="execution-summary-item">
-          <div class="execution-summary-label">Source</div>
-          <div class="execution-summary-value" id="execution-context-summary-source">Playbook inventory</div>
+        <div class="pb-side-body">
+          <label class="pb-label" for="rs-source">Inventory</label>
+          <div class="pb-row">
+            <span class="pb-field-icon"><i class="bi bi-diagram-2"></i></span>
+            <select class="form-select form-select-sm pb-source-select" id="rs-source" aria-label="Inventory source">
+              <option value="playbook">Playbook</option>
+              <option value="master">Master</option>
+            </select>
+            <select class="form-select form-select-sm" id="rs-file" aria-label="Inventory file">
+              <option value="">Loading…</option>
+            </select>
+          </div>
+          <div class="pb-help pb-file-path" id="rs-file-path"></div>
+          <div class="pb-help d-none"><span id="execution-context-summary-source">Playbook inventory</span></div>
+
+          <div class="pb-label-row">
+            <label class="pb-label" for="rs-target">Targets</label>
+            <span class="pb-hostinfo" id="rs-hostinfo" tabindex="0" role="button" aria-label="Selected hosts and connection details" aria-describedby="rs-hostcard">
+              <i class="bi bi-info-circle"></i>
+              <span class="pb-hostcard" id="rs-hostcard" role="tooltip"></span>
+            </span>
+          </div>
+          <div class="pb-row pb-target-row">
+            <span class="pb-field-icon"><i class="bi bi-hdd-network"></i></span>
+            <select class="form-select form-select-sm" id="rs-target">
+              <option value="all">All hosts</option>
+              <option value="localhost">Localhost</option>
+              <option value="group">Host group…</option>
+              <option value="hosts">Specific hosts…</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary pb-icon-btn" id="rs-pick" title="Choose hosts" aria-label="Choose hosts" aria-expanded="false" aria-controls="rs-picker" hidden>
+              <i class="bi bi-pencil-square"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary pb-icon-btn" id="rs-refresh" title="Reload inventory files and hosts" aria-label="Reload inventory">
+              <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <div class="pb-picker" id="rs-picker" role="dialog" aria-label="Choose targets" hidden>
+              <div class="pb-picker-head">
+                <span class="pb-picker-title" id="rs-picker-title">Choose hosts</span>
+                <button type="button" class="btn-close btn-sm" data-picker="close" aria-label="Close"></button>
+              </div>
+              <div class="pb-picker-search">
+                <i class="bi bi-search"></i>
+                <input type="search" class="form-control form-control-sm" id="rs-picker-q" placeholder="Filter by name, address or group" autocomplete="off">
+              </div>
+              <div class="pb-picker-list" id="rs-picker-list" role="listbox"></div>
+              <div class="pb-picker-foot">
+                <span class="pb-picker-count" id="rs-picker-count"></span>
+                <span class="ms-auto d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-link p-0" data-picker="all">All</button>
+                  <button type="button" class="btn btn-sm btn-link p-0" data-picker="none">None</button>
+                  <button type="button" class="btn btn-sm btn-primary" data-picker="close">Done</button>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="pb-help">
+            <span id="execution-context-summary-targets">All hosts</span>
+            <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" id="rs-edit-targets" hidden>Change</button>
+          </div>
+
+          <label class="pb-label" for="rs-ssh">SSH Credentials</label>
+          <div class="pb-row">
+            <span class="pb-field-icon"><i class="bi bi-key"></i></span>
+            <select class="form-select form-select-sm" id="rs-ssh">
+              <option value="none">No SSH credentials</option>
+              <option value="vault">From a vault…</option>
+              <option value="manual">Enter manually…</option>
+            </select>
+          </div>
+          <div class="pb-help">
+            <span id="execution-context-summary-ssh">No SSH credentials selected</span>
+            <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" id="rs-edit-ssh" hidden>Change</button>
+          </div>
         </div>
-        <div class="execution-summary-item">
-          <div class="execution-summary-label">SSH</div>
-          <div class="execution-summary-value" id="execution-context-summary-ssh">No SSH credentials selected</div>
+      </section>
+
+      <!-- Execution Options + actions -->
+      <section class="pb-panel pb-side-card" id="options-section" aria-labelledby="pb-exec-title">
+        <div class="pb-panel-head">
+          <span class="pb-panel-icon"><i class="bi bi-play-circle"></i></span>
+          <h2 class="pb-panel-title" id="pb-exec-title">Execution Options</h2>
         </div>
-      </div>
-    </div>
+        <div class="pb-side-body">
+          <div class="pb-opt-grid">
+            <label class="pb-opt" for="check-mode">
+              <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="check-mode" name="check_mode"></span>
+              <span><span class="pb-opt-title">Check Mode</span><span class="pb-opt-sub">Dry run without changes</span></span>
+            </label>
+            <label class="pb-opt" for="diff-mode">
+              <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="diff-mode" name="diff_mode"></span>
+              <span><span class="pb-opt-title">Diff Mode</span><span class="pb-opt-sub">Show file differences</span></span>
+            </label>
+            <label class="pb-opt" for="become">
+              <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="become" name="become" onchange="toggleBecomeOptions()"></span>
+              <span><span class="pb-opt-title">Sudo</span><span class="pb-opt-sub">Privilege escalation</span></span>
+            </label>
+            <div class="pb-opt pb-opt-select">
+              <label class="pb-opt-title" for="verbose">Verbosity</label>
+              <select class="form-select form-select-sm" id="verbose" name="verbose">
+                <option value="0">Normal</option>
+                <option value="1">-v</option>
+                <option value="2">-vv</option>
+                <option value="3">-vvv</option>
+                <option value="4">-vvvv</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="pb-opt-grid pb-adv-exec" id="advanced-exec-controls" style="display:none">
+            <div>
+              <label class="pb-label" for="limit-hosts">Limit hosts</label>
+              <input type="text" class="form-control form-control-sm" id="limit-hosts" name="limit" placeholder="host1,host2 or group">
+            </div>
+            <div>
+              <label class="pb-label" for="forks">Forks</label>
+              <input type="number" class="form-control form-control-sm" id="forks" name="forks" value="5" min="1" max="50">
+            </div>
+            <div id="become-user-section" style="display:none">
+              <label class="pb-label" for="become-user">Become user</label>
+              <input type="text" class="form-control form-control-sm" id="become-user" name="become_user" value="root">
+            </div>
+          </div>
+
+          <div class="pb-actions">
+            {% if user == 'guest' %}
+            <button type="button" class="btn btn-secondary execute-btn w-100" disabled>
+              <i class="bi bi-lock me-2"></i>Read-only mode
+            </button>
+            {% else %}
+            <div class="btn-group pb-run-group">
+              <button type="button" class="btn btn-primary execute-btn" id="execute-btn" onclick="executePlaybook(event)">
+                <i class="bi bi-play-fill me-2"></i>Execute Playbook
+              </button>
+              <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"
+                      aria-expanded="false" aria-label="More run options"></button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); document.getElementById('check-mode').checked = true; executePlaybook(event)">
+                  <i class="bi bi-shield-check me-2"></i>Run in check mode</a></li>
+                <li class="d-none" id="rollback-btn" title="Execute rollback playbook / rollback-tagged tasks">
+                  <a class="dropdown-item text-danger" href="#" onclick="event.preventDefault(); executeRollback()"><i class="bi bi-arrow-counterclockwise me-2"></i>Rollback</a></li>
+                {% if playbook.actions %}
+                <li><hr class="dropdown-divider"></li>
+                <li><h6 class="dropdown-header">Actions</h6></li>
+                {% for action in playbook.actions %}
+                <li><a class="dropdown-item" href="#"
+                       onclick="event.preventDefault(); executeAction('{{ action.name|replace("'", "\\'") }}', '{{ action.playbook_file|replace("'", "\\'") }}', {{ 'true' if action.confirm else 'false' }}, '{{ action.confirm_message|replace("'", "\\'") if action.confirm_message else '' }}')">
+                  {% if action.icon %}<i class="bi bi-{{ action.icon }} me-2"></i>{% endif %}{{ action.label }}</a></li>
+                {% endfor %}
+                {% endif %}
+              </ul>
+            </div>
+            <div class="btn-group pb-schedule-group">
+              <button type="button" class="btn btn-outline-primary" id="schedule-btn" onclick="openScheduleModal()"
+                      title="Schedule this run with the current settings">
+                <i class="bi bi-calendar-plus me-1"></i>Schedule
+              </button>
+              <button type="button" class="btn btn-outline-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"
+                      aria-expanded="false" aria-label="More schedule options"></button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); openScheduleModal()"><i class="bi bi-calendar-plus me-2"></i>New schedule…</a></li>
+                <li><a class="dropdown-item" href="/schedules"><i class="bi bi-calendar-week me-2"></i>Manage schedules</a></li>
+              </ul>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+
+      {% include "components/playbook/_console_and_generated.html" %}
+    </aside>
   </div>
 
-  <div class="modal fade" id="executionContextModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered">
-      <div class="modal-content execution-context-modal">
-        <div class="modal-header">
-          <div>
-            <h5 class="modal-title">Configure Run</h5>
-            <div class="small text-muted">Set inventory first, then SSH if needed.</div>
-          </div>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <div class="execution-context-modal-grid">
+  <!-- Target state: driven by Run Settings (Inventory / Targets / picker in static/js/run-settings.js).
+       Kept as the single source of truth for playbook.js; never shown. -->
+  <div id="pb-target-state" class="d-none" aria-hidden="true">
             <div id="inventory-section" class="execution-context-panel">
               <div class="execution-context-panel-title-row">
                 <div class="section-heading-group">
@@ -107,643 +397,136 @@
                 </div>
               </div>
             </div>
+  </div>
 
-            <div id="ssh-section" class="execution-context-panel">
-              <div class="execution-context-panel-title-row">
-                <div class="section-heading-group">
-                  <div class="section-heading-icon ssh-accent">
-                    <i class="bi bi-key"></i>
+  <!-- SSH credentials dialog (opened from Run Settings → SSH Credentials) -->
+  <div class="modal fade" id="executionContextModal" tabindex="-1" aria-hidden="true" aria-labelledby="ssh-dlg-title">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content execution-context-modal ssh-dialog">
+        <div class="modal-header">
+          <span class="ssh-dlg-icon"><i class="bi bi-key"></i></span>
+          <div class="min-w-0 flex-grow-1">
+            <h5 class="modal-title" id="ssh-dlg-title">SSH Credentials</h5>
+            <div class="ssh-dlg-sub">How Ansible logs in to <b id="ssh-dlg-targets">the target hosts</b></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="ssh-creds">
+            <div class="ssh-opts" role="radiogroup" aria-label="Credential source">
+              <label class="ssh-opt">
+                <input type="radio" name="ssh-mode" id="ssh-mode-none" value="none" checked onchange="onSshModeChange()">
+                <span class="ssh-opt-body">
+                  <i class="bi bi-slash-circle"></i>
+                  <span class="ssh-opt-text"><b>None</b><small>Use inventory or controller defaults</small></span>
+                </span>
+              </label>
+              <label class="ssh-opt">
+                <input type="radio" name="ssh-mode" id="ssh-mode-vault" value="vault" onchange="onSshModeChange()">
+                <span class="ssh-opt-body">
+                  <i class="bi bi-safe2"></i>
+                  <span class="ssh-opt-text"><b>From a vault</b><small>User and password or key kept in a vault</small></span>
+                </span>
+              </label>
+              <label class="ssh-opt">
+                <input type="radio" name="ssh-mode" id="ssh-mode-manual" value="manual" onchange="onSshModeChange()">
+                <span class="ssh-opt-body">
+                  <i class="bi bi-pencil-square"></i>
+                  <span class="ssh-opt-text"><b>Enter manually</b><small>For this run only, never saved</small></span>
+                </span>
+              </label>
+            </div>
+
+            <div id="ssh-vault-panel" class="ssh-panel" style="display:none">
+              <div class="ssh-vault-row">
+                <div class="ssh-field ssh-vault-pick">
+                  <label class="form-label" for="ssh-vault-name">Vault</label>
+                  <select class="form-select form-select-sm" id="ssh-vault-name" onchange="onSshVaultChange()">
+                    <option value="">Select vault…</option>
+                  </select>
+                </div>
+                <div id="ssh-test-col" style="display:none">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="testSshConnection()" id="ssh-test-btn">
+                    <i class="bi bi-lightning me-1"></i>Test Connection
+                  </button>
+                </div>
+              </div>
+              <div class="ssh-hint" id="ssh-vault-hint"><i class="bi bi-info-circle"></i>You'll be asked for the vault password, then map its keys below.</div>
+              <div id="ssh-vault-fields" style="display:none">
+                <div class="ssh-sub">Vault keys</div>
+                <div class="ssh-grid">
+                  <div class="ssh-field">
+                    <label class="form-label" for="ssh-user-key">SSH user</label>
+                    <select class="form-select form-select-sm" id="ssh-user-key">
+                      <option value="">— not mapped —</option>
+                    </select>
                   </div>
-                  <div>
-                    <h6 class="mb-0">SSH Credentials</h6>
-                    <div class="section-subtitle">Optional access details for runtime authentication</div>
+                  <div class="ssh-field">
+                    <label class="form-label" for="ssh-auth-type">Authentication</label>
+                    <select class="form-select form-select-sm" id="ssh-auth-type" onchange="onSshAuthTypeChange()">
+                      <option value="password">Password</option>
+                      <option value="key">SSH private key</option>
+                    </select>
+                  </div>
+                  <div class="ssh-field" id="ssh-pw-key-col">
+                    <label class="form-label" for="ssh-password-key">SSH password</label>
+                    <select class="form-select form-select-sm" id="ssh-password-key">
+                      <option value="">— not mapped —</option>
+                    </select>
+                  </div>
+                  <div class="ssh-field d-none" id="ssh-privkey-key-col">
+                    <label class="form-label" for="ssh-privkey-key">SSH private key</label>
+                    <select class="form-select form-select-sm" id="ssh-privkey-key">
+                      <option value="">— not mapped —</option>
+                    </select>
+                  </div>
+                  <div class="ssh-field">
+                    <label class="form-label" for="ssh-become-key">Become password <span class="ssh-opt-tag">optional</span></label>
+                    <select class="form-select form-select-sm" id="ssh-become-key">
+                      <option value="">— not mapped —</option>
+                    </select>
                   </div>
                 </div>
               </div>
-              <div class="section-body">
-                <div class="ssh-mode-grid mb-3">
-                  <label class="ssh-mode-card">
-                    <input class="form-check-input" type="radio" name="ssh-mode" id="ssh-mode-none" value="none" checked onchange="onSshModeChange()">
-                    <span class="ssh-mode-card-body">
-                      <i class="bi bi-record-circle"></i>
-                      <span>None</span>
-                    </span>
-                  </label>
-                  <label class="ssh-mode-card">
-                    <input class="form-check-input" type="radio" name="ssh-mode" id="ssh-mode-vault" value="vault" onchange="onSshModeChange()">
-                    <span class="ssh-mode-card-body">
-                      <i class="bi bi-safe2"></i>
-                      <span>Use Vault Credentials</span>
-                    </span>
-                  </label>
-                  <label class="ssh-mode-card">
-                    <input class="form-check-input" type="radio" name="ssh-mode" id="ssh-mode-manual" value="manual" onchange="onSshModeChange()">
-                    <span class="ssh-mode-card-body">
-                      <i class="bi bi-pencil"></i>
-                      <span>Manual Input</span>
-                    </span>
-                  </label>
-                </div>
-                <div class="ssh-dynamic-area">
-                  <div id="ssh-vault-panel" style="display:none">
-                    <div class="row g-3">
-                      <div class="col-md-4">
-                        <label class="form-label small fw-medium">Vault</label>
-                        <select class="form-select form-select-sm" id="ssh-vault-name" onchange="onSshVaultChange()">
-                          <option value="">Select vaultâ€¦</option>
-                        </select>
-                      </div>
-                      <div class="col-md-4" id="ssh-test-col" style="display:none">
-                        <label class="form-label small fw-medium">&nbsp;</label><br>
-                        <button type="button" class="btn btn-sm btn-outline-info" onclick="testSshConnection()" id="ssh-test-btn">
-                          <i class="bi bi-lightning me-1"></i>Test Connection
-                        </button>
-                      </div>
-                    </div>
-                    <div id="ssh-vault-fields" class="mt-3" style="display:none">
-                      <div class="row g-3 align-items-start">
-                        <div class="col-lg-3 col-md-6">
-                          <label class="form-label small fw-medium">SSH User key</label>
-                          <select class="form-select form-select-sm" id="ssh-user-key">
-                            <option value="">â€” not mapped â€”</option>
-                          </select>
-                        </div>
-                        <div class="col-lg-3 col-md-6">
-                          <label class="form-label small fw-medium">Auth Type</label>
-                          <select class="form-select form-select-sm" id="ssh-auth-type" onchange="onSshAuthTypeChange()">
-                            <option value="password">Password</option>
-                            <option value="key">SSH Private Key</option>
-                          </select>
-                        </div>
-                        <div class="col-lg-3 col-md-6" id="ssh-pw-key-col">
-                          <label class="form-label small fw-medium">SSH Password key</label>
-                          <select class="form-select form-select-sm" id="ssh-password-key">
-                            <option value="">â€” not mapped â€”</option>
-                          </select>
-                        </div>
-                        <div class="col-lg-3 col-md-6 d-none" id="ssh-privkey-key-col">
-                          <label class="form-label small fw-medium">SSH Private Key key</label>
-                          <select class="form-select form-select-sm" id="ssh-privkey-key">
-                            <option value="">â€” not mapped â€”</option>
-                          </select>
-                        </div>
-                        <div class="col-lg-3 col-md-6">
-                          <label class="form-label small fw-medium">Become Password key
-                            <span class="text-muted fw-normal">(optional)</span>
-                          </label>
-                          <select class="form-select form-select-sm" id="ssh-become-key">
-                            <option value="">â€” not mapped â€”</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                    <div id="ssh-status" class="mt-2"></div>
-                  </div>
+              <div id="ssh-status" class="ssh-status"></div>
+            </div>
 
-                  <div id="ssh-manual-panel" style="display:none">
-                    <div class="row g-3 align-items-start">
-                      <div class="col-lg-3 col-md-6">
-                        <label class="form-label small fw-medium">SSH User</label>
-                        <input type="text" class="form-control form-control-sm" id="ssh-manual-user" placeholder="e.g. ansible" autocomplete="off">
-                      </div>
-                      <div class="col-lg-3 col-md-6">
-                        <label class="form-label small fw-medium">Auth Type</label>
-                        <select class="form-select form-select-sm" id="ssh-manual-auth" onchange="onSshManualAuthChange()">
-                          <option value="password">Password</option>
-                          <option value="key">Private Key</option>
-                        </select>
-                      </div>
-                      <div class="col-lg-3 col-md-6" id="ssh-manual-pw-col">
-                        <label class="form-label small fw-medium">SSH Password</label>
-                        <div class="input-group input-group-sm">
-                          <input type="password" class="form-control" id="ssh-manual-password" autocomplete="new-password">
-                          <button class="btn btn-outline-secondary" type="button" onclick="togglePwVis('ssh-manual-password', this)">
-                            <i class="bi bi-eye"></i>
-                          </button>
-                        </div>
-                      </div>
-                      <div class="col-lg-3 col-md-6 d-none" id="ssh-manual-key-col">
-                        <label class="form-label small fw-medium">Private Key (PEM)</label>
-                        <textarea class="form-control form-control-sm font-monospace" id="ssh-manual-privkey" rows="3" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
-                      </div>
-                      <div class="col-lg-3 col-md-6">
-                        <label class="form-label small fw-medium">Become Password
-                          <span class="text-muted fw-normal">(optional)</span>
-                        </label>
-                        <div class="input-group input-group-sm">
-                          <input type="password" class="form-control" id="ssh-manual-become" autocomplete="new-password">
-                          <button class="btn btn-outline-secondary" type="button" onclick="togglePwVis('ssh-manual-become', this)">
-                            <i class="bi bi-eye"></i>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+            <div id="ssh-manual-panel" class="ssh-panel" style="display:none">
+              <div class="ssh-grid">
+                <div class="ssh-field">
+                  <label class="form-label" for="ssh-manual-user">SSH user</label>
+                  <input type="text" class="form-control form-control-sm" id="ssh-manual-user" placeholder="e.g. ansible" autocomplete="off">
+                </div>
+                <div class="ssh-field">
+                  <label class="form-label" for="ssh-manual-auth">Authentication</label>
+                  <select class="form-select form-select-sm" id="ssh-manual-auth" onchange="onSshManualAuthChange()">
+                    <option value="password">Password</option>
+                    <option value="key">Private key</option>
+                  </select>
+                </div>
+                <div class="ssh-field" id="ssh-manual-pw-col">
+                  <label class="form-label" for="ssh-manual-password">SSH password</label>
+                  <input type="password" class="form-control form-control-sm" id="ssh-manual-password" autocomplete="new-password">
+                </div>
+                <div class="ssh-field ssh-span-2 d-none" id="ssh-manual-key-col">
+                  <label class="form-label" for="ssh-manual-privkey">Private key (PEM)</label>
+                  <textarea class="form-control form-control-sm font-monospace vf-masked" id="ssh-manual-privkey" rows="4" placeholder="Paste the private key (hidden)" spellcheck="false" autocomplete="off"></textarea>
+                </div>
+                <div class="ssh-field">
+                  <label class="form-label" for="ssh-manual-become">Become password <span class="ssh-opt-tag">optional</span></label>
+                  <input type="password" class="form-control form-control-sm" id="ssh-manual-become" autocomplete="new-password">
                 </div>
               </div>
+              <div class="ssh-hint"><i class="bi bi-shield-lock"></i>Sent only with this run and masked in logs and history.</div>
             </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-primary" onclick="applyExecutionContextSelection()">OK</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="applyExecutionContextSelection()"><i class="bi bi-check2 me-1"></i>Apply</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Variables Section -->
-  <div class="section-card" id="variables-section">
-    <div class="section-header" onclick="toggleSection('variables-section')">
-      <div class="section-heading-group">
-        <div class="section-heading-icon variables-accent">
-          <i class="bi bi-sliders2"></i>
-        </div>
-        <div>
-          <h6>
-            <span>Variables</span>
-          {% set visible_fields = playbook.fields | rejectattr('name', 'equalto', 'target_hosts') | list %}
-          {% if visible_fields %}
-          <span class="badge bg-secondary rounded-pill">{{ visible_fields|length }}</span>
-            {% endif %}
-          </h6>
-          <div class="section-subtitle">Define variables for this playbook run</div>
-        </div>
-      </div>
-      <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-sm btn-icon"
-            onclick="event.stopPropagation(); showSchemaBuilder()"
-            title="Edit Schema">
-          <i class="bi bi-pencil-square"></i>
-        </button>
-        <button type="button" class="btn btn-sm btn-icon"
-            onclick="event.stopPropagation(); resetVariablesToDefaults()"
-            title="Reset to Defaults">
-          <i class="bi bi-arrow-counterclockwise"></i>
-        </button>
-        <i class="bi bi-chevron-down section-toggle"></i>
-      </div>
-    </div>
-    <div class="section-body">
-      {% if visible_fields %}
-      <div class="variables-grid" id="variables-form">
-      {% for field in visible_fields %}
-        {% if not field.advanced %}
-        <div class="variable-field-card variable-field" data-var-name="{{ field.name }}">
-          <label class="form-label mb-2" for="var-{{ field.name }}">
-            {{ field.label or field.name }}
-            {% if field.required %}<span class="text-danger">*</span>{% endif %}
-            <span class="var-source-badge ms-1"></span>
-          </label>
-
-          {% if field.type == 'select' %}
-          <select class="form-select form-select-sm"
-              id="var-{{ field.name }}"
-              name="{{ field.name }}"
-              {% if field.required %}required{% endif %}>
-            <option value="">Select...</option>
-            {% for option in field.options %}
-            <option value="{{ option }}" {% if field.default == option %}selected{% endif %}>
-              {{ option }}
-            </option>
-            {% endfor %}
-          </select>
-
-          {% elif field.type == 'number' %}
-          <input type="number"
-               class="form-control form-control-sm"
-               id="var-{{ field.name }}"
-               name="{{ field.name }}"
-               value="{{ field.default or '' }}"
-               placeholder="{{ field.placeholder or '' }}"
-               {% if field.required %}required{% endif %}>
-
-          {% elif field.type == 'checkbox' %}
-          <div class="variable-toggle-row">
-            <label class="toggle-switch mb-0" for="var-{{ field.name }}">
-              <input type="checkbox"
-                   id="var-{{ field.name }}"
-                   name="{{ field.name }}"
-                   {% if field.default %}checked{% endif %}>
-              <span class="toggle-slider"></span>
-            </label>
-            <label class="form-check-label small variable-toggle-label" for="var-{{ field.name }}">
-              Enable
-            </label>
-          </div>
-
-          {% elif field.type == 'textarea' %}
-          <textarea class="form-control form-control-sm"
-                id="var-{{ field.name }}"
-                name="{{ field.name }}"
-                rows="2"
-                placeholder="{{ field.placeholder or '' }}"
-                {% if field.required %}required{% endif %}>{{ field.default or '' }}</textarea>
-
-          {% elif field.type == 'vault' %}
-          <div class="vault-field" id="vf-{{ field.name }}" data-var-name="{{ field.name }}">
-            <input type="hidden" id="var-{{ field.name }}" name="{{ field.name }}">
-            <div class="row g-2">
-              <div class="col-12">
-                <div class="input-group input-group-sm">
-                  <span class="input-group-text text-muted"><i class="bi bi-safe2"></i></span>
-                  <select class="form-select form-select-sm" id="vf-vault-{{ field.name }}"
-                      onchange="onVaultFieldVaultChange('{{ field.name }}')"
-                      {% if field.required %}required{% endif %}>
-                    <option value="">Select vaultâ€¦</option>
-                  </select>
-                </div>
-              </div>
-              <div class="col-12" id="vf-key-wrap-{{ field.name }}" style="display:none">
-                <select class="form-select form-select-sm" id="vf-key-{{ field.name }}"
-                    onchange="onVaultKeySelected('{{ field.name }}')">
-                  <option value="">Select secret keyâ€¦</option>
-                </select>
-                <div class="mt-1 small text-success d-none" id="vf-ok-{{ field.name }}">
-                  <i class="bi bi-check-circle me-1"></i>
-                  Reference stored â€” value injected at runtime
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {% elif field.type == 'file' %}
-          <div class="file-upload-field"
-             id="fuf-{{ field.name }}"
-             data-var-name="{{ field.name }}"
-             data-field-label="{{ field.label or field.name }}"
-             data-required="{{ 'true' if field.required else 'false' }}"
-             data-accept="{{ field.accept or '' }}"
-             data-playbook-path="{{ playbook.path }}"
-             data-upload-destination-enabled="{{ 'true' if field.upload_destination_enabled else 'false' }}"
-             data-destination-dir="{{ field.destination_dir or '' }}">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" class="btn btn-outline-primary btn-sm"
-              onclick="openFileUploadModal('{{ field.name }}')">
-              <i class="bi bi-upload me-1"></i>Upload Files
-            </button>
-            <button type="button" class="btn btn-outline-danger btn-sm"
-              id="fuf-clear-btn-{{ field.name }}"
-              onclick="clearUploadedFiles('{{ field.name }}')"
-              disabled>
-              <i class="bi bi-trash me-1"></i>Clear
-            </button>
-            </div>
-            <div class="small text-muted mt-2">
-            Destination: <span id="fuf-path-{{ field.name }}"></span>
-            </div>
-            <div class="small text-muted">Variable stores filenames as a list. Additional variables: {{ field.name }}_paths and {{ field.name }}_upload_dir.</div>
-            <div class="small text-muted">{% if field.placeholder %}{{ field.placeholder }}{% else %}Upload one or more files before execution.{% endif %}</div>
-            <div class="file-upload-summary mt-2" id="fuf-summary-{{ field.name }}">
-            <div class="text-muted small" id="fuf-empty-{{ field.name }}">No files uploaded</div>
-            <div class="file-upload-list d-none" id="fuf-list-{{ field.name }}"></div>
-            </div>
-          </div>
-
-          {% else %}
-          <input type="text"
-               class="form-control form-control-sm"
-               id="var-{{ field.name }}"
-               name="{{ field.name }}"
-               value="{{ field.default or '' }}"
-               placeholder="{{ field.placeholder or '' }}"
-               {% if field.required %}required{% endif %}>
-          {% endif %}
-
-          {% if field.description %}
-          <small class="form-text text-muted mt-1 d-block">{{ field.description }}</small>
-          {% endif %}
-        </div>
-        {% endif %}
-        {% endfor %}
-      </div>
-
-      {% set advanced_fields = visible_fields | selectattr('advanced', 'equalto', true) | list %}
-      {% if advanced_fields %}
-      <div class="section-card mt-3 collapsed" id="advanced-options-section">
-        <div class="section-header" onclick="toggleSection('advanced-options-section')" style="cursor: pointer;">
-          <h6>
-            <i class="bi bi-sliders"></i>
-            <span>Advanced Options</span>
-            <span class="badge bg-secondary rounded-pill">{{ advanced_fields|length }}</span>
-          </h6>
-          <i class="bi bi-chevron-down section-toggle"></i>
-        </div>
-        <div class="section-body">
-          <div class="variables-grid">
-            {% for field in advanced_fields %}
-            <div class="variable-field-card variable-field" data-var-name="{{ field.name }}">
-              <label class="form-label mb-2" for="var-{{ field.name }}">
-                {{ field.label or field.name }}
-                {% if field.required %}<span class="text-danger">*</span>{% endif %}
-                <span class="var-source-badge ms-1"></span>
-              </label>
-
-              {% if field.type == 'select' %}
-              <select class="form-select form-select-sm"
-                  id="var-{{ field.name }}"
-                  name="{{ field.name }}"
-                  {% if field.required %}required{% endif %}>
-                <option value="">Select...</option>
-                {% for option in field.options %}
-                <option value="{{ option }}" {% if field.default == option %}selected{% endif %}>
-                  {{ option }}
-                </option>
-                {% endfor %}
-              </select>
-
-              {% elif field.type == 'number' %}
-              <input type="number"
-                   class="form-control form-control-sm"
-                   id="var-{{ field.name }}"
-                   name="{{ field.name }}"
-                   value="{{ field.default or '' }}"
-                   placeholder="{{ field.placeholder or '' }}"
-                   {% if field.required %}required{% endif %}>
-
-              {% elif field.type == 'checkbox' %}
-              <div class="variable-toggle-row">
-                <label class="toggle-switch mb-0" for="var-{{ field.name }}">
-                  <input type="checkbox"
-                       id="var-{{ field.name }}"
-                       name="{{ field.name }}"
-                       {% if field.default %}checked{% endif %}>
-                  <span class="toggle-slider"></span>
-                </label>
-                <label class="form-check-label small variable-toggle-label" for="var-{{ field.name }}">
-                  Enable
-                </label>
-              </div>
-
-              {% elif field.type == 'textarea' %}
-              <textarea class="form-control form-control-sm"
-                    id="var-{{ field.name }}"
-                    name="{{ field.name }}"
-                    rows="2"
-                    placeholder="{{ field.placeholder or '' }}"
-                    {% if field.required %}required{% endif %}>{{ field.default or '' }}</textarea>
-
-              {% elif field.type == 'vault' %}
-              <div class="vault-field" id="vf-{{ field.name }}" data-var-name="{{ field.name }}">
-                <input type="hidden" id="var-{{ field.name }}" name="{{ field.name }}">
-                <div class="row g-2">
-                  <div class="col-12">
-                    <div class="input-group input-group-sm">
-                      <span class="input-group-text text-muted"><i class="bi bi-safe2"></i></span>
-                      <select class="form-select form-select-sm" id="vf-vault-{{ field.name }}"
-                          onchange="onVaultFieldVaultChange('{{ field.name }}')"
-                          {% if field.required %}required{% endif %}>
-                        <option value="">Select vaultâ€¦</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="col-12" id="vf-key-wrap-{{ field.name }}" style="display:none">
-                    <select class="form-select form-select-sm" id="vf-key-{{ field.name }}"
-                        onchange="onVaultKeySelected('{{ field.name }}')">
-                      <option value="">Select secret keyâ€¦</option>
-                    </select>
-                    <div class="mt-1 small text-success d-none" id="vf-ok-{{ field.name }}">
-                      <i class="bi bi-check-circle me-1"></i>
-                      Reference stored â€” value injected at runtime
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {% elif field.type == 'file' %}
-              <div class="file-upload-field"
-                 id="fuf-{{ field.name }}"
-                 data-var-name="{{ field.name }}"
-                 data-field-label="{{ field.label or field.name }}"
-                 data-required="{{ 'true' if field.required else 'false' }}"
-                 data-accept="{{ field.accept or '' }}"
-                 data-playbook-path="{{ playbook.path }}"
-                 data-upload-destination-enabled="{{ 'true' if field.upload_destination_enabled else 'false' }}"
-                 data-destination-dir="{{ field.destination_dir or '' }}">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                <button type="button" class="btn btn-outline-primary btn-sm"
-                  onclick="openFileUploadModal('{{ field.name }}')">
-                  <i class="bi bi-upload me-1"></i>Upload Files
-                </button>
-                <button type="button" class="btn btn-outline-danger btn-sm"
-                  id="fuf-clear-btn-{{ field.name }}"
-                  onclick="clearUploadedFiles('{{ field.name }}')"
-                  disabled>
-                  <i class="bi bi-trash me-1"></i>Clear
-                </button>
-                </div>
-                <div class="small text-muted mt-2">
-                Destination: <span id="fuf-path-{{ field.name }}"></span>
-                </div>
-                <div class="small text-muted">Variable stores filenames as a list. Additional variables: {{ field.name }}_paths and {{ field.name }}_upload_dir.</div>
-                <div class="small text-muted">{% if field.placeholder %}{{ field.placeholder }}{% else %}Upload one or more files before execution.{% endif %}</div>
-                <div class="file-upload-summary mt-2" id="fuf-summary-{{ field.name }}">
-                <div class="text-muted small" id="fuf-empty-{{ field.name }}">No files uploaded</div>
-                <div class="file-upload-list d-none" id="fuf-list-{{ field.name }}"></div>
-                </div>
-              </div>
-
-              {% else %}
-              <input type="text"
-                   class="form-control form-control-sm"
-                   id="var-{{ field.name }}"
-                   name="{{ field.name }}"
-                   value="{{ field.default or '' }}"
-                   placeholder="{{ field.placeholder or '' }}"
-                   {% if field.required %}required{% endif %}>
-              {% endif %}
-
-              {% if field.description %}
-              <small class="form-text text-muted mt-1 d-block">{{ field.description }}</small>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-        </div>
-      </div>
-      {% endif %}
-
-      {% else %}
-      <div class="text-center text-muted py-4">
-        <i class="bi bi-info-circle me-1"></i>
-        No custom variables defined. Add a <code>ui_schema.yml</code> to define form fields.
-      </div>
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="section-card" id="tags-section" style="display:none">
-    <div class="section-header" onclick="toggleSection('tags-section')">
-    <h6>
-      <i class="bi bi-tags"></i>
-      <span>Tags</span>
-      <span class="badge bg-secondary rounded-pill" id="tags-active-count">0 active</span>
-    </h6>
-    <i class="bi bi-chevron-down section-toggle"></i>
-    </div>
-    <div class="section-body">
-    <div class="row g-3">
-      <div class="col-md-6">
-      <label class="form-label small fw-medium"><i class="bi bi-check2-circle me-1"></i>Include Tags</label>
-      <div id="include-tags-container" class="border rounded p-2" style="min-height:42px">
-        <span class="text-muted small">No tags â€” run all tasks</span>
-      </div>
-      </div>
-      <div class="col-md-6">
-      <label class="form-label small fw-medium"><i class="bi bi-x-circle me-1"></i>Skip Tags</label>
-      <div id="skip-tags-container" class="border rounded p-2" style="min-height:42px">
-        <span class="text-muted small">No skip tags</span>
-      </div>
-      </div>
-    </div>
-    <input type="hidden" id="include-tags" name="include_tags">
-    <input type="hidden" id="skip-tags" name="skip_tags">
-    <div class="form-text mt-2">Click a tag to toggle include/skip. Tags are passed as <code>--tags</code> / <code>--skip-tags</code> to ansible-playbook.</div>
-
-    <div id="uploads-tags-hint" class="form-text mt-2 d-none"></div>
-
-    <div class="variable-field-card variable-field mt-3 d-none" id="global-uploads-card">
-      <label class="form-label mb-2">
-      Uploaded Files
-      <span class="badge bg-info-subtle text-info-emphasis ms-1">Tag-gated</span>
-      </label>
-      <div class="file-upload-field"
-       id="fuf-uploaded_files"
-       data-var-name="uploaded_files"
-       data-field-label="Uploaded Files"
-       data-required="false"
-       data-accept=""
-       data-playbook-path="{{ playbook.path }}"
-       data-uploads-enabled="{{ 'true' if playbook.uploads_enabled else 'false' }}"
-       data-upload-destination-enabled="{{ 'true' if playbook.uploads_destination_dir else 'false' }}"
-       data-destination-dir="{{ playbook.uploads_destination_dir or '' }}"
-       data-allowed-tags="{{ (playbook.uploads_allowed_tags or [])|join(',') }}">
-      <div class="d-flex align-items-center gap-2 flex-wrap">
-      <button type="button" class="btn btn-outline-primary btn-sm"
-        onclick="openFileUploadModal('uploaded_files')">
-      <i class="bi bi-upload me-1"></i>Upload Files
-      </button>
-      <button type="button" class="btn btn-outline-danger btn-sm"
-        id="fuf-clear-btn-uploaded_files"
-        onclick="clearUploadedFiles('uploaded_files')"
-        disabled>
-      <i class="bi bi-trash me-1"></i>Clear
-      </button>
-      </div>
-      <div class="small text-muted mt-2">
-      Destination: <span id="fuf-path-uploaded_files"></span>
-      </div>
-      <div class="small text-muted">Variable <code>uploaded_files</code> stores filenames as a list. Helper vars: <code>uploaded_files_paths</code> and <code>uploaded_files_upload_dir</code>.</div>
-      <div class="file-upload-summary mt-2" id="fuf-summary-uploaded_files">
-      <div class="text-muted small" id="fuf-empty-uploaded_files">No files uploaded</div>
-      <div class="file-upload-list d-none" id="fuf-list-uploaded_files"></div>
-      </div>
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <div class="section-card" id="options-section">
-    <div class="section-body py-3">
-      <div class="row g-3 mb-3">
-        <div class="col-md-3">
-          <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="check-mode" name="check_mode">
-            <label class="form-check-label small" for="check-mode">
-              <i class="bi bi-shield-check me-1"></i>Check Mode
-            </label>
-          </div>
-          <small class="text-muted">Dry run without changes</small>
-        </div>
-        <div class="col-md-3">
-          <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="diff-mode" name="diff_mode">
-            <label class="form-check-label small" for="diff-mode">
-              <i class="bi bi-file-diff me-1"></i>Diff Mode
-            </label>
-          </div>
-          <small class="text-muted">Show file differences</small>
-        </div>
-        <div class="col-md-3">
-          <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="become" name="become"
-                 onchange="toggleBecomeOptions()">
-            <label class="form-check-label small" for="become">
-              <i class="bi bi-shield-lock me-1"></i>Sudo
-            </label>
-          </div>
-          <small class="text-muted">Privilege escalation</small>
-        </div>
-        <div class="col-md-3">
-          <label class="small text-muted">Verbosity:</label>
-          <select class="form-select form-select-sm" id="verbose" name="verbose">
-            <option value="0">Normal</option>
-            <option value="1">-v</option>
-            <option value="2">-vv</option>
-            <option value="3">-vvv</option>
-            <option value="4">-vvvv</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="row g-3" id="advanced-exec-controls" style="display:none">
-        <div class="col-md-4">
-          <label class="form-label small fw-medium">Limit Hosts</label>
-          <input type="text" class="form-control form-control-sm" id="limit-hosts"
-               name="limit" placeholder="host1,host2 or group">
-        </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-medium">Forks</label>
-          <input type="number" class="form-control form-control-sm" id="forks"
-               name="forks" value="5" min="1" max="50">
-        </div>
-        <div class="col-md-4" id="become-user-section" style="display:none">
-          <label class="form-label small fw-medium">Become User</label>
-          <input type="text" class="form-control form-control-sm" id="become-user"
-               name="become_user" value="root">
-        </div>
-      </div>
-
-      <div class="d-flex justify-content-between align-items-center mt-3">
-        <div class="d-flex gap-2">
-          {% if user == 'guest' %}
-          <button type="button" class="btn btn-secondary execute-btn" disabled>
-            <i class="bi bi-lock me-2"></i>Read-Only Mode
-          </button>
-          {% else %}
-          {% if playbook.actions %}
-          <div class="btn-group">
-            <button type="button" class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown">
-              <i class="bi bi-lightning me-1"></i>Actions
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              {% for action in playbook.actions %}
-              <li>
-                      <a class="dropdown-item" href="#"
-                        onclick="executeAction('{{ action.name|replace("'", "\\'") }}', '{{ action.playbook_file|replace("'", "\\'") }}', {{ 'true' if action.confirm else 'false' }}, '{{ action.confirm_message|replace("'", "\\'") if action.confirm_message else '' }}')">
-                  {% if action.icon %}<i class="bi bi-{{ action.icon }} me-2"></i>{% endif %}
-                  {{ action.label }}
-                </a>
-              </li>
-              {% endfor %}
-            </ul>
-          </div>
-          {% endif %}
-          <button type="button" class="btn btn-primary execute-btn" id="execute-btn" onclick="executePlaybook(event)">
-            <i class="bi bi-play-fill me-2"></i>Execute Playbook
-          </button>
-          <button type="button" class="btn btn-outline-secondary" id="schedule-btn" onclick="openScheduleModal()"
-              title="Schedule this run with the current settings">
-            <i class="bi bi-calendar-plus me-1"></i>Schedule
-          </button>
-          <button type="button" class="btn btn-outline-danger d-none" id="rollback-btn" onclick="executeRollback()"
-              title="Execute rollback playbook / rollback-tagged tasks">
-            <i class="bi bi-arrow-counterclockwise me-1"></i>Rollback
-          </button>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-  </div>
 </form>
-

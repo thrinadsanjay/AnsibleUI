@@ -575,28 +575,8 @@
     }
 
     function showToast(message, type = 'info') {
-        // Create toast container if it doesn't exist
-        let container = document.querySelector('.toast-container');
-        if (!container) {
-            container = document.createElement('div');
-            container.className = 'toast-container position-fixed top-0 end-0 p-3';
-            document.body.appendChild(container);
-        }
-        
-        const toast = document.createElement('div');
-        toast.className = `toast align-items-center text-white bg-${type} border-0`;
-        toast.setAttribute('role', 'alert');
-        toast.innerHTML = `
-            <div class="d-flex">
-                <div class="toast-body">${escapeHtml(message)}</div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
-            </div>
-        `;
-        
-        container.appendChild(toast);
-        new bootstrap.Toast(toast).show();
-        
-        toast.addEventListener('hidden.bs.toast', () => toast.remove());
+        // all notifications are shown under the navbar bell (static/js/notify.js)
+        window.AppNotify.push({ message, type: type === 'danger' ? 'error' : type });
     }
 </script>
 {% endblock %}

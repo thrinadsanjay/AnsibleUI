@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import subprocess
 import shlex
 import uuid
@@ -18,8 +19,17 @@ from enum import Enum
 from .logging_utils import (
     app_logger, error_logger,
     get_execution_log_path, get_execution_files_dir,
-    write_status_entry, parse_play_recap,
+    write_status_entry, parse_play_recap, LOG_DIR,
 )
+from .redaction import make_output_scrubber, redact_command, redact_vars, redact_text
+from .streaming import LineBuffer, STDOUT, STDERR, SYSTEM
+from . import ansible_env
+
+# Seconds between SIGTERM and SIGKILL when a run is cancelled
+CANCEL_GRACE_SECONDS = 10
+# Finished executions whose live buffers stay in memory for late viewers
+MAX_FINISHED_STREAMS = 30
+ACTIVE_REGISTRY_PATH = os.path.join(LOG_DIR, 'active_executions.json')
 
 
 class ExecutionStatus(str, Enum):
@@ -46,7 +56,7 @@ class ExecutionResult:
     extra_vars: Dict[str, Any] = field(default_factory=dict)
     # List of {name, original_path, size} dicts for files generated during the run
     generated_files: List[Dict] = field(default_factory=list)
-    # Run-parameter fields â€” stored so callers can replay the exact same execution
+    # Run-parameter fields — stored so callers can replay the exact same execution
     playbook_file: str = "main.yml"
     check_mode: bool = False
     verbose: int = 0
@@ -54,6 +64,11 @@ class ExecutionResult:
     group: Optional[str] = None
     tags: List[str] = field(default_factory=list)
     skip_tags: List[str] = field(default_factory=list)
+    # Who started the run, what it targeted and why it ended early (if it did)
+    user: Optional[str] = None
+    inventory: str = ""
+    log_file: str = ""
+    termination_reason: Optional[str] = None   # "cancelled" | "timeout" | "server_restart"
 
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -67,7 +82,7 @@ class ExecutionResult:
             "stderr": self.stderr,
             "return_code": self.return_code,
             "hosts": self.hosts,
-            "extra_vars": self.extra_vars,
+            "extra_vars": redact_vars(self.extra_vars),
             "duration": self._calculate_duration(),
             "generated_files": self.generated_files,
             # run-replay fields
@@ -78,6 +93,9 @@ class ExecutionResult:
             "group": self.group,
             "tags": self.tags,
             "skip_tags": self.skip_tags,
+            "user": self.user,
+            "inventory": self.inventory,
+            "termination_reason": self.termination_reason,
         }
 
     def _calculate_duration(self) -> Optional[float]:
@@ -91,12 +109,12 @@ class ExecutionResult:
 # File-change detection helpers
 # ---------------------------------------------------------------------------
 
-# Extensions that belong to Ansible source / config â€” never collected
+# Extensions that belong to Ansible source / config — never collected
 _SKIP_EXTS: frozenset = frozenset({
     '.yml', '.yaml', '.j2', '.py', '.sh', '.bash',
     '.cfg', '.ini', '.md', '.rst', '.gitignore',
 })
-# Filenames that belong to Ansible source / config â€” never collected
+# Filenames that belong to Ansible source / config — never collected
 _SKIP_NAMES: frozenset = frozenset({
     'inventory', 'hosts', '.gitignore', '.gitkeep',
     'requirements.txt', 'readme.md', 'ansible.cfg',
@@ -186,7 +204,7 @@ def _collect_generated_files(
                 files_dir = Path(get_execution_files_dir(playbook_name, execution_id))
                 files_dir.mkdir(parents=True, exist_ok=True)
 
-            # Flatten relative path into a single filename (slashes â†’ __)
+            # Flatten relative path into a single filename (slashes → __)
             dest_name = rel.replace('/', '__').replace('\\', '__')
             dest = files_dir / dest_name
             try:
@@ -226,7 +244,8 @@ class PlaybookExecutor:
         self.inventory_path = inventory_path
         self.timeout = timeout
         self.executions: Dict[str, ExecutionResult] = {}
-        self._running_processes: Dict[str, subprocess.Popen] = {}
+        self._running_processes: Dict[str, asyncio.subprocess.Process] = {}
+        self.streams: Dict[str, LineBuffer] = {}
     
     def _build_command(
         self,
@@ -282,6 +301,18 @@ class PlaybookExecutor:
 
         return cmd
     
+    def get_stream(self, execution_id: str) -> Optional[LineBuffer]:
+        """Live output buffer for an execution (None once evicted or never started here)."""
+        return self.streams.get(execution_id)
+
+    def _open_stream(self, execution_id: str) -> LineBuffer:
+        buf = LineBuffer()
+        self.streams[execution_id] = buf
+        finished = [k for k, b in self.streams.items() if b.closed]
+        for k in finished[: max(0, len(finished) - MAX_FINISHED_STREAMS)]:
+            self.streams.pop(k, None)
+        return buf
+
     async def execute(
         self,
         playbook_name: str,
@@ -296,10 +327,19 @@ class PlaybookExecutor:
         tags: Optional[List[str]] = None,
         skip_tags: Optional[List[str]] = None,
         execution_id: Optional[str] = None,
+        inventory_file: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook asynchronously.
-        
+
+        ``inventory_file`` (relative path) picks one of the inventory files
+        discovered for the chosen source (playbook directory, or the master
+        inventory directory when ``use_master_inventory``); see
+        core/inventory_sources.py.
+
+        Output is written to the per-execution log file and published line by
+        line to ``self.streams[execution_id]`` for live viewers.
+
         Args:
             playbook_name: Name of the playbook directory
             playbook_file: Specific playbook file to run (default: main.yml)
@@ -309,32 +349,45 @@ class PlaybookExecutor:
             check_mode: Run in check/dry-run mode
             verbose: Verbosity level (0-4)
             use_master_inventory: If True, use master inventory; otherwise use playbook's local inventory if exists
-        
+
         Returns:
             ExecutionResult with execution details
         """
         execution_id = execution_id or str(uuid.uuid4())[:8]
         exec_start    = datetime.now()
-        exec_log_path = get_execution_log_path(playbook_name, exec_start)
+        exec_log_path = _unique_log_path(get_execution_log_path(playbook_name, exec_start), execution_id)
+        stream        = self._open_stream(execution_id)
 
-        # â”€â”€ Validate playbook path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── Validate playbook path ────────────────────────────────────────────
         playbook_dir  = self.playbooks_dir / playbook_name
         playbook_path = playbook_dir / playbook_file
 
+        early_error = None
         if not playbook_path.exists():
+            early_error = f"Playbook file not found: {playbook_path}"
+        elif inventory_file:
+            from .inventory_sources import resolve as _resolve_inventory
+            _chosen_inventory = _resolve_inventory(
+                playbook_dir, self.inventory_path, "master" if use_master_inventory else "playbook", inventory_file)
+            if _chosen_inventory is None:
+                early_error = f"Inventory file not available for this playbook: {inventory_file}"
+
+        if early_error:
             result = ExecutionResult(
                 execution_id=execution_id,
                 playbook_name=playbook_name,
                 status=ExecutionStatus.FAILED,
                 started_at=exec_start,
                 finished_at=datetime.now(),
-                stderr=f"Playbook file not found: {playbook_path}",
+                stderr=early_error,
                 return_code=-1,
                 hosts=hosts or [],
-                extra_vars=extra_vars or {}
+                extra_vars=extra_vars or {},
+                user=user,
+                log_file=exec_log_path,
             )
             self.executions[execution_id] = result
-            msg = f"Playbook not found: {playbook_path}"
+            msg = early_error
             error_logger.error(msg)
             with open(exec_log_path, 'w', encoding='utf-8') as lf:
                 lf.write(f"[{exec_start.isoformat()}] ERROR: {msg}\n")
@@ -348,15 +401,19 @@ class PlaybookExecutor:
                 "return_code":  result.return_code,
                 "duration":     0,
                 "hosts":        hosts or [],
-                "extra_vars":   extra_vars or {},
+                "extra_vars":   redact_vars(extra_vars or {}),
                 "recap":        {},
                 "log_file":     exec_log_path,
             })
+            stream.append(STDERR, f"ERROR: {msg}\n")
+            stream.close(_final_summary(result, {}))
             return result
 
-        # â”€â”€ Determine inventory â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── Determine inventory ───────────────────────────────────────────────
         inventory_override = None
-        if not use_master_inventory:
+        if inventory_file:
+            inventory_override = _chosen_inventory      # validated above
+        if inventory_override is None and not use_master_inventory:
             for inv_candidate in [
                 playbook_dir / "inventory.ini",
                 playbook_dir / "inventory.yml",
@@ -368,7 +425,7 @@ class PlaybookExecutor:
                     inventory_override = inv_candidate
                     break
 
-        # â”€â”€ SSH private key injection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── SSH private key injection ─────────────────────────────────────────
         # If the caller passed __ssh_private_key_content, write it to a temp
         # file (chmod 600), pass --private-key to ansible, and clean up after.
         _ssh_key_tmp: Optional[str] = None
@@ -383,7 +440,7 @@ class PlaybookExecutor:
             os.chmod(_ssh_key_tmp, _stat.S_IRUSR | _stat.S_IWUSR)   # 0600
             app_logger.info("SSH private key written to temp file for execution %s", execution_id)
 
-        # â”€â”€ Build command â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── Build command ─────────────────────────────────────────────────────
         cmd = self._build_command(
             playbook_path=playbook_path,
             hosts=hosts,
@@ -397,7 +454,7 @@ class PlaybookExecutor:
             ssh_key_file=_ssh_key_tmp,
         )
 
-        # â”€â”€ Create execution result placeholder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── Create execution result placeholder ───────────────────────────────
         result = ExecutionResult(
             execution_id=execution_id,
             playbook_name=playbook_name,
@@ -413,46 +470,58 @@ class PlaybookExecutor:
             group=group,
             tags=tags or [],
             skip_tags=skip_tags or [],
+            user=user,
+            inventory=str(inventory_override or self.inventory_path),
+            log_file=exec_log_path,
         )
         self.executions[execution_id] = result
+        _register_active(result)
 
-        # â”€â”€ Snapshot the playbook directory BEFORE execution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        # ── Snapshot the playbook directory BEFORE execution ──────────────────
         # Used to detect files generated by the playbook.
         _before_snapshot = _snapshot_dir(playbook_dir)
 
         header_msg = (
             f"[{exec_start.isoformat()}] START  playbook={playbook_name}"
             f"  user={user}  id={execution_id}\n"
-            f"Command: {' '.join(cmd)}\n"
+            f"Command: {' '.join(redact_command(cmd))}\n"
             f"{'=' * 72}\n"
         )
         app_logger.info(
             f"Executing playbook: {playbook_name} by user: {user} | id: {execution_id}"
         )
 
+        scrub = make_output_scrubber(extra_vars)
+        process = None
         try:
             with open(exec_log_path, 'w', encoding='utf-8') as lf:
                 lf.write(header_msg)
 
             process = await asyncio.create_subprocess_exec(
                 *cmd,
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(playbook_dir),
+                env=ansible_env.build_ansible_env(playbook_dir),
+                start_new_session=True,   # own process group so cancel reaches every child
+                limit=4 * 1024 * 1024,    # tolerate very long lines (-vvv JSON results)
             )
             self._running_processes[execution_id] = process
+            _register_active(result, pid=process.pid)
 
             try:
                 with open(exec_log_path, 'a', encoding='utf-8') as lf:
-                    async def _consume_stream(stream, target_attr: str, header: str = ""):
+                    async def _consume_stream(reader, target_attr: str, stream_id: str, header: str = ""):
                         first_chunk = True
                         while True:
-                            chunk = await stream.readline()
+                            chunk = await reader.readline()
                             if not chunk:
                                 break
-                            text = chunk.decode("utf-8", errors="replace")
+                            text = scrub(chunk.decode("utf-8", errors="replace"))
                             current = getattr(result, target_attr)
                             setattr(result, target_attr, current + text)
+                            stream.append(stream_id, text)
                             if header and first_chunk:
                                 lf.write(header)
                                 first_chunk = False
@@ -461,8 +530,8 @@ class PlaybookExecutor:
 
                     await asyncio.wait_for(
                         asyncio.gather(
-                            _consume_stream(process.stdout, "stdout"),
-                            _consume_stream(process.stderr, "stderr", f"\n{'â”€' * 72}\nSTDERR\n{'â”€' * 72}\n"),
+                            _consume_stream(process.stdout, "stdout", STDOUT),
+                            _consume_stream(process.stderr, "stderr", STDERR, f"\n{'-' * 72}\nSTDERR\n{'-' * 72}\n"),
                             process.wait(),
                         ),
                         timeout=self.timeout,
@@ -471,6 +540,7 @@ class PlaybookExecutor:
 
                 if result.status == ExecutionStatus.CANCELLED:
                     result.stderr += "\n\n*** Execution cancelled by user ***"
+                    stream.append(SYSTEM, "\n*** Execution cancelled by user ***\n")
                 else:
                     result.status = (
                         ExecutionStatus.SUCCESS if process.returncode == 0
@@ -478,21 +548,37 @@ class PlaybookExecutor:
                     )
 
             except asyncio.TimeoutError:
-                process.kill()
-                await process.communicate()
+                _signal_group(process, signal.SIGKILL)
+                await process.wait()
                 result.status     = ExecutionStatus.FAILED
+                result.termination_reason = "timeout"
                 result.stderr     = f"Execution timed out after {self.timeout} seconds"
                 result.return_code = -1
+                stream.append(SYSTEM, f"\n[TIMEOUT] Execution exceeded the {self.timeout}s limit and was terminated\n")
                 error_logger.error(
                     f"Timeout executing {playbook_name} (user={user}, id={execution_id})"
                 )
                 with open(exec_log_path, 'a', encoding='utf-8') as lf:
                     lf.write(f"\n[TIMEOUT] Exceeded {self.timeout}s limit\n")
 
+        except asyncio.CancelledError:
+            # The server is shutting down: stop the run instead of orphaning it, and
+            # record it as terminated (CancelledError is not an Exception subclass).
+            if process is not None and process.returncode is None:
+                _signal_group(process, signal.SIGTERM)
+            result.status     = ExecutionStatus.FAILED
+            result.termination_reason = "server_restart"
+            result.return_code = -1
+            stream.append(SYSTEM, "\n[TERMINATED] The server is shutting down; the run was stopped\n")
+            with open(exec_log_path, 'a', encoding='utf-8') as lf:
+                lf.write("\n[TERMINATED] server shutdown\n")
+            raise
+
         except Exception as exc:
             result.status     = ExecutionStatus.FAILED
             result.stderr     = f"Execution error: {exc}"
             result.return_code = -1
+            stream.append(SYSTEM, f"\n[ERROR] Execution error: {exc}\n")
             error_logger.error(
                 f"Execution error for {playbook_name} (user={user}, id={execution_id}): {exc}"
             )
@@ -504,7 +590,7 @@ class PlaybookExecutor:
             if execution_id in self._running_processes:
                 del self._running_processes[execution_id]
 
-            # â”€â”€ Clean up SSH temp key file â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            # ── Clean up SSH temp key file ────────────────────────────────────
             if _ssh_key_tmp:
                 try:
                     Path(_ssh_key_tmp).unlink(missing_ok=True)
@@ -515,7 +601,7 @@ class PlaybookExecutor:
             duration = (result.finished_at - exec_start).total_seconds()
             recap    = parse_play_recap(result.stdout)
 
-            # â”€â”€ Collect files generated by the playbook â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            # ── Collect files generated by the playbook ───────────────────────
             result.generated_files = _collect_generated_files(
                 playbook_dir, _before_snapshot, execution_id, playbook_name
             )
@@ -547,12 +633,13 @@ class PlaybookExecutor:
                 "return_code":  result.return_code,
                 "duration":     round(duration, 2),
                 "hosts":        result.hosts,
-                "extra_vars":   extra_vars or {},
+                "extra_vars":   redact_vars(extra_vars or {}),
                 "tags":         tags or [],
                 "skip_tags":    skip_tags or [],
                 "recap":        recap,
                 "log_file":     exec_log_path,
                 "generated_files": result.generated_files,
+                "termination_reason": result.termination_reason,
                 # run-replay fields
                 "playbook_file":        playbook_file,
                 "check_mode":           check_mode,
@@ -560,6 +647,8 @@ class PlaybookExecutor:
                 "use_master_inventory": use_master_inventory,
                 "group":                group,
             })
+            _unregister_active(execution_id)
+            stream.close(_final_summary(result, recap))
 
             app_logger.info(
                 f"Finished {playbook_name} (user={user}, id={execution_id}): "
@@ -568,38 +657,48 @@ class PlaybookExecutor:
             )
 
         return result
-    
+
     def cancel_execution(self, execution_id: str) -> bool:
         """
         Cancel a running execution.
-        
+
+        Sends SIGTERM to the whole ansible-playbook process group (forks,
+        ssh connections, module processes) and escalates to SIGKILL after
+        ``CANCEL_GRACE_SECONDS``.
+
         Args:
             execution_id: ID of the execution to cancel
-            
+
         Returns:
             True if cancellation was successful, False otherwise
         """
         if execution_id not in self._running_processes:
             return False
-        
+
         process = self._running_processes[execution_id]
-        
+
         # Update status
         if execution_id in self.executions:
             self.executions[execution_id].status = ExecutionStatus.CANCELLED
-        
+            self.executions[execution_id].termination_reason = "cancelled"
+        stream = self.streams.get(execution_id)
+        if stream and not stream.closed:
+            stream.append(SYSTEM, "\n[CANCEL] Cancellation requested — stopping ansible-playbook...\n")
+
+        if not _signal_group(process, signal.SIGTERM):
+            return False
+
+        async def _escalate():
+            await asyncio.sleep(CANCEL_GRACE_SECONDS)
+            if process.returncode is None:
+                _signal_group(process, signal.SIGKILL)
+
         try:
-            # Try graceful termination first
-            process.terminate()
-            return True
-        except Exception:
-            try:
-                # Force kill if terminate fails
-                process.kill()
-                return True
-            except Exception:
-                return False
-    
+            asyncio.get_running_loop().create_task(_escalate())
+        except RuntimeError:
+            pass
+        return True
+
     def get_running_executions(self) -> List[str]:
         """Get list of currently running execution IDs."""
         return list(self._running_processes.keys())
@@ -709,3 +808,122 @@ class PlaybookExecutor:
     def clear_history(self) -> None:
         """Clear execution history."""
         self.executions.clear()
+
+
+# ---------------------------------------------------------------------------
+# Execution lifecycle helpers
+# ---------------------------------------------------------------------------
+
+def _unique_log_path(path: str, execution_id: str) -> str:
+    """Two runs of one playbook within the same second must not share a log file."""
+    if not os.path.exists(path):
+        return path
+    root, ext = os.path.splitext(path)
+    return f"{root}_{execution_id}{ext}"
+
+
+def _signal_group(process, sig) -> bool:
+    """Signal the process group of *process*; fall back to the process itself."""
+    try:
+        os.killpg(os.getpgid(process.pid), sig)
+        return True
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            process.send_signal(sig)
+            return True
+        except ProcessLookupError:
+            return False
+
+
+def _final_summary(result: "ExecutionResult", recap: Dict) -> Dict[str, Any]:
+    return {
+        "execution_id": result.execution_id,
+        "status": result.status.value,
+        "return_code": result.return_code,
+        "duration": result._calculate_duration(),
+        "finished_at": result.finished_at.isoformat() if result.finished_at else None,
+        "termination_reason": result.termination_reason,
+        "recap": recap,
+        "generated_files": result.generated_files,
+    }
+
+
+def _read_active_registry() -> Dict[str, Dict]:
+    try:
+        with open(ACTIVE_REGISTRY_PATH, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_active_registry(data: Dict[str, Dict]) -> None:
+    tmp = ACTIVE_REGISTRY_PATH + '.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+        os.replace(tmp, ACTIVE_REGISTRY_PATH)
+    except OSError as exc:
+        error_logger.warning("Could not update active execution registry: %s", exc)
+
+
+def _register_active(result: "ExecutionResult", pid: Optional[int] = None) -> None:
+    data = _read_active_registry()
+    data[result.execution_id] = {
+        "playbook": result.playbook_name,
+        "user": result.user,
+        "started_at": result.started_at.isoformat(),
+        "log_file": result.log_file,
+        "hosts": result.hosts,
+        "playbook_file": result.playbook_file,
+        "pid": pid,
+    }
+    _write_active_registry(data)
+
+
+def _unregister_active(execution_id: str) -> None:
+    data = _read_active_registry()
+    if data.pop(execution_id, None) is not None:
+        _write_active_registry(data)
+
+
+def recover_interrupted_executions() -> int:
+    """
+    Called at startup: runs that were active when the server stopped can no
+    longer be followed. Record them as terminated so history stays consistent.
+    """
+    data = _read_active_registry()
+    if not data:
+        return 0
+    now = datetime.now()
+    for execution_id, info in data.items():
+        try:
+            started = datetime.fromisoformat(info.get("started_at"))
+        except (TypeError, ValueError):
+            started = now
+        log_file = info.get("log_file") or ""
+        if log_file and os.path.isfile(log_file):
+            try:
+                with open(log_file, 'a', encoding='utf-8') as lf:
+                    lf.write(f"\n[{now.isoformat()}] TERMINATED  the server restarted while this run was active\n")
+            except OSError:
+                pass
+        write_status_entry({
+            "execution_id": execution_id,
+            "playbook": info.get("playbook"),
+            "user": info.get("user"),
+            "started_at": started.isoformat(),
+            "finished_at": now.isoformat(),
+            "status": ExecutionStatus.FAILED.value,
+            "return_code": -1,
+            "duration": round((now - started).total_seconds(), 2),
+            "hosts": info.get("hosts") or [],
+            "extra_vars": {},
+            "recap": {},
+            "log_file": log_file,
+            "termination_reason": "server_restart",
+            "playbook_file": info.get("playbook_file", "main.yml"),
+        })
+    _write_active_registry({})
+    app_logger.warning("Marked %d interrupted execution(s) as terminated after restart", len(data))
+    return len(data)

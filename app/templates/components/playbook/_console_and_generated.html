@@ -1,53 +1,21 @@
-<!-- Console Section -->
-<div class="console-section" id="console-section">
-    <div class="console-header">
-        <h6>
-            <i class="bi bi-terminal"></i>
-            <span>Console Output</span>
-        </h6>
-        <div class="d-flex align-items-center gap-2">
-            <button type="button" class="btn btn-sm btn-danger" onclick="stopExecution()" 
-                    id="stop-btn" style="display: none;" title="Stop Execution">
-                <i class="bi bi-stop-fill me-1"></i>Stop
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleFormVisibility()" 
-                    id="toggle-form-btn" style="display: none;">
-                <i class="bi bi-pencil-square me-1"></i>Edit Inputs
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-primary" onclick="reloadPlaybookPage()"
-                id="reload-page-btn" style="display: none;" title="Reload page to start a fresh run">
-              <i class="bi bi-arrow-clockwise me-1"></i>Reset
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-success" onclick="rerunPlaybook()"
-                    id="rerun-btn" style="display: none;" title="Rerun with same variables &amp; targets">
-                <i class="bi bi-arrow-repeat me-1"></i>Rerun
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearOutput()" title="Clear">
-                <i class="bi bi-trash"></i>
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="downloadOutput()" title="Download">
-                <i class="bi bi-download"></i>
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleConsoleExpand()" 
-                    title="Expand" id="expand-console-btn">
-                <i class="bi bi-arrows-fullscreen"></i>
-            </button>
-        </div>
+<!-- Last run strip — live output opens in the floating execution console (static/js/exec-console.js) -->
+<div class="card mt-3 d-none" id="last-run-card">
+  <div class="card-body py-2 px-3 d-flex align-items-center gap-3 flex-wrap">
+    <span class="status-dot" id="last-run-dot"></span>
+    <div class="flex-grow-1 small text-truncate">
+      <strong id="last-run-status">Running</strong>
+      <span class="text-muted ms-1" id="last-run-detail"></span>
     </div>
-    <div class="console-body" id="console-body">
-        <div class="console-placeholder" id="console-placeholder">
-            <i class="bi bi-terminal"></i>
-            <span>Execute a playbook to see output here</span>
-        </div>
-        <pre class="console-content" id="console-content" style="display: none;"></pre>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="reopenLastRun()" title="Show the execution console">
+        <i class="bi bi-terminal me-1"></i>Open console
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-success" onclick="rerunPlaybook()"
+              id="rerun-btn" style="display: none;" title="Rerun with same variables &amp; targets">
+        <i class="bi bi-arrow-repeat me-1"></i>Rerun
+      </button>
     </div>
-    <div class="console-footer" id="console-footer" style="display: none;">
-        <div class="status-indicator">
-            <span class="status-dot" id="status-dot"></span>
-            <span class="small text-light" id="status-text">Ready</span>
-        </div>
-        <span class="small text-muted" id="status-duration"></span>
-    </div>
+  </div>
 </div>
 
 <!-- Generated files bar (shown after run if playbook produced files) -->

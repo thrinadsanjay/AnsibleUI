@@ -204,39 +204,6 @@
 </div>
 
 <!-- ── Log viewer modal (persistent) ───────────────────────────────────────────────-->
-<!-- ── Rerun Output modal ─────────────────────────────────────────────────────-->
-<div class="modal fade" id="rerunModal" tabindex="-1">
-  <div class="modal-dialog modal-xl">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">
-          <i class="bi bi-arrow-repeat me-2"></i>Rerun
-          <small class="text-muted fw-normal ms-2" id="rerun-modal-title"></small>
-        </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <!-- Status bar -->
-        <div id="rerun-status-bar" class="alert alert-secondary py-2 small mb-3 d-flex align-items-center gap-2">
-          <span class="spinner-border spinner-border-sm" id="rerun-spinner"></span>
-          <span id="rerun-status-text">Running…</span>
-          <span class="ms-auto text-muted" id="rerun-duration"></span>
-        </div>
-        <!-- Run params summary -->
-        <div id="rerun-params" class="mb-2 d-flex flex-wrap gap-2 small"></div>
-        <!-- Output -->
-        <pre id="rerun-output" class="bg-dark text-light p-3 rounded"
-             style="max-height:55vh;overflow-y:auto;font-size:0.8rem;">Running…</pre>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-sm btn-outline-secondary" onclick="downloadRerunOutput()">
-          <i class="bi bi-download me-1"></i>Download
-        </button>
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-      </div>
-    </div>
-  </div>
-</div>
 <!-- ── Generated Files modal ──────────────────────────────────────────────-->
 <div class="modal fade" id="genFilesModal" tabindex="-1">
   <div class="modal-dialog modal-lg">
@@ -419,14 +386,14 @@ function renderPersistentTable(entries) {
                  onclick="rerunFromHistory(${JSON.stringify(e).replace(/'/g, '&#39;')})"
                  title="Rerun with same variables">
            <i class="bi bi-arrow-repeat"></i>
-         </button>`;
+         </button>` + consoleBtn(e.execution_id);
 
     return `
       <tr>
         <td><code>${e.execution_id || '—'}</code></td>
         <td>${e.playbook || '—'}</td>
         <td>${e.user || '—'}</td>
-        <td><span class="badge ${statusBadge(e.status)}">${e.status}</span></td>
+        <td><span class="badge ${statusBadge(statusOf(e))}" title="${_esc(e.termination_reason || '')}">${_esc(statusOf(e))}</span></td>
         <td>${recapHtml}</td>
         <td>${e.started_at ? formatDate(e.started_at) : '—'}</td>
         <td>${e.duration != null ? e.duration.toFixed(1) + 's' : '—'}</td>
@@ -481,7 +448,7 @@ async function loadLive() {
       <tr>
         <td><code>${ex.execution_id}</code></td>
         <td><a href="/playbook/${ex.playbook_name}" class="text-decoration-none">${ex.playbook_name}</a></td>
-        <td><span class="badge ${statusBadge(ex.status)}">${ex.status}</span></td>
+        <td><span class="badge ${statusBadge(statusOf(ex))}">${_esc(statusOf(ex))}</span></td>
         <td>${ex.hosts.length > 0 ? ex.hosts.slice(0,3).join(', ') + (ex.hosts.length > 3 ? '…' : '') : 'All hosts'}</td>
         <td>${formatDate(ex.started_at)}</td>
         <td>${ex.duration != null ? ex.duration.toFixed(1) + 's' : '—'}</td>
@@ -491,6 +458,7 @@ async function loadLive() {
                   title="Rerun with same variables">
             <i class="bi bi-arrow-repeat"></i>
           </button>
+          ${consoleBtn(ex.execution_id)}
           <button class="btn btn-sm btn-outline-primary"
                   onclick="viewLiveExecution('${ex.execution_id}')" title="View details">
             <i class="bi bi-eye"></i>
@@ -567,7 +535,6 @@ function downloadModalOutput() {
   URL.revokeObjectURL(url);
 }
 // ── Rerun ──────────────────────────────────────────────────────────────────────────
-let _rerunResult = null;
 
 /**
  * Rerun from a persistent-log row entry object.
@@ -609,90 +576,55 @@ function rerunFromModal() {
 }
 
 /**
- * POST to /api/execute and show the result in the Rerun Output modal.
+ * Start the run asynchronously and follow it in the floating execution console.
  * @param {Object} req  — matches ExecuteRequest schema
  */
 async function _doRerun(req) {
-  _rerunResult = null;
-  const title = `${req.playbook_name} / ${req.playbook_file}`;
-  document.getElementById('rerun-modal-title').textContent = title;
-  document.getElementById('rerun-output').textContent = 'Running…';
-  document.getElementById('rerun-spinner').classList.remove('d-none');
-  document.getElementById('rerun-status-text').textContent = 'Running…';
-  document.getElementById('rerun-status-bar').className =
-    'alert alert-secondary py-2 small mb-3 d-flex align-items-center gap-2';
-  document.getElementById('rerun-duration').textContent = '';
-
-  // Params summary pills
-  const params = [];
-  if (req.hosts && req.hosts.length)    params.push(`<span class="badge bg-primary">hosts: ${req.hosts.join(', ')}</span>`);
-  else if (req.group)                   params.push(`<span class="badge bg-primary">group: ${_escHtml(req.group)}</span>`);
-  else                                  params.push(`<span class="badge bg-secondary">all hosts</span>`);
-  if (req.check_mode)                   params.push(`<span class="badge bg-warning text-dark">check mode</span>`);
-  if (req.verbose)                      params.push(`<span class="badge bg-info text-dark">verbose -${'v'.repeat(req.verbose)}</span>`);
-  if (req.tags && req.tags.length)      params.push(`<span class="badge bg-success">tags: ${req.tags.join(', ')}</span>`);
-  if (req.skip_tags && req.skip_tags.length) params.push(`<span class="badge bg-danger">skip: ${req.skip_tags.join(', ')}</span>`);
-  if (Object.keys(req.extra_vars || {}).length)
-    params.push(`<span class="badge bg-light text-dark border">vars: ${Object.keys(req.extra_vars).join(', ')}</span>`);
-  document.getElementById('rerun-params').innerHTML = params.join('');
-
-  new bootstrap.Modal(document.getElementById('rerunModal')).show();
-
-  const start = Date.now();
+  // Secrets are never stored in history; a masked value must be re-entered on the playbook page.
+  if (JSON.stringify(req.extra_vars || {}).includes('"********"')) {
+    if (confirm('This run used secret values that are not stored in history.\n\n' +
+                'Open the playbook page to run it again with fresh credentials?')) {
+      window.location.href = `/playbook/${encodeURIComponent(req.playbook_name)}`;
+    }
+    return;
+  }
   try {
-    const resp = await fetch('/api/execute', {
+    const resp = await fetch('/api/execute/async', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(req),
+      body:    JSON.stringify({ ...req, client_request_id: 'rerun' + Date.now().toString(36) }),
     });
     const result = await resp.json();
     if (!resp.ok) throw new Error(result.detail || `HTTP ${resp.status}`);
-
-    _rerunResult = result;
-    const dur = result.duration ? result.duration.toFixed(1) + 's'
-                                : ((Date.now() - start) / 1000).toFixed(1) + 's';
-
-    document.getElementById('rerun-duration').textContent = dur;
-    document.getElementById('rerun-spinner').classList.add('d-none');
-
-    let output = result.stdout || '';
-    if (result.stderr) output += '\n\n─── STDERR ───\n' + result.stderr;
-    document.getElementById('rerun-output').textContent = output || 'No output';
-
-    const isOk = result.status === 'success';
-    document.getElementById('rerun-status-text').textContent =
-      isOk ? '✅ Completed successfully' : `❌ ${result.status}`;
-    document.getElementById('rerun-status-bar').className =
-      `alert ${isOk ? 'alert-success' : 'alert-danger'} py-2 small mb-3 d-flex align-items-center gap-2`;
-
-    // Refresh both tabs so new run appears
-    loadPersistent();
+    if (result.status === 'pending_approval') {
+      showToast('Rerun queued — awaiting admin approval', 'warning');
+      return;
+    }
+    window.ExecConsole.open(result.execution_id, {
+      playbook_name: req.playbook_name, playbook_file: req.playbook_file,
+      hosts: req.hosts || [], group: req.group || null, check_mode: req.check_mode,
+      started_at: result.started_at, user: window.APP_USER || null,
+    }, {
+      onFinish: () => { loadPersistent(); loadLive(); },
+      onRerun: () => _doRerun(req),
+    });
     loadLive();
-
   } catch (err) {
-    document.getElementById('rerun-spinner').classList.add('d-none');
-    document.getElementById('rerun-status-text').textContent = `❌ Error: ${err.message}`;
-    document.getElementById('rerun-status-bar').className =
-      'alert alert-danger py-2 small mb-3 d-flex align-items-center gap-2';
-    document.getElementById('rerun-output').textContent = err.message;
+    showToast(`Rerun failed: ${err.message}`, 'error');
   }
 }
 
-function downloadRerunOutput() {
-  if (!_rerunResult) return;
-  let txt = _rerunResult.stdout || '';
-  if (_rerunResult.stderr) txt += '\n\n─── STDERR ───\n' + _rerunResult.stderr;
-  const blob = new Blob([txt], { type: 'text/plain' });
-  const url  = URL.createObjectURL(blob);
-  const a    = Object.assign(document.createElement('a'), {
-    href:     url,
-    download: `${_rerunResult.playbook_name}-rerun-${_rerunResult.execution_id}.txt`,
-  });
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+function openInConsole(executionId) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(executionId || '')) return;
+  window.ExecConsole.open(executionId);
 }
+
+function consoleBtn(executionId) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(executionId || '')) return '';
+  return `<button class="btn btn-sm btn-outline-secondary me-1" onclick="openInConsole('${executionId}')"
+                  title="Open in console"><i class="bi bi-terminal"></i></button>`;
+}
+
 // ── Generated Files modal ──────────────────────────────────────────────────
 
 let _gfmPlaybook    = '';
@@ -814,7 +746,13 @@ const _esc = _escHtml;
 // ── Shared helpers ──────────────────────────────────────────────────────────
 
 function statusBadge(status) {
-  return { success: 'bg-success', failed: 'bg-danger', running: 'bg-warning text-dark' }[status] || 'bg-secondary';
+  return { success: 'bg-success', failed: 'bg-danger', running: 'bg-warning text-dark',
+           cancelled: 'bg-secondary', terminated: 'bg-dark' }[status] || 'bg-secondary';
+}
+
+/** "terminated" for runs stopped by a timeout or a server restart. */
+function statusOf(e) {
+  return (e.status === 'failed' && ['timeout', 'server_restart'].includes(e.termination_reason)) ? 'terminated' : e.status;
 }
 
 function formatDate(iso) {

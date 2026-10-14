@@ -28,6 +28,11 @@ class PlaybookField:
     accept: Optional[str] = None
     upload_destination_enabled: bool = False
     destination_dir: Optional[str] = None
+    # Presentation hints from the Schema Builder
+    help_text: Optional[str] = None
+    group: Optional[str] = None          # section in the run form (e.g. "Networking")
+    field_width: str = "medium"          # small | medium | large
+    dependencies: List[Dict[str, Any]] = field(default_factory=list)
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -44,7 +49,39 @@ class PlaybookField:
             "accept": self.accept,
             "upload_destination_enabled": self.upload_destination_enabled,
             "destination_dir": self.destination_dir,
+            "help_text": self.help_text,
+            "group": self.group,
+            "field_width": self.field_width,
+            "dependencies": self.dependencies,
         }
+
+
+_FIELD_WIDTHS = {"small", "medium", "large"}
+_DEPENDENCY_ACTIONS = {"show", "hide"}
+_DEPENDENCY_OPERATORS = {"equals", "not_equals", "in", "not_in"}
+
+
+def _field_width(value: Any) -> str:
+    width = str(value or "medium").strip().lower()
+    return width if width in _FIELD_WIDTHS else "medium"
+
+
+def _dependencies(value: Any) -> List[Dict[str, Any]]:
+    """Keep only well-formed show/hide rules (source_field + operator + value)."""
+    rules: List[Dict[str, Any]] = []
+    for rule in value if isinstance(value, list) else []:
+        if not isinstance(rule, dict) or not rule.get("source_field"):
+            continue
+        action = str(rule.get("action", "show")).lower()
+        operator = str(rule.get("operator", "equals")).lower()
+        if action not in _DEPENDENCY_ACTIONS or operator not in _DEPENDENCY_OPERATORS:
+            continue
+        value = rule.get("value")
+        if operator in ("in", "not_in"):
+            value = [str(v) for v in value] if isinstance(value, list) else [str(value)]
+        rules.append({"action": action, "source_field": str(rule["source_field"]),
+                      "operator": operator, "value": value})
+    return rules
 
 
 @dataclass
@@ -83,6 +120,8 @@ class Playbook:
     uploads_enabled: bool = False
     uploads_destination_dir: Optional[str] = None
     uploads_allowed_tags: List[str] = field(default_factory=list)
+    group_order: List[str] = field(default_factory=list)   # order of field groups in the run form
+    mode_field: Optional[str] = None   # select shown as the operation-mode switch (default: operation_mode)
     is_deleted: bool = False
     
     def to_dict(self) -> Dict:
@@ -99,6 +138,8 @@ class Playbook:
             "uploads_enabled": self.uploads_enabled,
             "uploads_destination_dir": self.uploads_destination_dir,
             "uploads_allowed_tags": self.uploads_allowed_tags,
+            "group_order": self.group_order,
+            "mode_field": self.mode_field,
             "is_deleted": self.is_deleted,
         }
 
@@ -310,6 +351,10 @@ class PlaybookScanner:
         else:
             playbook.uploads_allowed_tags = []
         
+        meta = schema.get("metadata") if isinstance(schema.get("metadata"), dict) else {}
+        raw_order = schema.get("group_order", meta.get("group_order", []))
+        playbook.group_order = [str(g).strip() for g in raw_order if str(g).strip()] if isinstance(raw_order, list) else []
+
         # Parse fields
         fields_data = schema.get("fields", [])
         for field_data in fields_data:
@@ -329,9 +374,13 @@ class PlaybookScanner:
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
                 advanced=field_data.get("advanced", False),
+                group=(str(field_data["group"]).strip() or None) if field_data.get("group") else None,
                 accept=field_data.get("accept"),
                 upload_destination_enabled=field_data.get("upload_destination_enabled", False),
                 destination_dir=field_data.get("destination_dir"),
+                help_text=field_data.get("help_text"),
+                field_width=_field_width(field_data.get("field_width")),
+                dependencies=_dependencies(field_data.get("dependencies")),
             )
             if field.name:
                 playbook.fields.append(field)
@@ -355,13 +404,22 @@ class PlaybookScanner:
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
                 advanced=True,  # Mark as advanced
+                group=(str(field_data["group"]).strip() or None) if field_data.get("group") else None,
                 accept=field_data.get("accept"),
                 upload_destination_enabled=field_data.get("upload_destination_enabled", False),
                 destination_dir=field_data.get("destination_dir"),
+                help_text=field_data.get("help_text"),
+                field_width=_field_width(field_data.get("field_width")),
+                dependencies=_dependencies(field_data.get("dependencies")),
             )
             if field.name:
                 playbook.fields.append(field)
         
+        # Operation mode: an explicit `mode_field`, else a select named operation_mode
+        wanted = schema.get("mode_field", meta.get("mode_field", "operation_mode"))
+        mode = next((f for f in playbook.fields if f.name == wanted and f.field_type == "select" and f.options), None)
+        playbook.mode_field = mode.name if mode else None
+
         # Parse actions
         actions_data = schema.get("actions", [])
         for action_data in actions_data:

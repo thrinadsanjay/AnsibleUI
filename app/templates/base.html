@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Ansible Playbook Manager{% endblock %}</title>
+    <script>
+        // Apply the saved theme before first paint (no light flash in dark mode)
+        (function () {
+            var t = 'light';
+            try { t = localStorage.getItem('theme') || 'light'; } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t);
+            document.documentElement.setAttribute('data-bs-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+    </script>
     
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -12,8 +21,12 @@
     <!-- Custom CSS -->
     <link href="/static/css/core/themes.css" rel="stylesheet">
     <link href="/static/css/core/layout.css" rel="stylesheet">
+    <link href="/static/css/components/exec-console.css" rel="stylesheet">
+    <link href="/static/css/components/notify.css" rel="stylesheet">
     
     {% block extra_css %}{% endblock %}
+    <!-- Palette harmonisation: must load after page CSS -->
+    <link href="/static/css/core/enterprise.css" rel="stylesheet">
 </head>
 <body>
     {% block body %}
@@ -138,18 +151,6 @@
         </div>
     </div>
     
-    <!-- Toast Container -->
-    <div class="toast-container position-fixed bottom-0 end-0 p-3">
-        <div id="notification-toast" class="toast" role="alert">
-            <div class="toast-header">
-                <i class="bi bi-bell me-2" id="toast-icon"></i>
-                <strong class="me-auto" id="toast-title">Notification</strong>
-                <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
-            </div>
-            <div class="toast-body" id="toast-body"></div>
-        </div>
-    </div>
-
     <!-- Global Action Modal -->
     <div class="modal fade" id="actionAckModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -428,10 +429,19 @@
 
     {% endblock %}
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Notification centre: defines showToast before any other script -->
+    <script>
+        window.APP_USER = {{ (user or '')|tojson }};
+        // where notifications raised on this page come from (static/js/notify.js)
+        window.APP_PAGE = {{ {'page': active_page|default(''), 'item': active_item|default('')}|tojson }};
+    </script>
+    <script src="/static/js/notify.js"></script>
     <!-- Custom JS -->
     <script src="/static/js/new-layout.js"></script>
     <!-- Vault Session Manager (global unlock modal — must load after Bootstrap) -->
     <script src="/static/js/vault-session.js"></script>
+    <!-- Floating execution console (live playbook output) -->
+    <script src="/static/js/exec-console.js"></script>
     
     <!-- Initialize navigation state -->
     <script>

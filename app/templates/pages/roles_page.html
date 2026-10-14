@@ -506,13 +506,7 @@ function escapeJs(text) {
     return String(text ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-function showToast(message, type = 'info') {
-    if (typeof window.showToast === 'function') {
-        window.showToast(message, type);
-    } else {
-        alert(message);
-    }
-}
+// showToast() is provided globally by static/js/notify.js (notifications under the bell)
 
 function showSuccessAndReload(message) {
     if (typeof showActionDialog === 'function') {

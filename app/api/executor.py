@@ -4,13 +4,23 @@ Handles playbook execution and history retrieval.
 """
 
 import asyncio
+import os
+import re
+import time
 from datetime import datetime
-from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
+from typing import List, Dict, Any, Optional, Tuple
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request, Query
+from fastapi.responses import StreamingResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_user, require_non_guest
+from ..auth.access import can_view_execution, can_control_execution
 from ..core.licensing import require_feature, is_feature_enabled
+from ..core.logging_utils import read_status_log, LOG_DIR
+from ..core.redaction import redact_text
+from ..core.streaming import (
+    LineBuffer, STDOUT, STDERR, SYSTEM, SSE_HEADERS, parse_last_event_id, sse_stream,
+)
 
 router = APIRouter(prefix="/api/execute", tags=["executor"])
 
@@ -22,6 +32,49 @@ def set_executor(e):
     """Set the executor instance from main app."""
     global executor
     executor = e
+
+
+EXECUTION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+IDEMPOTENCY_WINDOW_SECONDS = 600
+SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024
+
+# (user, client_request_id) -> (execution_id, submitted_at)
+_recent_submissions: Dict[Tuple[str, str], Tuple[str, float]] = {}
+# Background execution tasks; asyncio only keeps weak references to tasks
+_background_tasks: set = set()
+# Live buffers synthesised for executors without native streaming (remote mode)
+_fallback_streams: Dict[str, LineBuffer] = {}
+
+
+def _remember_submission(user: str, request_id: str, execution_id: str) -> None:
+    now = time.time()
+    for key in [k for k, (_, ts) in _recent_submissions.items() if now - ts > IDEMPOTENCY_WINDOW_SECONDS]:
+        _recent_submissions.pop(key, None)
+    _recent_submissions[(user, request_id)] = (execution_id, now)
+
+
+def _inventory_kwargs(request) -> Dict[str, Any]:
+    """
+    Pass the chosen inventory file only to executors that support it (local
+    mode). An unknown file is rejected here — Ansible would otherwise fall back
+    to the implicit localhost.
+    """
+    import inspect
+    if not request.inventory_file or "inventory_file" not in inspect.signature(executor.execute).parameters:
+        return {}
+    from ..config import get_settings
+    from ..core.inventory_sources import resolve
+    settings = get_settings()
+    source = "master" if request.use_master_inventory else "playbook"
+    if resolve(settings.playbooks_path / request.playbook_name, settings.inventory_path, source, request.inventory_file) is None:
+        raise HTTPException(status_code=400, detail=f"Inventory file '{request.inventory_file}' is not available for this playbook")
+    return {"inventory_file": request.inventory_file}
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
 
 class ExecuteRequest(BaseModel):
@@ -36,6 +89,15 @@ class ExecuteRequest(BaseModel):
     use_master_inventory: bool = Field(default=False, description="Override playbook inventory with master")
     tags: Optional[List[str]] = Field(default=None, description="Only run tasks with these tags")
     skip_tags: Optional[List[str]] = Field(default=None, description="Skip tasks with these tags")
+    inventory_file: Optional[str] = Field(
+        default=None, max_length=300,
+        description="Inventory file (relative to the playbook directory, or to the master inventory directory "
+                    "when use_master_inventory) — must be one of the discovered inventory files",
+    )
+    client_request_id: Optional[str] = Field(
+        default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$",
+        description="Idempotency key: repeated submissions with the same key return the first execution",
+    )
 
 
 class ExecutionSummary(BaseModel):
@@ -71,6 +133,9 @@ class ExecutionResult(BaseModel):
     group: Optional[str] = None
     tags: List[str] = []
     skip_tags: List[str] = []
+    user: Optional[str] = None
+    inventory: str = ""
+    termination_reason: Optional[str] = None
 
 
 class ExecutionStartResponse(BaseModel):
@@ -175,6 +240,7 @@ async def execute_playbook(
             tags=request.tags,
             skip_tags=request.skip_tags,
             user=user,
+            **_inventory_kwargs(request),
         )
 
         # --- Notification logic ---
@@ -237,7 +303,21 @@ async def execute_playbook_async(
     except Exception:
         pass
 
+    if request.client_request_id:
+        previous = _recent_submissions.get((user, request.client_request_id))
+        if previous and time.time() - previous[1] < IDEMPOTENCY_WINDOW_SECONDS:
+            existing = executor.get_execution(previous[0])
+            return {
+                "execution_id": previous[0],
+                "playbook_name": request.playbook_name,
+                "status": existing.status.value if existing else "running",
+                "started_at": existing.started_at.isoformat() if existing else datetime.now().isoformat(),
+                "stdout": "",
+            }
+
     execution_id = __import__("uuid").uuid4().hex[:8]
+    if request.client_request_id:
+        _remember_submission(user, request.client_request_id, execution_id)
     merged_vars = dict(request.extra_vars or {})
     if 'target_hosts' not in merged_vars:
         if request.hosts:
@@ -254,7 +334,7 @@ async def execute_playbook_async(
     if _targets_localhost and 'ansible_connection' not in merged_vars:
         merged_vars['ansible_connection'] = 'local'
 
-    asyncio.create_task(
+    _spawn(
         executor.execute(
             playbook_name=request.playbook_name,
             playbook_file=request.playbook_file,
@@ -268,6 +348,7 @@ async def execute_playbook_async(
             skip_tags=request.skip_tags,
             user=user,
             execution_id=execution_id,
+            **_inventory_kwargs(request),
         )
     )
 
@@ -286,11 +367,17 @@ async def cancel_execution(
     user: str = Depends(require_non_guest)
 ):
     """
-    Cancel a running playbook execution.
+    Cancel a running playbook execution (owner or administrator only).
     """
     if executor is None:
         raise HTTPException(status_code=500, detail="Executor not initialized")
-    
+
+    result = executor.get_execution(execution_id)
+    if result is not None and not await can_control_execution(user, getattr(result, "user", None)):
+        raise HTTPException(status_code=403, detail="Only the user who started this run or an administrator can cancel it")
+    if not hasattr(executor, "cancel_execution"):
+        raise HTTPException(status_code=501, detail="Cancellation is not supported in remote execution mode")
+
     success = executor.cancel_execution(execution_id)
     
     if success:
@@ -325,7 +412,10 @@ async def get_execution_history(
         raise HTTPException(status_code=500, detail="Executor not initialized")
     
     history = executor.get_execution_history(limit=limit)
-    
+    if not await can_view_execution(user, None):
+        # Users without history/log permissions only see their own runs
+        history = [h for h in history if h.get("user") == user]
+
     # Return summaries without full stdout/stderr
     return [
         {
@@ -359,6 +449,8 @@ async def get_execution_detail(
             status_code=404,
             detail=f"Execution '{execution_id}' not found"
         )
+    if not await can_view_execution(user, getattr(result, "user", None)):
+        raise HTTPException(status_code=403, detail="You are not allowed to view this execution")
     
     return result.to_dict()
 
@@ -464,3 +556,244 @@ async def test_ssh_connection(req: SshTestRequest, user: str = Depends(require_n
                 os.unlink(key_tmp)
             except OSError:
                 pass
+
+
+# ── Live streaming, active runs and log download ──────────────────────────────
+
+def _validate_execution_id(execution_id: str) -> str:
+    if not EXECUTION_ID_RE.match(execution_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid execution id")
+    return execution_id
+
+
+def _find_status_entry(execution_id: str) -> Optional[Dict[str, Any]]:
+    for entry in read_status_log(limit=1000):
+        if entry.get("execution_id") == execution_id:
+            return entry
+    return None
+
+
+def _safe_log_path(path: Optional[str]) -> Optional[str]:
+    """Only serve log files that live under the application's log directory."""
+    if not path:
+        return None
+    real = os.path.realpath(path)
+    root = os.path.realpath(LOG_DIR)
+    if os.path.commonpath([real, root]) != root or not os.path.isfile(real):
+        return None
+    return real
+
+
+def _read_log_tail(path: str) -> Tuple[str, bool]:
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        if size > SNAPSHOT_MAX_BYTES:
+            fh.seek(size - SNAPSHOT_MAX_BYTES)
+            fh.readline()  # drop the partial first line
+        data = fh.read()
+    return redact_text(data.decode("utf-8", "replace")), size > SNAPSHOT_MAX_BYTES
+
+
+def _meta_from_result(result) -> Dict[str, Any]:
+    d = result.to_dict()
+    for key in ("stdout", "stderr", "extra_vars"):
+        d.pop(key, None)
+    d["live"] = d.get("status") == "running"
+    return d
+
+
+def _meta_from_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "execution_id": entry.get("execution_id"),
+        "playbook_name": entry.get("playbook"),
+        "playbook_file": entry.get("playbook_file", "main.yml"),
+        "status": entry.get("status"),
+        "started_at": entry.get("started_at"),
+        "finished_at": entry.get("finished_at"),
+        "duration": entry.get("duration"),
+        "return_code": entry.get("return_code"),
+        "hosts": entry.get("hosts") or [],
+        "group": entry.get("group"),
+        "check_mode": entry.get("check_mode", False),
+        "tags": entry.get("tags") or [],
+        "user": entry.get("user"),
+        "termination_reason": entry.get("termination_reason"),
+        "generated_files": entry.get("generated_files") or [],
+        "live": False,
+    }
+
+
+def _snapshot_buffer(log_path: Optional[str], final: Dict[str, Any]) -> LineBuffer:
+    """Closed buffer replaying a finished run from its log file (deterministic seq numbers)."""
+    buf = LineBuffer(max_items=200000, max_bytes=SNAPSHOT_MAX_BYTES + 1024)
+    if log_path:
+        text, truncated = _read_log_tail(log_path)
+        if truncated:
+            buf.append(SYSTEM, f"[showing the last {SNAPSHOT_MAX_BYTES // (1024 * 1024)} MiB of the log — download it for the full output]\n")
+        for line in text.splitlines(keepends=True):
+            buf.append(STDOUT, line)
+    else:
+        buf.append(SYSTEM, "[the log file for this run is no longer available]\n")
+    buf.close(final)
+    return buf
+
+
+def _fallback_buffer(result) -> LineBuffer:
+    """
+    For executors that only expose ``result.stdout``/``stderr`` (remote mode),
+    mirror their growth into a LineBuffer from a single background task.
+    """
+    buf = _fallback_streams.get(result.execution_id)
+    if buf is not None:
+        return buf
+    buf = LineBuffer()
+    _fallback_streams[result.execution_id] = buf
+
+    async def _mirror():
+        sent_out = sent_err = 0
+        while True:
+            out, err = result.stdout or "", result.stderr or ""
+            if len(out) > sent_out:
+                buf.append(STDOUT, redact_text(out[sent_out:]))
+                sent_out = len(out)
+            if len(err) > sent_err:
+                buf.append(STDERR, redact_text(err[sent_err:]))
+                sent_err = len(err)
+            status = getattr(result.status, "value", result.status)
+            if status not in ("running", "pending"):
+                from ..core.logging_utils import parse_play_recap
+                buf.close({
+                    "execution_id": result.execution_id,
+                    "status": status,
+                    "return_code": result.return_code,
+                    "duration": result._calculate_duration(),
+                    "termination_reason": getattr(result, "termination_reason", None),
+                    "recap": parse_play_recap(out),
+                    "generated_files": getattr(result, "generated_files", []),
+                })
+                await asyncio.sleep(600)
+                _fallback_streams.pop(result.execution_id, None)
+                return
+            await asyncio.sleep(0.5)
+
+    _spawn(_mirror())
+    return buf
+
+
+@router.get("/stream/{execution_id}")
+async def stream_execution(
+    execution_id: str,
+    request: Request,
+    after: Optional[int] = Query(default=None, ge=0),
+    user: str = Depends(get_current_user),
+):
+    """
+    Server-Sent Events stream of an execution's output.
+
+    Events: ``hello`` (metadata), ``chunk`` (``[[stream, text], ...]`` where
+    stream is ``o`` stdout / ``e`` stderr / ``s`` system), ``gap`` (lines no
+    longer held in memory), ``end`` (final status, return code, recap).
+    Reconnects resume from the ``Last-Event-ID`` header automatically.
+    """
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    _validate_execution_id(execution_id)
+    start_after = parse_last_event_id(request.headers.get("last-event-id"), after)
+
+    result = executor.get_execution(execution_id)
+    if result is not None:
+        if not await can_view_execution(user, getattr(result, "user", None)):
+            raise HTTPException(status_code=403, detail="You are not allowed to view this execution")
+        buf = executor.get_stream(execution_id) if hasattr(executor, "get_stream") else None
+        if buf is None:
+            status = result.status.value
+            if status == "running":
+                buf = _fallback_buffer(result)
+            else:
+                from ..core.logging_utils import parse_play_recap
+                buf = _snapshot_buffer(_safe_log_path(getattr(result, "log_file", "")), {
+                    **_meta_from_result(result), "recap": parse_play_recap(result.stdout or ""),
+                })
+        hello = _meta_from_result(result)
+    else:
+        entry = _find_status_entry(execution_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Execution '{execution_id}' not found")
+        if not await can_view_execution(user, entry.get("user")):
+            raise HTTPException(status_code=403, detail="You are not allowed to view this execution")
+        hello = _meta_from_entry(entry)
+        buf = _snapshot_buffer(_safe_log_path(entry.get("log_file")), {**hello, "recap": entry.get("recap") or {}})
+
+    return StreamingResponse(
+        sse_stream(buf, start_after, request.is_disconnected, hello=hello),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
+
+
+@router.get("/active")
+async def get_active_executions(user: str = Depends(get_current_user)):
+    """Running executions the current user may view (used to re-attach consoles after a refresh)."""
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    out = []
+    for result in list(getattr(executor, "executions", {}).values()):
+        if result.status.value != "running":
+            continue
+        if await can_view_execution(user, getattr(result, "user", None)):
+            out.append(_meta_from_result(result))
+    out.sort(key=lambda m: m.get("started_at") or "", reverse=True)
+    return {"executions": out}
+
+
+@router.get("/meta/{execution_id}")
+async def get_execution_meta(execution_id: str, user: str = Depends(get_current_user)):
+    """Execution metadata without the (potentially large) output."""
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    _validate_execution_id(execution_id)
+    result = executor.get_execution(execution_id)
+    if result is not None:
+        owner, meta = getattr(result, "user", None), _meta_from_result(result)
+    else:
+        entry = _find_status_entry(execution_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Execution '{execution_id}' not found")
+        owner, meta = entry.get("user"), _meta_from_entry(entry)
+    if not await can_view_execution(user, owner):
+        raise HTTPException(status_code=403, detail="You are not allowed to view this execution")
+    meta["can_cancel"] = meta.get("status") == "running" and await can_control_execution(user, owner)
+    return meta
+
+
+@router.get("/log/{execution_id}/download")
+async def download_execution_log(execution_id: str, user: str = Depends(get_current_user)):
+    """Download the full (redacted) log of an execution as a text file."""
+    if executor is None:
+        raise HTTPException(status_code=500, detail="Executor not initialized")
+    _validate_execution_id(execution_id)
+    result = executor.get_execution(execution_id)
+    if result is not None:
+        owner, name, log_file = getattr(result, "user", None), result.playbook_name, getattr(result, "log_file", "")
+    else:
+        entry = _find_status_entry(execution_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Execution '{execution_id}' not found")
+        owner, name, log_file = entry.get("user"), entry.get("playbook") or "playbook", entry.get("log_file")
+    if not await can_view_execution(user, owner):
+        raise HTTPException(status_code=403, detail="You are not allowed to download this log")
+
+    path = _safe_log_path(log_file)
+    if path:
+        with open(path, "rb") as fh:
+            text = redact_text(fh.read().decode("utf-8", "replace"))
+    elif result is not None:
+        text = redact_text((result.stdout or "") + ("\n--- STDERR ---\n" + result.stderr if result.stderr else ""))
+    else:
+        raise HTTPException(status_code=404, detail="Log file not available")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+    return PlainTextResponse(
+        text,
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}-{execution_id}.log"'},
+    )
+

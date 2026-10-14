@@ -1,0 +1,150 @@
+/* ============================================================================
+   Settings → Python Packages / Roles & Collections / Credentials & Files
+   ============================================================================ */
+
+/* Eight tabs: keep one row and scroll horizontally instead of squeezing labels */
+#settingsTabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+#settingsTabs .nav-link { white-space: nowrap; }
+#settingsTabs .nav-item-divider {
+    align-self: center;
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+    background: var(--border-color);
+    flex-shrink: 0;
+}
+
+.adm-card .card-header { background: var(--card-bg); }
+.adm-card .card-header h5 { font-size: 1rem; }
+.adm-card .nav-pills .nav-link { color: var(--text-secondary); }
+.adm-card .nav-pills .nav-link.active { background: var(--primary); color: #fff; }
+.adm-subtle { color: var(--text-secondary); font-size: .85rem; }
+.adm-mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+
+.adm-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: .85rem; margin: 0; }
+.adm-kv dt { color: var(--text-secondary); font-weight: 500; }
+.adm-kv dd { margin: 0; min-width: 0; }
+
+.adm-table-wrap { max-height: 460px; overflow: auto; }
+.adm-table-wrap thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--layer-2);
+    box-shadow: inset 0 -1px 0 var(--border-color);
+}
+.adm-table { font-size: .86rem; margin-bottom: 0; }
+.adm-table td, .adm-table th { vertical-align: middle; }
+.adm-table .adm-actions { white-space: nowrap; text-align: right; }
+.adm-table .btn-xs { padding: .1rem .4rem; font-size: .75rem; }
+.adm-empty { padding: 2rem 1rem; text-align: center; color: var(--text-muted); }
+.adm-empty i { font-size: 1.6rem; display: block; margin-bottom: .4rem; }
+
+.adm-badge { font-size: .68rem; font-weight: 600; letter-spacing: .02em; }
+.adm-badge-update { background: var(--status-info); color: #fff; }
+
+/* Live operation log (pip / ansible-galaxy) */
+.job-log {
+    background: var(--xc-surface, #0f141c);
+    color: var(--xc-text, #d6dde8);
+    border-radius: 8px;
+    border: 1px solid var(--xc-border, #2a3344);
+    font-family: var(--xc-font, monospace);
+    font-size: .76rem;
+    line-height: 1.5;
+    height: 260px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 8px 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.job-log .jl-sys { color: var(--xc-l-sys, #7dd3e8); }
+.job-log .jl-err { color: var(--xc-l-fatal, #ff7276); }
+.job-log .jl-warn { color: var(--xc-l-warn, #f2b45a); }
+.job-log .jl-ok { color: var(--xc-l-ok, #5fd3a6); }
+.job-log-empty { color: var(--xc-dim, #5d6879); font-style: italic; }
+.job-status { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; }
+.job-status .xc-dot { width: 9px; height: 9px; }
+
+.adm-history { font-size: .8rem; }
+.adm-history .list-group-item { padding: .45rem .75rem; background: var(--card-bg); color: var(--text-primary); border-color: var(--border-color); cursor: pointer; }
+.adm-history .list-group-item:hover { background: var(--card-hover-bg); }
+
+/* Credentials */
+.cred-roots .list-group-item { cursor: pointer; background: var(--card-bg); color: var(--text-primary); border-color: var(--border-color); }
+.cred-roots .list-group-item.is-selected { background: var(--settings-highlight-bg); box-shadow: inset 3px 0 0 var(--primary); }
+.cred-roots .cred-root-path { font-size: .75rem; color: var(--text-secondary); word-break: break-all; }
+.cred-breadcrumb { font-size: .85rem; margin: 0; }
+.cred-breadcrumb .breadcrumb-item a { text-decoration: none; }
+.cred-kind { font-size: .68rem; text-transform: uppercase; letter-spacing: .03em; }
+.cred-warning { color: var(--status-warning); }
+.cred-editor {
+    font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: .8rem;
+    min-height: 320px;
+    tab-size: 4;
+}
+.cred-name-cell { max-width: 340px; }
+.cred-name-cell > div { min-width: 0; }
+.adm-path-cell { max-width: 340px; min-width: 0; }
+.adm-path-cell .adm-mono { word-break: normal; }
+
+.oci-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 1rem; }
+.oci-step {
+    flex: 1 1 120px; padding: 6px 10px; border-radius: 6px; font-size: .78rem;
+    border: 1px solid var(--border-color); color: var(--text-secondary); background: var(--layer-2);
+}
+.oci-step.active { border-color: var(--primary); color: var(--text-primary); background: var(--settings-highlight-bg); font-weight: 600; }
+.oci-step.done { color: var(--status-success); }
+.oci-check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--divider-color); font-size: .85rem; }
+.oci-check:last-child { border-bottom: 0; }
+.oci-check .bi { margin-top: 2px; }
+.oci-check.pass .bi { color: var(--status-success); }
+.oci-check.warn .bi { color: var(--status-warning); }
+.oci-check.fail .bi { color: var(--status-error); }
+
+/* ── Floating operation log (settings-oplog.js) ────────────────────────────
+   Reuses the execution console window chrome (.xc-*) from exec-console.css. */
+.op-window { resize: both; }
+.op-window .xc-tabs { padding-top: 6px; }
+.op-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.op-pane[hidden] { display: none; }
+.op-statusbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 40px; padding: 6px 12px;
+    background: var(--xc-surface-2); border-bottom: 1px solid var(--xc-border);
+    color: var(--xc-muted); font-size: .78rem;
+}
+.op-window .job-status strong { color: #e2e8f0; font-weight: 600; }
+.op-window .job-status .text-muted, .op-muted { color: var(--xc-muted) !important; }
+.op-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.op-body .job-log {
+    flex: 1 1 auto; height: auto; min-width: 0;
+    border: 0; border-radius: 0;
+}
+.op-history {
+    flex: 0 0 240px; min-height: 0; overflow-y: auto;
+    border-left: 1px solid var(--xc-border); background: var(--xc-surface-2);
+    padding: 8px;
+}
+.op-history-title { color: var(--xc-muted); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 2px 4px 6px; }
+.op-window .op-history .list-group-item {
+    background: transparent !important; color: var(--xc-text) !important; border-color: var(--xc-border) !important;
+    font-size: .74rem; padding: .4rem .5rem;
+}
+.op-window .op-history .list-group-item:hover { background: rgba(255, 255, 255, .05) !important; }
+.op-history .list-group-item .text-muted { color: var(--xc-dim) !important; }
+.op-history .list-group-item .text-nowrap { display: none; }   /* keep the narrow column readable */
+.op-dock {
+    position: fixed; left: 50%; bottom: calc(var(--footer-height, 0px) + 12px); transform: translateX(-50%);
+    z-index: 1039; display: flex; gap: 6px; pointer-events: none;
+}
+@media (max-width: 767.98px) {
+    .op-window { resize: none; }
+    .op-history { display: none; }
+}

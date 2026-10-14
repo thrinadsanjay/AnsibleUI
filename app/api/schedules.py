@@ -58,6 +58,7 @@ class ScheduleJob(BaseModel):
     check_mode: bool = False
     verbose: int = 0
     use_master_inventory: bool = False
+    inventory_file: Optional[str] = None   # one of the discovered inventory files (see core/inventory_sources.py)
 
 
 # --- Storage helpers ---------------------------------------------------------
@@ -74,6 +75,14 @@ def save_jobs(jobs):
         json.dump(jobs, f, indent=2)
 
 
+def _inventory_kwargs(inventory_file):
+    """Only executors that support it (local mode) receive the inventory file."""
+    import inspect
+    if inventory_file and _executor is not None and "inventory_file" in inspect.signature(_executor.execute).parameters:
+        return {"inventory_file": inventory_file}
+    return {}
+
+
 # --- Scheduled-job runner (sync wrapper, called by APScheduler) --------------
 
 def _run_playbook_sync(
@@ -86,6 +95,7 @@ def _run_playbook_sync(
     check_mode: bool = False,
     verbose: int = 0,
     use_master_inventory: bool = False,
+    inventory_file: Optional[str] = None,
 ) -> None:
     """
     Fire-and-forget wrapper that APScheduler calls in a thread-pool worker.
@@ -111,6 +121,7 @@ def _run_playbook_sync(
                     verbose=verbose,
                     use_master_inventory=use_master_inventory,
                     user=triggered_by,
+                    **_inventory_kwargs(inventory_file),
                 )
             )
             app_logger.info(
@@ -180,6 +191,7 @@ async def create_schedule(
             "check_mode":          job.check_mode,
             "verbose":             job.verbose,
             "use_master_inventory": job.use_master_inventory,
+            "inventory_file":       job.inventory_file,
         },
     )
     app_logger.info(
@@ -256,6 +268,7 @@ async def update_schedule(
             "check_mode":           job.check_mode,
             "verbose":              job.verbose,
             "use_master_inventory": job.use_master_inventory,
+            "inventory_file":       job.inventory_file,
         },
     )
     app_logger.info(f"Schedule updated: id={job_id}  playbook={job.playbook}  by={user}")
@@ -292,6 +305,7 @@ async def run_schedule_now(job_id: str, user: str = Depends(get_current_user)):
                         verbose=j.get('verbose', 0),
                         use_master_inventory=j.get('use_master_inventory', False),
                         user=f"manual:{user}",
+                        **_inventory_kwargs(j.get('inventory_file')),
                     )
                 )
             else:

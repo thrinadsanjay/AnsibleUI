@@ -1,0 +1,281 @@
+{#
+  Playbook Variables form (behaviour: static/js/variables-form.js).
+
+  Layout model
+  ────────────
+  Fields sit on a grid of equal "units" (auto-fill, ~190px each) and span a
+  number of units chosen from what they hold, so every playbook gets the same
+  rhythm without per-playbook tuning:
+    toggle / number / short select ......... 1 unit
+    text, password, select, vault .......... 2 units  (field_width: small → 1)
+    long values (e.g. OCIDs) ............... 3 units
+    textarea / field_width: large .......... full row (help shown inline)
+  Grid fields show help and the variable name in a hover/focus tooltip so all
+  boxes in a row have the same height. Rows pack densely (no gaps).
+
+  Groups: toggles that switch other fields on/off ("Features") come first,
+  then inputs, then full-width fields, then the remaining toggles ("Options").
+#}
+
+{%- macro _tip(field, help) -%}
+{{ ((help ~ '\n') if help else '') ~ 'Variable: ' ~ field.name }}
+{%- endmacro -%}
+
+{%- macro _span(field) -%}
+{%- set ftype = field.type or 'text' -%}
+{%- set width = field.field_width or 'medium' -%}
+{%- set ns = namespace(longest=((field.default|string)|length if field.default is not none else 0)) -%}
+{%- for o in (field.options or []) %}{% if (o|string)|length > ns.longest %}{% set ns.longest = (o|string)|length %}{% endif %}{% endfor -%}
+{%- if ftype == 'textarea' or width == 'large' -%}full
+{%- elif ftype in ('checkbox', 'number') -%}1
+{%- elif ftype == 'select' -%}{{ 1 if ns.longest <= 16 else (2 if ns.longest <= 40 else 3) }}
+{%- elif ns.longest > 36 -%}3
+{%- elif width == 'small' -%}1
+{%- else -%}2
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Secret-looking variable names (paths and public keys are not secrets) -#}
+{%- macro _is_secret(field) -%}
+{%- set n = (field.name or '')|lower -%}
+{%- set ns = namespace(hit=false) -%}
+{%- for w in ['password', 'passwd', 'passphrase', 'secret', 'token', 'private_key', 'privkey', 'api_key', 'apikey', 'key_content', 'credential'] %}{% if w in n %}{% set ns.hit = true %}{% endif %}{% endfor -%}
+{%- if (field.type or 'text') == 'password' or (ns.hit and 'public' not in n and not n.endswith('_file') and not n.endswith('_path') and not n.endswith('_dir')) -%}yes{%- endif -%}
+{%- endmacro -%}
+
+{% macro variable_field(field, playbook) %}
+{%- set ftype = field.type or 'text' -%}
+{%- set secret = _is_secret(field) == 'yes' -%}
+{%- if secret and ftype == 'text' %}{% set ftype = 'password' %}{% endif -%}
+{%- set span = _span(field) -%}
+{%- set help = field.help_text or field.description -%}
+{%- set label = field.label or field.name -%}
+<div class="vf-field variable-field vf-span-{{ span }}{% if ftype == 'checkbox' %} vf-field-switch{% endif %}"
+     data-var-name="{{ field.name }}"
+     data-type="{{ ftype }}"
+     data-required="{{ 'true' if field.required and ftype != 'checkbox' else 'false' }}"
+     data-deps='{{ (field.dependencies or [])|tojson }}'
+     data-search="{{ (label ~ ' ' ~ field.name ~ ' ' ~ (help or ''))|lower }}">
+
+  {% if ftype == 'checkbox' %}
+  <div class="vf-toggle">
+    <div class="form-check form-switch vf-switch">
+      <input class="form-check-input" type="checkbox" role="switch"
+             id="var-{{ field.name }}" name="{{ field.name }}"
+             {% if field.default %}checked{% endif %}>
+    </div>
+    <label class="vf-toggle-label" for="var-{{ field.name }}">{{ label }}</label>
+    <span class="var-source-badge"></span>
+    <span class="vf-info" tabindex="0" role="note" aria-label="{{ _tip(field, help) }}"
+          data-bs-toggle="tooltip" data-bs-title="{{ _tip(field, help) }}"><i class="bi bi-info-circle"></i></span>
+  </div>
+
+  {% else %}
+  <div class="vf-label-row">
+    <span class="vf-label-main">
+      <label class="vf-label" for="var-{{ field.name }}" title="{{ label }}">
+        {{ label }}{% if field.required %}<span class="vf-req" title="Required">*</span>{% endif %}
+      </label>
+      {% if span != 'full' %}
+      <span class="vf-info{% if help %} vf-info-help{% endif %}" tabindex="0" role="note" aria-label="{{ _tip(field, help) }}"
+            data-bs-toggle="tooltip" data-bs-title="{{ _tip(field, help) }}"><i class="bi bi-info-circle"></i></span>
+      {% endif %}
+    </span>
+    <span class="vf-meta">
+      <button type="button" class="vf-reset" title="Reset to default" hidden><i class="bi bi-arrow-counterclockwise"></i></button>
+      <span class="var-source-badge"></span>
+      {% if span == 'full' %}<code class="vf-name">{{ field.name }}</code>{% endif %}
+    </span>
+  </div>
+
+  {% if ftype == 'select' %}
+  <select class="form-select" id="var-{{ field.name }}" name="{{ field.name }}"
+          {% if field.required %}required{% endif %}>
+    <option value="">{{ 'Select…' if field.required else 'Not set' }}</option>
+    {% for option in field.options %}
+    <option value="{{ option }}" {% if field.default|string == option|string %}selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+
+  {% elif ftype == 'number' %}
+  <input type="number" class="form-control" id="var-{{ field.name }}" name="{{ field.name }}"
+         value="{{ field.default if field.default is not none else '' }}"
+         placeholder="{{ field.placeholder or '' }}" {% if field.required %}required{% endif %}>
+
+  {% elif ftype == 'password' %}
+  <input type="password" class="form-control vf-secret-input" id="var-{{ field.name }}" name="{{ field.name }}"
+         value="{{ field.default or '' }}" placeholder="{{ field.placeholder or '' }}"
+         autocomplete="new-password" spellcheck="false" {% if field.required %}required{% endif %}>
+
+  {% elif ftype == 'textarea' %}
+  <textarea class="form-control{% if secret %} vf-masked{% endif %}" id="var-{{ field.name }}" name="{{ field.name }}" rows="3"
+            placeholder="{{ field.placeholder or '' }}" spellcheck="false" autocomplete="off"
+            {% if field.required %}required{% endif %}>{{ field.default or '' }}</textarea>
+
+  {% elif ftype == 'vault' %}
+  <div class="vault-field" id="vf-{{ field.name }}" data-var-name="{{ field.name }}">
+    <input type="hidden" id="var-{{ field.name }}" name="{{ field.name }}">
+    <div class="input-group">
+      <span class="input-group-text"><i class="bi bi-safe2"></i></span>
+      <select class="form-select" id="vf-vault-{{ field.name }}"
+              onchange="onVaultFieldVaultChange('{{ field.name }}')" {% if field.required %}required{% endif %}>
+        <option value="">Select vault…</option>
+      </select>
+    </div>
+    <div class="mt-2" id="vf-key-wrap-{{ field.name }}" style="display:none">
+      <select class="form-select" id="vf-key-{{ field.name }}" onchange="onVaultKeySelected('{{ field.name }}')">
+        <option value="">Select secret key…</option>
+      </select>
+      <div class="vf-help text-success d-none" id="vf-ok-{{ field.name }}">
+        <i class="bi bi-check-circle me-1"></i>Reference stored — the value is injected at run time
+      </div>
+    </div>
+  </div>
+
+  {% elif ftype == 'file' %}
+  <div class="file-upload-field" id="fuf-{{ field.name }}" data-var-name="{{ field.name }}"
+       data-field-label="{{ label }}" data-required="{{ 'true' if field.required else 'false' }}"
+       data-accept="{{ field.accept or '' }}" data-playbook-path="{{ playbook.path }}"
+       data-upload-destination-enabled="{{ 'true' if field.upload_destination_enabled else 'false' }}"
+       data-destination-dir="{{ field.destination_dir or '' }}">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <button type="button" class="btn btn-outline-primary btn-sm" onclick="openFileUploadModal('{{ field.name }}')">
+        <i class="bi bi-upload me-1"></i>Upload files</button>
+      <button type="button" class="btn btn-outline-danger btn-sm" id="fuf-clear-btn-{{ field.name }}"
+              onclick="clearUploadedFiles('{{ field.name }}')" disabled><i class="bi bi-trash me-1"></i>Clear</button>
+    </div>
+    <div class="vf-help">Destination: <span id="fuf-path-{{ field.name }}"></span></div>
+    <div class="file-upload-summary mt-2" id="fuf-summary-{{ field.name }}">
+      <div class="vf-help" id="fuf-empty-{{ field.name }}">No files uploaded</div>
+      <div class="file-upload-list d-none" id="fuf-list-{{ field.name }}"></div>
+    </div>
+  </div>
+
+  {% else %}
+  <input type="text" class="form-control" id="var-{{ field.name }}" name="{{ field.name }}"
+         value="{{ field.default if field.default is not none else '' }}"
+         placeholder="{{ field.placeholder or '' }}" spellcheck="false"
+         {% if field.required %}required{% endif %}>
+  {% endif %}
+
+  <div class="invalid-feedback">{{ label }} is required.</div>
+  {% if span == 'full' and help %}<div class="vf-help">{{ help }}</div>{% endif %}
+  {% endif %}
+</div>
+{% endmacro %}
+
+{#
+  Render a list of fields in groups. `controllers` = names of fields that other
+  fields depend on (their toggles go first, under "Features").
+#}
+{% macro field_groups(fields, playbook, controllers, titles=true) %}
+{%- set features = [] -%}{%- set inputs = [] -%}{%- set wide = [] -%}{%- set options = [] -%}
+{%- for f in fields -%}
+  {%- if (f.type or 'text') == 'checkbox' -%}
+    {%- if f.name in controllers %}{% set _ = features.append(f) %}{% else %}{% set _ = options.append(f) %}{% endif -%}
+  {%- elif _span(f) == 'full' %}{% set _ = wide.append(f) -%}
+  {%- else %}{% set _ = inputs.append(f) %}{% endif -%}
+{%- endfor -%}
+<div class="vf-groups">
+  {% if features %}
+  <div class="vf-group">
+    {% if titles %}<div class="vf-group-title">Features</div>{% endif %}
+    <div class="vf-grid vf-grid-toggles">{% for f in features %}{{ variable_field(f, playbook) }}{% endfor %}</div>
+  </div>
+  {% endif %}
+  {% if inputs %}
+  <div class="vf-group">
+    {% if titles and (features or options) %}<div class="vf-group-title">Settings</div>{% endif %}
+    <div class="vf-grid">{% for f in inputs %}{{ variable_field(f, playbook) }}{% endfor %}</div>
+  </div>
+  {% endif %}
+  {% if wide %}
+  <div class="vf-group">
+    <div class="vf-grid">{% for f in wide %}{{ variable_field(f, playbook) }}{% endfor %}</div>
+  </div>
+  {% endif %}
+  {% if options %}
+  <div class="vf-group">
+    {% if titles %}<div class="vf-group-title">Options</div>{% endif %}
+    <div class="vf-grid vf-grid-toggles">{% for f in options %}{{ variable_field(f, playbook) }}{% endfor %}</div>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{#- Icon for a variable section, chosen from its name -#}
+{%- macro _section_icon(name) -%}
+{%- set n = name|lower -%}
+{%- if 'advanced' in n -%}bi-gear
+{%- elif 'network' in n or 'vcn' in n or 'subnet' in n or 'load balancer' in n -%}bi-diagram-3
+{%- elif 'storage' in n or 'volume' in n or 'disk' in n or 'lvm' in n -%}bi-hdd-stack
+{%- elif 'tag' in n -%}bi-tags
+{%- elif 'user' in n or 'group' in n or 'access' in n -%}bi-people
+{%- elif 'package' in n -%}bi-box-seam
+{%- elif 'security' in n or 'ssh' in n or 'secret' in n or 'credential' in n -%}bi-shield-lock
+{%- elif 'instance' in n or 'compute' in n or 'server' in n -%}bi-pc-display
+{%- elif 'oci' in n or 'cloud' in n or 'config' in n -%}bi-cloud
+{%- elif 'app' in n or 'deploy' in n -%}bi-rocket-takeoff
+{%- elif 'feature' in n -%}bi-toggles
+{%- elif 'option' in n -%}bi-ui-checks
+{%- else -%}bi-sliders
+{%- endif -%}
+{%- endmacro -%}
+
+{% macro variable_section(sid, title, fields, playbook, controllers, open=true) %}
+<details class="vf-section" id="{{ sid }}" data-section {% if open %}open{% endif %}>
+  <summary class="vf-section-head">
+    <i class="bi bi-chevron-right vf-section-caret" aria-hidden="true"></i>
+    <span class="vf-section-icon"><i class="bi {{ _section_icon(title) }}" aria-hidden="true"></i></span>
+    <span class="vf-section-title">{{ title }}</span>
+    <span class="vf-section-count">{{ fields|length }}</span>
+    <span class="vf-section-status" data-role="status" hidden></span>
+  </summary>
+  <div class="vf-section-body">
+  {%- set grouped = fields | selectattr('group') | list -%}
+  {%- if grouped and sid == 'advanced-options-section' -%}
+    {#- advanced fields keep their own sub-headings by group -#}
+    {%- set ns = namespace(names=[]) -%}
+    {%- for g in (playbook.group_order or []) %}{% for f in grouped %}{% if f.group|lower == g|lower and f.group not in ns.names %}{% set ns.names = ns.names + [f.group] %}{% endif %}{% endfor %}{% endfor -%}
+    {%- for f in grouped %}{% if f.group not in ns.names %}{% set ns.names = ns.names + [f.group] %}{% endif %}{% endfor -%}
+    {%- for g in ns.names %}
+    <div class="vf-group vf-subgroup"><div class="vf-group-title">{{ g }}</div>{{ field_groups(fields|selectattr('group', 'equalto', g)|list, playbook, controllers, titles=false) }}</div>
+    {%- endfor %}
+    {%- set rest = fields | rejectattr('group') | list -%}
+    {%- if rest %}<div class="vf-group vf-subgroup"><div class="vf-group-title">Other</div>{{ field_groups(rest, playbook, controllers, titles=false) }}</div>{% endif -%}
+  {%- else -%}
+    {{ field_groups(fields, playbook, controllers, titles=false) }}
+  {%- endif -%}
+  </div>
+</details>
+{% endmacro %}
+
+{#
+  Sections of the Variables panel:
+  - fields with a `group` → one section per group, ordered by the schema's
+    metadata.group_order (then first appearance); ungrouped fields → "General"
+  - no groups at all → Features (toggles that reveal other fields), Settings, Options
+  - advanced fields → "Advanced" (collapsed), with sub-headings when they have a `group`
+#}
+{% macro variable_sections(basic, advanced, playbook, controllers) %}
+{%- set ns = namespace(names=[], ordered=[]) -%}
+{%- for f in basic %}{% if f.group and f.group not in ns.names %}{% set ns.names = ns.names + [f.group] %}{% endif %}{% endfor -%}
+{%- for g in (playbook.group_order or []) %}{% for n in ns.names %}{% if n|lower == g|lower and n not in ns.ordered %}{% set ns.ordered = ns.ordered + [n] %}{% endif %}{% endfor %}{% endfor -%}
+{%- for n in ns.names %}{% if n not in ns.ordered %}{% set ns.ordered = ns.ordered + [n] %}{% endif %}{% endfor -%}
+{%- if ns.ordered -%}
+  {%- for g in ns.ordered %}{{ variable_section('vf-sec-' ~ loop.index, g, basic|selectattr('group', 'equalto', g)|list, playbook, controllers) }}{% endfor -%}
+  {%- set ungrouped = basic|rejectattr('group')|list -%}
+  {%- if ungrouped %}{{ variable_section('vf-sec-general', 'General', ungrouped, playbook, controllers) }}{% endif -%}
+{%- else -%}
+  {%- set features = [] -%}{%- set settings_ = [] -%}{%- set options = [] -%}
+  {%- for f in basic -%}
+    {%- if (f.type or 'text') == 'checkbox' -%}
+      {%- if f.name in controllers %}{% set _ = features.append(f) %}{% else %}{% set _ = options.append(f) %}{% endif -%}
+    {%- else %}{% set _ = settings_.append(f) %}{% endif -%}
+  {%- endfor -%}
+  {%- if features %}{{ variable_section('vf-sec-features', 'Features', features, playbook, controllers) }}{% endif -%}
+  {%- if settings_ %}{{ variable_section('vf-sec-settings', 'Settings', settings_, playbook, controllers) }}{% endif -%}
+  {%- if options %}{{ variable_section('vf-sec-options', 'Options', options, playbook, controllers) }}{% endif -%}
+{%- endif -%}
+{%- if advanced %}{{ variable_section('advanced-options-section', 'Advanced', advanced, playbook, controllers, open=false) }}{% endif -%}
+{% endmacro %}

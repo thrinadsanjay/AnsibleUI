@@ -19,9 +19,8 @@
 <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap w-100">
     <div>
         <div class="d-flex align-items-center gap-2 mb-1">
-            <h4 class="mb-0">
-                <i class="bi bi-journal-code me-2"></i>{{ playbook.name }}
-            </h4>
+            <span class="pb-title-icon" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
+            <h4 class="mb-0 pb-title">{{ playbook.name }}</h4>
             <span class="badge bg-secondary bg-opacity-10 text-secondary">Playbook</span>
         </div>
         {% if playbook.description %}
@@ -67,10 +66,9 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-3">
+<div class="container-fluid pt-0 pb-2">
     {% include "components/playbook/_insights_metadata_panels.html" %}
     {% include "components/playbook/_execution_form.html" %}
-    {% include "components/playbook/_console_and_generated.html" %}
 </div>
 
 {% include "components/playbook/_modals.html" %}
@@ -79,6 +77,8 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', path='js/playbook.js') }}"></script>
+<script src="{{ url_for('static', path='js/variables-form.js') }}"></script>
+<script src="{{ url_for('static', path='js/run-settings.js') }}"></script>
 <script src="{{ url_for('static', path='js/file-browser-editor.js') }}"></script>
 <script src="{{ url_for('static', path='js/schema-builder.js') }}"></script>
 <script src="{{ url_for('static', path='js/playbook-metadata.js') }}"></script>

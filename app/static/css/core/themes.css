@@ -4,6 +4,14 @@
    Notes:
    - Edit colors here first.
    - Keep compatibility aliases so existing CSS keeps working.
+
+   Palette (2026-10 redesign)
+   - Brand red is unchanged: #8b2323 (light) / #c04040 (dark).
+   - Neutrals are one graphite scale (no navy/blue tints) so the red is the
+     only accent; status colours are a single consistent set.
+   - Chrome (top bar + sidebar) is graphite in both themes; content surfaces
+     are white/near-white in light and layered charcoal in dark.
+   - Text contrast: secondary ≥ 7:1, muted ≥ 4.5:1 on cards in both themes.
    ============================================================================ */
 
 :root {
@@ -15,79 +23,89 @@
        ======================================================================== */
     --color-brand-900: #6b1a1a;
     --color-brand-700: #8b2323;
-    --color-brand-500: #c04040;
-    --color-brand-glow: rgba(139, 35, 35, 0.18);
-    --color-brand-soft: rgba(139, 35, 35, 0.10);
+    --color-brand-500: #b33a3a;
+    --color-brand-glow: rgba(139, 35, 35, 0.16);
+    --color-brand-soft: rgba(139, 35, 35, 0.08);
 
-    --color-danger-700: #dc2626;
-    --color-danger-soft: rgba(220, 38, 38, 0.10);
+    --color-danger-700: #b42318;
+    --color-danger-soft: rgba(217, 45, 32, 0.08);
 
-    --color-success-600: #10b981;
-    --color-warning-600: #f59e0b;
-    --color-error-600: #ef4444;
-    --color-info-600: #3b82f6;
-    --color-neutral-500: #6b7280;
+    --color-success-600: #079455;
+    --color-warning-600: #dc6803;
+    --color-error-600: #d92d20;
+    --color-info-600: #1570ef;
+    --color-neutral-500: #667085;
 
-    --color-slate-950: #0f172a;
-    --color-slate-900: #1e293b;
-    --color-slate-800: #334155;
-    --color-slate-700: #475569;
-    --color-slate-500: #64748b;
-    --color-slate-400: #94a3b8;
-    --color-slate-300: #cbd5e1;
-    --color-slate-100: #f1f5f9;
+    --color-success-soft: rgba(7, 148, 85, 0.10);
+    --color-warning-soft: rgba(220, 104, 3, 0.10);
+    --color-error-soft: rgba(217, 45, 32, 0.08);
+    --color-info-soft: rgba(21, 112, 239, 0.08);
+    --color-success-text: #067647;
+    --color-warning-text: #b54708;
+    --color-error-text: #b42318;
+    --color-info-text: #175cd3;
+
+    /* graphite scale (kept under the old slate names for compatibility) */
+    --color-slate-950: #0d0f12;
+    --color-slate-900: #15171c;
+    --color-slate-800: #262a31;
+    --color-slate-700: #475467;
+    --color-slate-500: #667085;
+    --color-slate-400: #98a2b3;
+    --color-slate-300: #d0d5dd;
+    --color-slate-100: #f2f4f7;
     --color-white: #ffffff;
 
     /* ========================================================================
        LOGIN COMPONENTS
        Used by: templates/auth/login.html (.glass-card, .btn-signin, etc.)
        ======================================================================== */
-    --login-bg-gradient-start: #020617;
-    --login-bg-gradient-middle: #0f172a;
-    --login-bg-gradient-end: #1a0a0a;
-    --login-blob-primary: rgba(122, 28, 28, 0.18);
+    --login-bg-gradient-start: #0b0c0f;
+    --login-bg-gradient-middle: #15171c;
+    --login-bg-gradient-end: #1d1012;
+    --login-blob-primary: rgba(139, 35, 35, 0.20);
     --login-blob-secondary: rgba(90, 20, 20, 0.14);
-    --login-card-bg: rgba(10, 15, 30, 0.72);
-    --login-card-border: rgba(255, 255, 255, 0.07);
+    --login-card-bg: rgba(21, 23, 28, 0.80);
+    --login-card-border: rgba(255, 255, 255, 0.08);
     --login-card-accent-start: #7a1c1c;
     --login-card-accent-mid: #b33a3a;
     --login-card-accent-end: #7a1c1c;
-    --login-title-text: #f1f5f9;
-    --login-subtitle-text: #64748b;
-    --login-input-bg: rgba(0, 0, 0, 0.35);
-    --login-input-text: #e2e8f0;
-    --login-input-placeholder: #475569;
-    --login-button-start: #7a1c1c;
-    --login-button-end: #5a1414;
+    --login-title-text: #f2f4f7;
+    --login-subtitle-text: #98a2b3;
+    --login-input-bg: rgba(0, 0, 0, 0.30);
+    --login-input-text: #e7e9ed;
+    --login-input-placeholder: #667085;
+    --login-button-start: #8b2323;
+    --login-button-end: #6b1a1a;
 
     /* ========================================================================
        NAV BAR COMPONENTS
        Used by: core/layout.css (.top-navbar, .navbar-icon-btn, .mode-badge)
        ======================================================================== */
-    --nav-bg: #1e293b;
-    --nav-border: #334155;
-    --nav-text: #cbd5e1;
-    --nav-text-active: #f8fafc;
-    --nav-icon: #94a3b8;
+    --nav-bg: #15171c;
+    --nav-border: #262a31;
+    --nav-text: #c4c9d2;
+    --nav-text-active: #ffffff;
+    --nav-icon: #98a1b0;
 
     /* ========================================================================
        HEADER COMPONENTS
        Used by: core/layout.css (.content-header, breadcrumbs)
        ======================================================================== */
-    --header-bg-color: #f8fafc;
-    --header-border-color: #e2e8f0;
-    --header-text-color: #1e293b;
-    --header-text-muted-color: #64748b;
+    --header-bg-color: #ffffff;
+    --header-border-color: #e4e7ec;
+    --header-text-color: #101828;
+    --header-text-muted-color: #667085;
 
     /* ========================================================================
        FOOTER COMPONENTS
        Used by: page footers, console/status rows
        ======================================================================== */
-    --footer-bg-color: linear-gradient(to right, #ffffff 0%, #f8fafc 50%, #eef2f7 100%);
-    --footer-border-color: rgba(15,23,42,0.06);
-    --footer-text-color: #0f172a;
-    --footer-text-muted-color: #64748b;
-    --footer-shadow: 0 -1px 0 rgba(15,23,42,0.05), 0 -6px 24px rgba(15,23,42,0.04);
+    --footer-bg-color: #ffffff;
+    --footer-border-color: #e4e7ec;
+    --footer-text-color: #101828;
+    --footer-text-muted-color: #667085;
+    --footer-shadow: none;
     --footer-backdrop: none;
 
     /* ========================================================================
@@ -95,9 +113,9 @@
        Used by: dashboard cards, badges, summary widgets
        ======================================================================== */
     --dashboard-card-bg: #ffffff;
-    --dashboard-card-hover-bg: #fafbfc;
-    --dashboard-card-border: #e5e7eb;
-    --dashboard-accent-bg: rgba(139, 35, 35, 0.10);
+    --dashboard-card-hover-bg: #f9fafb;
+    --dashboard-card-border: #e4e7ec;
+    --dashboard-accent-bg: rgba(139, 35, 35, 0.08);
     --dashboard-accent-text: #8b2323;
 
     /* ========================================================================
@@ -105,39 +123,39 @@
        Used by: pages/playbook.css
        ======================================================================== */
     --playbook-card-bg: #ffffff;
-    --playbook-card-border: #e5e7eb;
-    --playbook-console-bg: #1e1e1e;
-    --playbook-console-header-bg: #2d2d2d;
-    --playbook-console-header-border: #3d3d3d;
-    --playbook-console-text: #d4d4d4;
-    --playbook-console-header-text: #e0e0e0;
-    --playbook-console-muted-text: #666666;
-    --playbook-console-footer-bg: #252525;
-    --playbook-console-footer-border: #3d3d3d;
-    --playbook-status-ready: #666666;
-    --playbook-status-running: #ffc107;
-    --playbook-status-success: #28a745;
-    --playbook-status-failed: #dc3545;
-    --playbook-status-cancelled: #fd7e14;
-    --playbook-inventory-local-dot: #198754;
-    --playbook-inventory-master-dot: #0d6efd;
-    --playbook-success-soft: rgba(16, 185, 129, 0.10);
-    --playbook-success-border: #198754;
-    --playbook-search-highlight: rgba(245, 158, 11, 0.20);
-   --playbook-surface-soft-bg: #f4f7fb;
-   --playbook-surface-soft-hover-bg: #eaf0f7;
-   --playbook-section-header-bg: #e2ebf6;
-   --playbook-section-header-border: #c2d2e6;
-   --playbook-field-bg: #f8fbff;
-   --playbook-schema-header-bg: #eaf1f8;
+    --playbook-card-border: #e4e7ec;
+    --playbook-console-bg: #0f1115;
+    --playbook-console-header-bg: #181b20;
+    --playbook-console-header-border: #2a2f37;
+    --playbook-console-text: #d6dae1;
+    --playbook-console-header-text: #e7e9ed;
+    --playbook-console-muted-text: #7d8592;
+    --playbook-console-footer-bg: #15181d;
+    --playbook-console-footer-border: #2a2f37;
+    --playbook-status-ready: #98a2b3;
+    --playbook-status-running: #f79009;
+    --playbook-status-success: #079455;
+    --playbook-status-failed: #d92d20;
+    --playbook-status-cancelled: #dc6803;
+    --playbook-inventory-local-dot: #079455;
+    --playbook-inventory-master-dot: #1570ef;
+    --playbook-success-soft: rgba(7, 148, 85, 0.10);
+    --playbook-success-border: #079455;
+    --playbook-search-highlight: rgba(247, 144, 9, 0.22);
+    --playbook-surface-soft-bg: #f9fafb;
+    --playbook-surface-soft-hover-bg: #f2f4f7;
+    --playbook-section-header-bg: #f9fafb;
+    --playbook-section-header-border: #e4e7ec;
+    --playbook-field-bg: #ffffff;
+    --playbook-schema-header-bg: #f9fafb;
 
     /* ========================================================================
        OTHER PAGES (roles, inventory, vault, history, schedules)
        Used by: role/inventory/vault/history/schedule page styles.
        ======================================================================== */
     --roles-accent-color: #8b2323;
-    --inventory-accent-color: #0d6efd;
-    --vault-accent-color: #0ea5e9;
+    --inventory-accent-color: #8b2323;
+    --vault-accent-color: #8b2323;
     --history-accent-color: #8b2323;
     --schedules-accent-color: #8b2323;
 
@@ -146,62 +164,62 @@
        Used by: settings controls/cards
        ======================================================================== */
     --settings-card-bg: #ffffff;
-    --settings-card-border: #e5e7eb;
-    --settings-highlight-bg: rgba(139, 35, 35, 0.10);
+    --settings-card-border: #e4e7ec;
+    --settings-highlight-bg: rgba(139, 35, 35, 0.07);
 
     /* ========================================================================
        USERS PAGE
        Used by: users table/list controls
        ======================================================================== */
-    --users-row-hover-bg: rgba(139, 35, 35, 0.08);
-    --users-role-badge-bg: rgba(139, 35, 35, 0.10);
+    --users-row-hover-bg: #f9fafb;
+    --users-role-badge-bg: rgba(139, 35, 35, 0.08);
     --users-role-badge-text: #8b2323;
 
     /* ========================================================================
        NOTIFICATION COMPONENTS
        Used by: top navbar notification bell/dropdown/toasts
        ======================================================================== */
-    --notification-badge-bg: #dc2626;
+    --notification-badge-bg: #c04040;
     --notification-badge-text: #ffffff;
     --notification-dropdown-bg: #ffffff;
-    --notification-dropdown-border: #e5e7eb;
+    --notification-dropdown-border: #e4e7ec;
 
     /* ========================================================================
        PROFILE MENU COMPONENTS
        Used by: profile dropdown, avatar shells
        ======================================================================== */
     --profile-menu-bg: #ffffff;
-    --profile-menu-border: #e5e7eb;
-    --profile-avatar-bg: linear-gradient(135deg, #8b2323 0%, #c04040 100%);
+    --profile-menu-border: #e4e7ec;
+    --profile-avatar-bg: linear-gradient(135deg, #8b2323 0%, #b33a3a 100%);
     --profile-avatar-icon: #ffffff;
 
     /* ========================================================================
        SHARED SURFACE + TEXT TOKENS
        Used by: core/layout.css and all pages.
        ======================================================================== */
-    --layer-0: #f1f5f9;
-    --layer-1: #ffffff;
-    --layer-2: #f8fafc;
-    --layer-3: #f1f5f9;
+    --layer-0: #f3f4f6;      /* page canvas */
+    --layer-1: #ffffff;      /* cards, panels */
+    --layer-2: #f9fafb;      /* subtle fills: headers, table heads, wells */
+    --layer-3: #f2f4f7;      /* pressed / nested fills */
 
     --content-bg: var(--layer-0);
     --card-bg: var(--layer-1);
-    --card-hover-bg: #fafbfc;
-    --input-bg: var(--layer-1);
-    --input-border: #d1d5db;
+    --card-hover-bg: #f9fafb;
+    --input-bg: #ffffff;
+    --input-border: #d0d5dd;
     --input-focus-border: var(--color-brand-700);
-    --input-focus-glow: var(--color-brand-soft);
+    --input-focus-glow: rgba(139, 35, 35, 0.12);
 
-    --text-primary: #111827;
-    --text-secondary: #4b5563;
-    --text-muted: #9ca3af;
-    --border-color: #e5e7eb;
-    --divider-color: #f3f4f6;
+    --text-primary: #101828;
+    --text-secondary: #475467;
+    --text-muted: #667085;
+    --border-color: #e4e7ec;
+    --divider-color: #eef0f3;
 
-    --shadow-xs: 0 1px 2px rgba(0,0,0,0.05);
-    --shadow-sm: 0 2px 6px rgba(0,0,0,0.06);
-    --shadow-md: 0 6px 16px rgba(0,0,0,0.10);
-    --shadow-lg: 0 12px 28px rgba(0,0,0,0.14);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+    --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-md: 0 4px 10px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
+    --shadow-lg: 0 12px 24px -4px rgba(16, 24, 40, 0.10), 0 4px 8px -2px rgba(16, 24, 40, 0.04);
 
     /* ========================================================================
        COMPATIBILITY ALIASES
@@ -233,15 +251,15 @@
     --header-text: var(--header-text-color);
     --header-text-muted: var(--header-text-muted-color);
 
-    --sidebar-bg: #0f172a;
-    --sidebar-hover: rgba(117, 78, 78, 0.273);
-    --sidebar-active-bg: rgba(139, 35, 35, 0.12);
-    --sidebar-active-border: #8b2323;
-    --sidebar-text: #94a3b8;
-    --sidebar-text-active: #e2e8f0;
-    --sidebar-text-muted: #475569;
-    --sidebar-border: #1e293b;
-    --sidebar-section-bg: rgba(255,255,255,0.02);
+    --sidebar-bg: #1a1d23;
+    --sidebar-hover: rgba(255, 255, 255, 0.06);
+    --sidebar-active-bg: rgba(192, 64, 64, 0.16);
+    --sidebar-active-border: #c04040;
+    --sidebar-text: #aab1bd;
+    --sidebar-text-active: #ffffff;
+    --sidebar-text-muted: #6b7380;
+    --sidebar-border: #262a31;
+    --sidebar-section-bg: rgba(255, 255, 255, 0.02);
 }
 
 [data-theme="dark"] {
@@ -249,90 +267,138 @@
 
     --color-brand-900: #a33030;
     --color-brand-700: #c04040;
-    --color-brand-500: #e05555;
-    --color-brand-soft: rgba(212, 75, 75, 0.527);
-    --color-brand-glow: rgba(192, 64, 64, 0.20);
+    --color-brand-500: #e06060;
+    --color-brand-soft: rgba(192, 64, 64, 0.14);
+    --color-brand-glow: rgba(192, 64, 64, 0.24);
 
-    --color-danger-700: #f87171;
-    --color-danger-soft: rgba(248, 113, 113, 0.10);
+    --color-danger-700: #f97066;
+    --color-danger-soft: rgba(249, 112, 102, 0.12);
 
-    --nav-bg: rgba(10, 12, 22, 0.95);
-    --nav-border: rgba(192, 64, 64, 0.40);
-    --nav-text: #94a3b8;
-    --nav-text-active: #f1f5f9;
-    --nav-icon: #64748b;
+    --color-success-600: #3ccb7f;
+    --color-warning-600: #fdb022;
+    --color-error-600: #f97066;
+    --color-info-600: #53b1fd;
+    --color-neutral-500: #98a2b3;
 
-    --header-bg-color: #0d1117;
-    --header-border-color: rgba(192, 64, 64, 0.20);
-    --header-text-color: #e2e8f0;
-    --header-text-muted-color: #64748b;
+    --color-success-soft: rgba(60, 203, 127, 0.12);
+    --color-warning-soft: rgba(253, 176, 34, 0.12);
+    --color-error-soft: rgba(249, 112, 102, 0.12);
+    --color-info-soft: rgba(83, 177, 253, 0.12);
+    --color-success-text: #75e0a7;
+    --color-warning-text: #fec84b;
+    --color-error-text: #fda29b;
+    --color-info-text: #84caff;
 
-    --footer-bg-color: linear-gradient(to right, rgba(15,23,42,0.96) 0%, rgba(17,24,39,0.94) 50%, rgba(23,37,84,0.92) 100%);
-    --footer-border-color: rgba(255,255,255,0.06);
-    --footer-text-color: #f8fafc;
-    --footer-text-muted-color: #94a3b8;
-    --footer-shadow: 0 -1px 0 rgba(255,255,255,0.04), 0 -8px 32px rgba(0,0,0,0.45);
-    --footer-backdrop: blur(20px) saturate(180%);
+    --nav-bg: #0a0b0d;
+    --nav-border: #1f2329;
+    --nav-text: #a8afba;
+    --nav-text-active: #f2f4f7;
+    --nav-icon: #7d8592;
 
-    --dashboard-card-bg: #0d1117;
-    --dashboard-card-hover-bg: #111827;
-    --dashboard-card-border: #1f2937;
+    --header-bg-color: #15181d;
+    --header-border-color: #2a2f37;
+    --header-text-color: #e7e9ed;
+    --header-text-muted-color: #7d8592;
 
-    --playbook-card-bg: #0d1117;
-    --playbook-card-border: #1f2937;
-    --playbook-console-bg: #111827;
-    --playbook-console-header-bg: #1f2937;
-    --playbook-console-header-border: #374151;
-    --playbook-console-text: #e5e7eb;
-    --playbook-console-header-text: #f3f4f6;
-    --playbook-console-muted-text: #9ca3af;
-    --playbook-console-footer-bg: #111827;
-    --playbook-console-footer-border: #374151;
-    --playbook-status-ready: #9ca3af;
-   --playbook-surface-soft-bg: #151c2a;
-   --playbook-surface-soft-hover-bg: #1c2537;
-   --playbook-section-header-bg: #223047;
-   --playbook-section-header-border: #3b4d6b;
-   --playbook-field-bg: #131b2b;
-   --playbook-schema-header-bg: #1b273b;
+    --footer-bg-color: #15181d;
+    --footer-border-color: #2a2f37;
+    --footer-text-color: #e7e9ed;
+    --footer-text-muted-color: #7d8592;
+    --footer-shadow: none;
+    --footer-backdrop: none;
 
-    --notification-dropdown-bg: #0d1117;
-    --notification-dropdown-border: #1f2937;
-    --profile-menu-bg: #0d1117;
-    --profile-menu-border: #1f2937;
+    --dashboard-card-bg: #15181d;
+    --dashboard-card-hover-bg: #1b1f25;
+    --dashboard-card-border: #2a2f37;
+    --dashboard-accent-bg: rgba(192, 64, 64, 0.14);
+    --dashboard-accent-text: #e06060;
 
-    --layer-0: #020617;
-    --layer-1: #0d1117;
-    --layer-2: #111827;
-    --layer-3: #1a2236;
+    --playbook-card-bg: #15181d;
+    --playbook-card-border: #2a2f37;
+    --playbook-console-bg: #0a0c0f;
+    --playbook-console-header-bg: #13161a;
+    --playbook-console-header-border: #2a2f37;
+    --playbook-console-text: #d6dae1;
+    --playbook-console-header-text: #e7e9ed;
+    --playbook-console-muted-text: #7d8592;
+    --playbook-console-footer-bg: #13161a;
+    --playbook-console-footer-border: #2a2f37;
+    --playbook-status-ready: #7d8592;
+    --playbook-status-running: #fdb022;
+    --playbook-status-success: #3ccb7f;
+    --playbook-status-failed: #f97066;
+    --playbook-status-cancelled: #f79009;
+    --playbook-inventory-local-dot: #3ccb7f;
+    --playbook-inventory-master-dot: #53b1fd;
+    --playbook-success-soft: rgba(60, 203, 127, 0.12);
+    --playbook-success-border: #3ccb7f;
+    --playbook-search-highlight: rgba(253, 176, 34, 0.20);
+    --playbook-surface-soft-bg: #1b1f25;
+    --playbook-surface-soft-hover-bg: #22272e;
+    --playbook-section-header-bg: #1b1f25;
+    --playbook-section-header-border: #2a2f37;
+    --playbook-field-bg: #15181d;
+    --playbook-schema-header-bg: #1b1f25;
+
+    --roles-accent-color: #e06060;
+    --inventory-accent-color: #e06060;
+    --vault-accent-color: #e06060;
+    --history-accent-color: #e06060;
+    --schedules-accent-color: #e06060;
+
+    --settings-card-bg: #15181d;
+    --settings-card-border: #2a2f37;
+    --settings-highlight-bg: rgba(192, 64, 64, 0.12);
+
+    --users-row-hover-bg: #1b1f25;
+    --users-role-badge-bg: rgba(192, 64, 64, 0.14);
+    --users-role-badge-text: #e06060;
+
+    --notification-badge-bg: #c04040;
+    --notification-dropdown-bg: #15181d;
+    --notification-dropdown-border: #2a2f37;
+    --profile-menu-bg: #15181d;
+    --profile-menu-border: #2a2f37;
+    --profile-avatar-bg: linear-gradient(135deg, #a33030 0%, #c04040 100%);
+
+    --layer-0: #0d0f12;      /* page canvas */
+    --layer-1: #15181d;      /* cards, panels */
+    --layer-2: #1b1f25;      /* subtle fills */
+    --layer-3: #22272e;      /* pressed / nested fills */
 
     --content-bg: var(--layer-0);
     --card-bg: var(--layer-1);
-    --card-hover-bg: #111827;
-    --input-bg: var(--layer-2);
-    --input-border: #1f2937;
-    --input-focus-border: var(--color-brand-700);
-    --input-focus-glow: var(--color-brand-soft);
+    --card-hover-bg: #1b1f25;
+    --input-bg: #101317;
+    --input-border: #363c46;
+    --input-focus-border: var(--color-brand-500);
+    --input-focus-glow: rgba(192, 64, 64, 0.22);
 
-    --text-primary: #e2e8f0;
-    --text-secondary: #94a3b8;
-    --text-muted: #4b5563;
-    --border-color: #1f2937;
-    --divider-color: #0f172a;
+    --text-primary: #e7e9ed;
+    --text-secondary: #a8afba;
+    --text-muted: #7d8592;
+    --border-color: #2a2f37;
+    --divider-color: #20252c;
 
-    --shadow-xs: 0 1px 2px rgba(0,0,0,0.40);
-    --shadow-sm: 0 2px 6px rgba(0,0,0,0.35);
-    --shadow-md: 0 6px 16px rgba(0,0,0,0.45);
-    --shadow-lg: 0 12px 28px rgba(0,0,0,0.55);
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30);
+    --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.50);
+    --shadow-lg: 0 12px 28px -4px rgba(0, 0, 0, 0.60);
 
     --primary: var(--color-brand-700);
-    --primary-hover: var(--color-brand-900);
+    --primary-hover: #d14b4b;          /* lighter on hover in dark mode */
     --primary-light: var(--color-brand-500);
     --primary-muted: var(--color-brand-soft);
     --primary-glow: var(--color-brand-glow);
 
     --accent-red: var(--color-danger-700);
     --accent-red-muted: var(--color-danger-soft);
+
+    --status-success: var(--color-success-600);
+    --status-warning: var(--color-warning-600);
+    --status-error: var(--color-error-600);
+    --status-info: var(--color-info-600);
+    --status-neutral: var(--color-neutral-500);
 
     --navbar-bg: var(--nav-bg);
     --navbar-border: var(--nav-border);
@@ -345,13 +411,13 @@
     --header-text: var(--header-text-color);
     --header-text-muted: var(--header-text-muted-color);
 
-    --sidebar-bg: #020617;
-    --sidebar-hover: rgba(192, 64, 64, 0.08);
-    --sidebar-active-bg: rgba(192, 64, 64, 0.12);
+    --sidebar-bg: #101216;
+    --sidebar-hover: rgba(255, 255, 255, 0.05);
+    --sidebar-active-bg: rgba(192, 64, 64, 0.14);
     --sidebar-active-border: #c04040;
-    --sidebar-text: #64748b;
-    --sidebar-text-active: #e2e8f0;
-    --sidebar-text-muted: #334155;
-    --sidebar-border: #0d1117;
-    --sidebar-section-bg: rgba(255,255,255,0.01);
+    --sidebar-text: #a0a7b3;
+    --sidebar-text-active: #f2f4f7;
+    --sidebar-text-muted: #5f6774;
+    --sidebar-border: #1f2329;
+    --sidebar-section-bg: rgba(255, 255, 255, 0.015);
 }

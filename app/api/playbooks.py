@@ -717,10 +717,26 @@ async def save_ui_schema(name: str, body: str = Body(..., media_type='text/yaml'
     
     # Validate YAML
     try:
-        yaml.safe_load(body)
+        new_schema = yaml.safe_load(body)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid YAML: {str(e)}")
-    
+    if not isinstance(new_schema, dict):
+        raise HTTPException(status_code=400, detail="The schema must be a YAML mapping")
+
+    # The Schema Builder only sends fields and upload settings. Keep any other
+    # top-level blocks of the existing file (metadata, ai_configuration, …).
+    if os.path.isfile(schema_file):
+        try:
+            with open(schema_file, 'r', encoding='utf-8') as f:
+                old_schema = yaml.safe_load(f.read()) or {}
+        except (OSError, yaml.YAMLError):
+            old_schema = {}
+        if isinstance(old_schema, dict):
+            kept = {k: v for k, v in old_schema.items() if k not in new_schema}
+            if kept:
+                body = body.rstrip('\n') + '\n\n# Preserved from the previous schema\n' + yaml.safe_dump(
+                    kept, sort_keys=False, allow_unicode=True, default_flow_style=False)
+
     # Create backup if file exists
     if os.path.isfile(schema_file):
         backup_dir = os.path.join(pb_dir, '.backup')
@@ -1001,7 +1017,7 @@ async def generate_ui_schema(name: str, user: str = Depends(get_current_user)):
                     if not uploads_destination_dir:
                         uploads_destination_dir = field.get('destination_dir')
                     continue
-                existing_vars[field.get('name')] = field
+                existing_vars[field.get('name')] = {**field, 'advanced': True}
         
         # Build schema data with status and source
         schema_data = []

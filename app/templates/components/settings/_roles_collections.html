@@ -1,0 +1,127 @@
+<!-- ═══════════════════ ROLES & COLLECTIONS TAB ═══════════════════ -->
+<div class="tab-pane fade" id="tab-galaxy" role="tabpanel">
+  <div class="row g-4">
+    <div class="col-xl-4 order-xl-2">
+      <div class="card adm-card mb-4">
+        <div class="card-header"><h5 class="card-title mb-0"><i class="bi bi-geo-alt me-2"></i>Install location</h5></div>
+        <div class="card-body">
+          <div class="mb-3">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="galaxy-scope" id="galaxy-scope-shared" value="shared">
+              <label class="form-check-label" for="galaxy-scope-shared">
+                Shared Ansible data <span class="badge bg-light text-dark border ms-1">recommended</span>
+                <div class="form-text mt-0">Stored under the Ansible base path (bind mount) — survives container rebuilds.</div>
+              </label>
+            </div>
+            <div class="mt-2 ms-4">
+              <label class="form-label small mb-1" for="galaxy-shared-dir">Directory inside
+                <span class="adm-mono text-muted" id="galaxy-base-label">the base path</span></label>
+              <input type="text" class="form-control form-control-sm adm-mono" id="galaxy-shared-dir" maxlength="120">
+            </div>
+            <div class="form-check mt-3">
+              <input class="form-check-input" type="radio" name="galaxy-scope" id="galaxy-scope-user" value="user">
+              <label class="form-check-label" for="galaxy-scope-user">
+                Service user (<span class="adm-mono" id="galaxy-home-label">~</span>/.ansible)
+                <div class="form-text mt-0">Ansible's default location inside the container.</div>
+              </label>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-primary" id="galaxy-target-save"><i class="bi bi-check2 me-1"></i>Save location</button>
+          <hr>
+          <div id="galaxy-paths" class="small"><span class="text-muted">Loading…</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-8 order-xl-1">
+      <div class="card adm-card">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+          <ul class="nav nav-pills nav-sm" id="galaxy-subtabs" role="tablist">
+            <li class="nav-item"><button class="nav-link active py-1 px-3" data-bs-toggle="pill" data-bs-target="#galaxy-collections" type="button">
+              <i class="bi bi-collection me-1"></i>Collections</button></li>
+            <li class="nav-item"><button class="nav-link py-1 px-3" data-bs-toggle="pill" data-bs-target="#galaxy-roles" type="button">
+              <i class="bi bi-diagram-2 me-1"></i>Roles</button></li>
+          </ul>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="OpLog.show('galaxy')" title="Show ansible-galaxy output and recent operations">
+              <i class="bi bi-terminal me-1"></i>Operation log
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" id="galaxy-refresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="tab-content">
+            <!-- Collections -->
+            <div class="tab-pane fade show active" id="galaxy-collections" role="tabpanel">
+              <form class="row g-2 align-items-end mb-3" id="coll-install-form" novalidate>
+                <div class="col-md-5">
+                  <label class="form-label small" for="coll-name">Collection</label>
+                  <input type="text" class="form-control form-control-sm" id="coll-name" placeholder="community.general" maxlength="130" autocomplete="off">
+                  <div class="invalid-feedback" id="coll-name-error"></div>
+                </div>
+                <div class="col-4 col-md-2">
+                  <label class="form-label small" for="coll-op">Constraint</label>
+                  <select class="form-select form-select-sm" id="coll-op">
+                    <option value="==">==</option><option value=">=">&gt;=</option><option value="<=">&lt;=</option>
+                    <option value="!=">!=</option>
+                  </select>
+                </div>
+                <div class="col-8 col-md-2">
+                  <label class="form-label small" for="coll-version">Version</label>
+                  <input type="text" class="form-control form-control-sm" id="coll-version" placeholder="latest" maxlength="64" autocomplete="off">
+                </div>
+                <div class="col-md-3 d-flex gap-2 align-items-center">
+                  <div class="form-check form-check-inline me-0 small" title="Reinstall even if the version is already present">
+                    <input class="form-check-input" type="checkbox" id="coll-force"><label class="form-check-label" for="coll-force">Force</label>
+                  </div>
+                  <button class="btn btn-sm btn-primary flex-grow-1" type="submit" id="coll-install-btn"><i class="bi bi-download me-1"></i>Install</button>
+                </div>
+              </form>
+              <div class="input-group input-group-sm mb-2" style="max-width: 280px;">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="search" class="form-control" id="coll-search" placeholder="Filter collections" aria-label="Filter collections">
+              </div>
+              <div class="adm-table-wrap border rounded">
+                <table class="table table-hover adm-table">
+                  <thead><tr><th>Collection</th><th>Version</th><th>Location</th><th class="text-end">Actions</th></tr></thead>
+                  <tbody id="coll-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <!-- Roles -->
+            <div class="tab-pane fade" id="galaxy-roles" role="tabpanel">
+              <form class="row g-2 align-items-end mb-3" id="role-install-form" novalidate>
+                <div class="col-md-6">
+                  <label class="form-label small" for="galaxy-role-name">Role</label>
+                  <input type="text" class="form-control form-control-sm" id="galaxy-role-name" placeholder="geerlingguy.docker" maxlength="170" autocomplete="off">
+                  <div class="invalid-feedback" id="galaxy-role-name-error"></div>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small" for="role-version">Version</label>
+                  <input type="text" class="form-control form-control-sm" id="role-version" placeholder="latest" maxlength="64" autocomplete="off">
+                </div>
+                <div class="col-md-3 d-flex gap-2 align-items-center">
+                  <div class="form-check form-check-inline me-0 small" title="Reinstall even if already present">
+                    <input class="form-check-input" type="checkbox" id="role-force"><label class="form-check-label" for="role-force">Force</label>
+                  </div>
+                  <button class="btn btn-sm btn-primary flex-grow-1" type="submit" id="role-install-btn"><i class="bi bi-download me-1"></i>Install</button>
+                </div>
+              </form>
+              <div class="input-group input-group-sm mb-2" style="max-width: 280px;">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="search" class="form-control" id="role-search" placeholder="Filter roles" aria-label="Filter roles">
+              </div>
+              <div class="adm-table-wrap border rounded">
+                <table class="table table-hover adm-table">
+                  <thead><tr><th>Role</th><th>Version</th><th>Location</th><th class="text-end">Actions</th></tr></thead>
+                  <tbody id="role-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div><!-- /tab-galaxy -->

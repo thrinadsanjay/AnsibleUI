@@ -50,6 +50,39 @@ from .api.license import router as license_router
 from .api.vault_ansible import router as vault_router
 from .api.connections import router as connections_router
 from .api.proxies import router as proxies_router
+from .api.packages import router as packages_router
+from .api.galaxy import router as galaxy_router
+from .api.admin_jobs import router as admin_jobs_router
+from .api.credentials import router as credentials_router
+from .core.executor import recover_interrupted_executions
+from .core.streaming import begin_shutdown as _end_live_streams
+
+
+def _install_stream_shutdown_hook() -> None:
+    """
+    uvicorn waits for all open connections before it exits; live SSE streams
+    (execution console, pip/galaxy logs) never close on their own, so a restart
+    would hang until the process is killed. End them as soon as SIGTERM/SIGINT
+    arrives. uvicorn binds ``Server.handle_exit`` after importing the app, so
+    patching it here takes effect.
+    """
+    try:
+        import uvicorn.server
+    except ImportError:
+        return
+    original = getattr(uvicorn.server.Server, "handle_exit", None)
+    if original is None or getattr(original, "_ends_live_streams", False):
+        return
+
+    def handle_exit(self, sig, frame):
+        _end_live_streams()
+        return original(self, sig, frame)
+
+    handle_exit._ends_live_streams = True
+    uvicorn.server.Server.handle_exit = handle_exit
+
+
+_install_stream_shutdown_hook()
 from .api.playbooks import set_scanner
 from .core.playbook_mapping_sync import sync_scanned_playbook_mappings
 from .api.inventory import set_parser
@@ -85,6 +118,11 @@ async def lifespan(app: FastAPI):
     print("Initializing database...")
     init_db()
     print("Database initialized with default roles")
+
+    # Runs that were active when the server stopped can no longer be followed
+    interrupted = recover_interrupted_executions()
+    if interrupted:
+        print(f"Marked {interrupted} interrupted execution(s) as terminated")
     
     # Load settings from settings_manager (database) first, fall back to .env
     ui_settings = settings_manager.get()
@@ -360,6 +398,10 @@ app.include_router(license_router)
 app.include_router(vault_router)
 app.include_router(connections_router)
 app.include_router(proxies_router)
+app.include_router(packages_router)
+app.include_router(galaxy_router)
+app.include_router(admin_jobs_router)
+app.include_router(credentials_router)
 
 # RBAC router
 from app.api.rbac_api import router as rbac_router

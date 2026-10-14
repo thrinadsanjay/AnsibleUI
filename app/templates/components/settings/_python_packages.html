@@ -1,0 +1,87 @@
+<!-- ═══════════════════ PYTHON PACKAGES TAB ═══════════════════ -->
+<div class="tab-pane fade" id="tab-packages" role="tabpanel">
+  <div class="row g-4">
+    <div class="col-xl-8">
+      <div class="card adm-card">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+          <h5 class="card-title mb-0"><i class="bi bi-box-seam me-2"></i>Installed packages</h5>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <select class="form-select form-select-sm w-auto" id="pkg-env" aria-label="Python environment"></select>
+            <div class="input-group input-group-sm" style="width: 220px;">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input type="search" class="form-control" id="pkg-search" placeholder="Filter packages" aria-label="Filter packages">
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" id="pkg-outdated-btn" title="Query the package index for newer versions">
+              <i class="bi bi-cloud-arrow-down me-1"></i>Check for updates
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="OpLog.show('pip')" title="Show pip output and recent operations">
+              <i class="bi bi-terminal me-1"></i>Operation log
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" id="pkg-refresh-btn" title="Reload the installed package list">
+              <i class="bi bi-arrow-clockwise"></i>
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="adm-table-wrap">
+            <table class="table table-hover adm-table">
+              <thead><tr><th>Package</th><th>Installed</th><th>Latest</th><th class="text-end">Actions</th></tr></thead>
+              <tbody id="pkg-table-body">
+                <tr><td colspan="4" class="adm-empty"><span class="spinner-border spinner-border-sm me-2"></span>Loading packages…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card-footer bg-transparent small text-muted d-flex justify-content-between">
+          <span id="pkg-count"></span>
+          <span id="pkg-outdated-note"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-4">
+      <div class="card adm-card mb-4">
+        <div class="card-header"><h5 class="card-title mb-0"><i class="bi bi-cpu me-2"></i>Environment</h5></div>
+        <div class="card-body" id="pkg-env-info">
+          <div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Inspecting interpreter…</div>
+        </div>
+      </div>
+
+      <div class="card adm-card">
+        <div class="card-header"><h5 class="card-title mb-0"><i class="bi bi-plus-square me-2"></i>Install package</h5></div>
+        <div class="card-body">
+          <form id="pkg-install-form" novalidate>
+            <div class="mb-3">
+              <label class="form-label" for="pkg-name">Package <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="pkg-name" placeholder="oci   or   oci==2.160.0" autocomplete="off"
+                     maxlength="200" required>
+              <div class="form-text">PyPI name, optionally with extras or a version specifier. URLs and pip options are not accepted.</div>
+              <div class="invalid-feedback" id="pkg-name-error"></div>
+            </div>
+            <div class="row g-2 mb-3">
+              <div class="col-4">
+                <label class="form-label" for="pkg-op">Constraint</label>
+                <select class="form-select" id="pkg-op">
+                  <option value="==">==</option><option value=">=">&gt;=</option><option value="<=">&lt;=</option>
+                  <option value="~=">~=</option><option value="!=">!=</option>
+                </select>
+              </div>
+              <div class="col-8">
+                <label class="form-label" for="pkg-version">Version</label>
+                <input type="text" class="form-control" id="pkg-version" placeholder="optional, e.g. 2.160.0" maxlength="64" autocomplete="off">
+              </div>
+            </div>
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="pkg-upgrade">
+              <label class="form-check-label" for="pkg-upgrade">Upgrade if already installed</label>
+            </div>
+            <button type="submit" class="btn btn-primary w-100" id="pkg-install-btn">
+              <i class="bi bi-download me-1"></i>Install
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div><!-- /tab-packages -->

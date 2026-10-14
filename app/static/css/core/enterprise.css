@@ -1,0 +1,179 @@
+/* ============================================================================
+   Enterprise harmonisation layer
+   Loaded last on every page (after page CSS) so that styles written with fixed
+   colours elsewhere follow the palette in themes.css. Selectors are prefixed
+   with [data-theme] where needed to outrank the older [data-theme="dark"] rules.
+
+   Principles: one accent (brand red) for primary actions, selection and focus;
+   neutral graphite everywhere else; status colours only for status; flat
+   surfaces with hairline borders; no hover "lift" animations.
+   ============================================================================ */
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+[data-theme] body { background: var(--content-bg); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+[data-theme] ::selection { background: rgba(192, 64, 64, 0.22); }
+[data-theme] .text-muted { color: var(--text-muted) !important; }
+[data-theme] .text-secondary { color: var(--text-secondary) !important; }
+[data-theme] hr { border-color: var(--border-color); opacity: 1; }
+[data-theme] code {
+    color: var(--text-primary); background: var(--layer-3);
+    border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 5px; font-size: .85em;
+}
+[data-theme] pre code { background: none; border: 0; padding: 0; }
+
+/* ── Cards & panels: flat, hairline border, no lift ───────────────────────── */
+[data-theme] .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-xs);
+}
+[data-theme] .card:hover { transform: none; box-shadow: var(--shadow-xs); }
+[data-theme] .card-header { background: var(--card-bg) !important; border-bottom: 1px solid var(--border-color) !important; }
+[data-theme] .card-footer { background: var(--layer-2) !important; border-top: 1px solid var(--border-color) !important; }
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+[data-theme] .btn { box-shadow: none; }
+[data-theme] .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+[data-theme] .btn-primary:hover, [data-theme] .btn-primary:focus-visible {
+    background: var(--primary-hover); border-color: var(--primary-hover); color: #fff;
+    transform: none; box-shadow: none;
+}
+[data-theme] .btn-primary:disabled { opacity: .55; }
+[data-theme] .btn-outline-primary:hover { box-shadow: none; }
+[data-theme] .btn-danger { background: var(--status-error); border-color: var(--status-error); color: #fff; }
+[data-theme] .btn-danger:hover { background: var(--color-danger-700); border-color: var(--color-danger-700); }
+[data-theme] .btn-outline-danger { color: var(--color-error-text); border-color: color-mix(in srgb, var(--status-error) 45%, transparent); }
+[data-theme] .btn-outline-danger:hover { background: var(--status-error); border-color: var(--status-error); color: #fff; }
+[data-theme] .btn-success { background: var(--status-success); border-color: var(--status-success); }
+[data-theme] .btn-outline-success { color: var(--color-success-text); border-color: color-mix(in srgb, var(--status-success) 45%, transparent); }
+[data-theme] .btn-outline-success:hover { background: var(--status-success); border-color: var(--status-success); color: #fff; }
+[data-theme] .btn-outline-secondary, [data-theme] .btn-outline-dark, [data-theme] .btn-outline-info {
+    color: var(--text-secondary); border-color: var(--input-border); background: var(--card-bg);
+}
+[data-theme] .btn-outline-secondary:hover, [data-theme] .btn-outline-dark:hover, [data-theme] .btn-outline-info:hover {
+    color: var(--text-primary); border-color: var(--input-border); background: var(--layer-2);
+}
+[data-theme] .btn-secondary { background: var(--layer-3); border-color: var(--input-border); color: var(--text-primary); }
+[data-theme] .btn-secondary:hover { background: var(--layer-2); color: var(--text-primary); border-color: var(--input-border); }
+[data-theme] .btn:focus-visible { box-shadow: 0 0 0 3px var(--input-focus-glow) !important; }
+
+/* ── Forms ────────────────────────────────────────────────────────────────── */
+[data-theme] .form-control:focus, [data-theme] .form-select:focus,
+[data-theme] input:focus, [data-theme] textarea:focus, [data-theme] select:focus {
+    border-color: var(--input-focus-border) !important;
+    box-shadow: 0 0 0 3px var(--input-focus-glow) !important;
+}
+[data-theme] .form-control::placeholder, [data-theme] textarea::placeholder { color: var(--text-muted); opacity: .8; }
+[data-theme] .form-label { color: var(--text-primary); }
+[data-theme] .form-text { color: var(--text-muted); }
+[data-theme] .form-check-input:checked { background-color: var(--primary); border-color: var(--primary); }
+[data-theme] .form-check-input:focus { box-shadow: 0 0 0 3px var(--input-focus-glow); border-color: var(--input-focus-border); }
+/* layout.css sets `background` on all controls with !important, which removes
+   Bootstrap's dropdown arrow — put it back for every select. */
+[data-theme] .form-select, [data-theme] select.form-control {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23808a99' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+    background-repeat: no-repeat !important;
+    background-position: right .7rem center !important;
+    background-size: 13px 10px !important;
+    padding-right: 2.1rem !important;
+}
+[data-theme] select[multiple].form-select, [data-theme] select[size].form-select { background-image: none !important; padding-right: .75rem !important; }
+[data-theme] .input-group-text { background: var(--layer-2); border-color: var(--input-border); color: var(--text-secondary); }
+
+/* ── Tables ───────────────────────────────────────────────────────────────── */
+[data-theme] .table { --bs-table-bg: transparent; --bs-table-color: var(--text-primary); }
+[data-theme] .table thead th, [data-theme] .table-light th, [data-theme] thead.table-light th {
+    background: var(--layer-2) !important; color: var(--text-secondary) !important;
+    font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    border-bottom: 1px solid var(--border-color) !important;
+}
+[data-theme] .table tbody tr:hover { background: var(--layer-2) !important; }
+[data-theme] .table td, [data-theme] .table th { border-color: var(--divider-color); }
+
+/* ── Tabs, pills, pagination ──────────────────────────────────────────────── */
+[data-theme] .nav-tabs { border-bottom-color: var(--border-color); }
+[data-theme] .nav-tabs .nav-link { color: var(--text-secondary); border: 0; border-bottom: 2px solid transparent; background: transparent; }
+[data-theme] .nav-tabs .nav-link:hover { color: var(--text-primary); border-bottom-color: var(--input-border); }
+[data-theme] .nav-tabs .nav-link.active {
+    color: var(--primary); background: transparent; border-bottom-color: var(--primary); font-weight: 600;
+}
+[data-theme] .nav-pills .nav-link { color: var(--text-secondary); }
+[data-theme] .nav-pills .nav-link.active { background: var(--primary); color: #fff; }
+[data-theme] .page-link { background: var(--card-bg); border-color: var(--border-color); color: var(--text-secondary); }
+
+/* ── Badges & alerts on the status palette ────────────────────────────────── */
+[data-theme] .badge.bg-primary { background: var(--primary) !important; }
+[data-theme] .badge.bg-success { background: var(--status-success) !important; color: #fff !important; }
+[data-theme] .badge.bg-warning { background: var(--status-warning) !important; color: #fff !important; }
+[data-theme] .badge.bg-danger { background: var(--status-error) !important; color: #fff !important; }
+/* bg-info is used for tags (e.g. inventory groups), so it stays quiet */
+[data-theme] .badge.bg-info { background: var(--color-info-soft) !important; color: var(--color-info-text) !important; }
+[data-theme] .badge.bg-secondary { background: var(--layer-3) !important; color: var(--text-secondary) !important; }
+[data-theme] .badge.bg-light { background: var(--layer-2) !important; color: var(--text-secondary) !important; border-color: var(--border-color) !important; }
+[data-theme] .badge.bg-dark { background: var(--text-secondary) !important; color: var(--card-bg) !important; }
+[data-theme] .text-success { color: var(--color-success-text) !important; }
+[data-theme] .text-warning { color: var(--color-warning-text) !important; }
+[data-theme] .text-danger { color: var(--color-error-text) !important; }
+[data-theme] .text-info { color: var(--color-info-text) !important; }
+[data-theme] .text-primary { color: var(--primary) !important; }
+
+[data-theme] .alert { border-radius: 8px; border-width: 1px; }
+[data-theme] .alert-success { background: var(--color-success-soft); border-color: color-mix(in srgb, var(--status-success) 30%, transparent); color: var(--color-success-text); }
+[data-theme] .alert-warning { background: var(--color-warning-soft); border-color: color-mix(in srgb, var(--status-warning) 30%, transparent); color: var(--color-warning-text); }
+[data-theme] .alert-danger { background: var(--color-error-soft); border-color: color-mix(in srgb, var(--status-error) 30%, transparent); color: var(--color-error-text); }
+[data-theme] .alert-info { background: var(--color-info-soft); border-color: color-mix(in srgb, var(--status-info) 30%, transparent); color: var(--color-info-text); }
+[data-theme] .alert-secondary, [data-theme] .alert-light { background: var(--layer-2); border-color: var(--border-color); color: var(--text-secondary); }
+
+/* ── Status dots ──────────────────────────────────────────────────────────── */
+[data-theme] .status-dot.running { background: var(--status-warning); box-shadow: 0 0 0 3px var(--color-warning-soft); }
+[data-theme] .status-dot.success { box-shadow: 0 0 0 3px var(--color-success-soft); }
+[data-theme] .status-dot.error, [data-theme] .status-dot.failed { box-shadow: 0 0 0 3px var(--color-error-soft); }
+
+/* ── Chrome ───────────────────────────────────────────────────────────────── */
+[data-theme] .top-navbar { box-shadow: none; border-bottom: 1px solid var(--nav-border); }
+[data-theme] .mode-badge.mode-remote { background: rgba(83, 177, 253, 0.12); border-color: rgba(83, 177, 253, 0.25); color: #84caff; }
+[data-theme] .content-header { background: var(--header-bg); border-bottom: 1px solid var(--header-border); }
+[data-theme] .left-sidebar { border-right: 1px solid var(--sidebar-border); box-shadow: none; }
+
+/* ── Modals, dropdowns, toasts ────────────────────────────────────────────── */
+[data-theme] .modal-content { border: 1px solid var(--border-color) !important; box-shadow: var(--shadow-lg) !important; }
+[data-theme] .modal-header { background: var(--card-bg) !important; border-bottom: 1px solid var(--border-color) !important; }
+[data-theme] .modal-backdrop.show { opacity: .55; }
+[data-theme] .dropdown-menu { box-shadow: var(--shadow-md); border-color: var(--border-color); }
+[data-theme] .dropdown-item:hover, [data-theme] .dropdown-item:focus { background: var(--layer-2); color: var(--text-primary); }
+[data-theme] .toast { background: var(--card-bg); border: 1px solid var(--border-color); box-shadow: var(--shadow-lg); color: var(--text-primary); }
+[data-theme] .toast-header { background: var(--layer-2); color: var(--text-primary); border-bottom-color: var(--border-color); }
+
+/* ── Playbook page: neutral section accents (red is reserved for actions) ── */
+[data-theme] .section-card { box-shadow: var(--shadow-xs); border-radius: 10px; }
+[data-theme] #inventory-section, [data-theme] #ssh-section, [data-theme] #variables-section {
+    border-left: 1px solid var(--border-color); box-shadow: var(--shadow-xs);
+}
+[data-theme] .section-heading-icon,
+[data-theme] .section-heading-icon.inventory-accent,
+[data-theme] .section-heading-icon.ssh-accent,
+[data-theme] .section-heading-icon.variables-accent {
+    width: 36px; height: 36px; border-radius: 8px; box-shadow: none;
+    background: var(--primary-muted); color: var(--primary);
+}
+[data-theme] .section-card .section-header { padding: 12px 18px; }
+[data-theme] .section-card .section-header h6 { letter-spacing: .02em; }
+[data-theme] .inventory-target-card, [data-theme] .inventory-preview-card,
+[data-theme] .top-control-shell, [data-theme] .execution-summary-item, [data-theme] .execution-context-panel,
+[data-theme] .ssh-mode-card-body {
+    background: var(--layer-2) !important;
+    border-color: var(--border-color) !important;
+    box-shadow: none !important;
+}
+
+/* ── Dashboard ────────────────────────────────────────────────────────────── */
+[data-theme] .stat-tile { box-shadow: var(--shadow-xs); }
+[data-theme] .stat-tile:hover { box-shadow: var(--shadow-sm); transform: none; }
+[data-theme] .mini-tile { background: var(--layer-2); border-color: var(--border-color); }
+[data-theme] .mini-tile:hover { background: var(--primary-muted); border-color: color-mix(in srgb, var(--primary) 40%, var(--border-color)); }
+[data-theme] .pb-card:hover { box-shadow: var(--shadow-sm); }
+
+/* ── Scrollbars inside content ────────────────────────────────────────────── */
+[data-theme] .main-content *::-webkit-scrollbar { width: 10px; height: 10px; }
+[data-theme] .main-content *::-webkit-scrollbar-thumb { background: var(--input-border); border-radius: 8px; border: 2px solid var(--card-bg); }
+[data-theme] .main-content *::-webkit-scrollbar-track { background: transparent; }

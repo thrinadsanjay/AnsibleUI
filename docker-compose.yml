@@ -48,6 +48,8 @@ services:
     image: ansibleui:local
     container_name: ansible-ui
     restart: unless-stopped
+    security_opt:
+      - apparmor=unconfined
     dns: 
       - 10.101.2.18
 

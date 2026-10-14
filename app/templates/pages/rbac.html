@@ -571,12 +571,6 @@ function viewApp(appName) {
     // Could navigate to app detail page
 }
 
-function showToast(message, type = 'info') {
-    if (typeof window.showToast === 'function') {
-        window.showToast(message, type);
-    } else {
-        alert(message);
-    }
-}
+// showToast() is provided globally by static/js/notify.js (notifications under the bell)
 </script>
 {% endblock %}

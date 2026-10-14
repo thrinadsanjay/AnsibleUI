@@ -51,7 +51,15 @@ class AnsibleSettings:
     
     # Execution settings
     ansible_timeout: int = 300
-    
+
+    # Dependency management (Settings → Roles & Collections)
+    # "shared": install under <base path>/<galaxy_shared_dir>/{roles,collections}
+    # "user":   install under ~/.ansible/{roles,collections} of the service user
+    galaxy_install_scope: str = "shared"
+    galaxy_shared_dir: str = "galaxy"
+    # Exported as OCI_CONFIG_FILE to playbook runs when set (Settings → Credentials & Files)
+    playbook_oci_config_file: str = ""
+
     # OAuth/OIDC SSO settings
     oauth_enabled: bool = False
     oauth_server_url: str = ""  # e.g., https://auth.example.com

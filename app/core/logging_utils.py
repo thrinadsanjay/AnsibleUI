@@ -21,7 +21,10 @@ from logging.handlers import RotatingFileHandler
 
 # ── Directories ───────────────────────────────────────────────────────────────
 # Resolve to <project_root>/logs regardless of where this module lives.
-LOG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'logs'))
+LOG_DIR = os.path.abspath(
+    os.environ.get('ANSIBLEUI_LOG_DIR')
+    or os.path.join(os.path.dirname(__file__), '..', '..', 'logs')
+)
 PLAYBOOK_LOGS_DIR = os.path.join(LOG_DIR, 'playbooks')
 STATUS_LOG_PATH   = os.path.join(LOG_DIR, 'playbook_status.log')
 
