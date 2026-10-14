@@ -19,6 +19,8 @@
     let search = [];
     let started = false;
 
+    const canKeep = env => env && (env.kind === 'lxc' || env.kind === 'docker');
+    const isKept = env => !!(env && (env.kept || (env.kind === 'lxc' && env.keep_marker)));
     const isIp = v => IPV4.test(v) || (v.includes(':') && /^[0-9A-Fa-f:.%a-z0-9]+$/.test(v));
 
     // ── state ↔ form ──────────────────────────────────────────────────────
@@ -42,7 +44,7 @@
             sel.value = hit ? hit.split(':')[1] : '';
         });
         const env = cfg.environment || {};
-        $('net-keep').checked = !!env.keep_marker;
+        $('net-keep').checked = isKept(env);
         renderIndex();
         dirtyCheck();
     }
@@ -66,7 +68,7 @@
     function dirtyCheck() {
         if (!current) return;
         const cfg = collect();
-        const keepChanged = current.environment?.kind === 'lxc' && $('net-keep').checked !== !!current.environment.keep_marker;
+        const keepChanged = canKeep(current.environment) && $('net-keep').checked !== isKept(current.environment);
         const changed = !sameCfg(cfg, current) || keepChanged;
         const errors = validate(cfg);
         $('net-apply').disabled = !changed || errors.length > 0 || !current.environment?.writable;
@@ -131,7 +133,10 @@
               <div class="adm-subtle">${esc(env.managed_by ? `${env.path} is managed by ${env.managed_by} — it cannot be edited here.`
                     : !env.writable ? `${env.path} is not writable by the application.` : env.note).replace(/`([^`]+)`/g, '<code>$1</code>')}</div></div>`;
         box.hidden = false;
-        $('net-keep-wrap').hidden = env.kind !== 'lxc';
+        $('net-keep-wrap').hidden = !canKeep(env);
+        $('net-keep-hint').innerHTML = env.kind === 'docker'
+            ? 'Saved in the app’s data volume and re-applied every time the container starts — also after <code>docker compose up</code> re-creates it.'
+            : 'Re-applied every time the app starts, and creates <code>/etc/.pve-ignore.resolv.conf</code> so Proxmox stops overwriting this file from the CT’s DNS settings.';
         $('net-form').disabled = !!env.managed_by || !env.writable;
     }
 
@@ -210,7 +215,7 @@
     async function applyChanges(confirmUnreachable = false) {
         const cfg = collect();
         const env = current.environment;
-        const keep = env.kind === 'lxc' ? $('net-keep').checked : null;
+        const keep = canKeep(env) ? $('net-keep').checked : null;
         if (!confirmUnreachable) {
             const ok = await confirmDialog({
                 title: 'Apply DNS settings?',
@@ -220,6 +225,7 @@
                     <dt>Options</dt><dd class="adm-mono">${esc(cfg.options.join(' ') || '—')}</dd></dl>
                     <p class="adm-subtle mb-0">Affects new playbook runs, package installs and Galaxy downloads. The current file is backed up first.
                     ${env.kind === 'lxc' && !keep ? '<br><b>Proxmox will restore its own DNS settings when the container restarts.</b>' : ''}
+                    ${env.kind === 'docker' && !keep ? '<br><b>Docker restores the docker-compose DNS when the container is re-created.</b>' : ''}
                     ${env.kind === 'docker' ? '<br><b>Docker restores its DNS when the container is recreated.</b>' : ''}</p>`,
                 confirmText: 'Apply',
             });

@@ -6,6 +6,7 @@ A full-stack web application for managing and executing Ansible playbooks throug
 
 **Playbook page**
 - New two-column workspace: **Variables** on the left (about 75%, scrolls on its own); **Run Settings** and **Execution Options** on the right, with **Execute** and **Schedule** always in view.
+- **Targets** has no default and is required: every run (and schedule) must choose Localhost, All hosts, a group or specific hosts. Choosing *Host group…* or *Specific hosts…* without picking one is also refused, because it would otherwise run on every host.
 - **Inventory** picks the source first (*Playbook* or *Master*) and then the inventory file, on one line. There is no file browsing: the server finds the INI/YAML files that actually contain an inventory and lists them with their host counts. Only discovered files can be chosen, for runs and for schedules.
 - **Targets**: choosing *Host group…* or *Specific hosts…* opens a floating picker under the Targets row, with a search box and each host's user, address and SSH/WinRM/Local type. The pencil button reopens it. Hover the ⓘ next to *Targets* to see the selected hosts with address, user, port and connection type. Only these connection keys are read from the inventory, `group_vars` and `host_vars`; passwords and keys are never sent to the browser, and vault-encrypted files are skipped.
 - A line under the inventory row shows which folder the chosen file is in, e.g. `playbooks/oci_deploy_instance/inventory.ini` or `inventory/hosts.yml`.
@@ -459,7 +460,15 @@ mypy app/
 6. **A field is missing from the run form**
    - It probably has a visibility rule for another Operation Mode. Check *Visibility rules* in the Form Builder.
 
-7. **Credentials tab says a folder is read-only**
+7. **"Host key verification failed"**
+   - `config/ansible.cfg` trusts a server's SSH key the first time it is seen and stores it in the data volume (`$DB_DIR/ssh/known_hosts`), so re-created containers keep it.
+   - A key that later *changes* is refused. If a server was rebuilt on purpose, delete its line from that file.
+
+8. **`SyntaxError: future feature annotations is not defined` while gathering facts**
+   - The target's Python is too old for ansible-core 2.17+ (Oracle Linux 7 ships 3.6).
+   - The `python_bootstrap` role (first play of `deploy_fintracker` / `manage_instance`) installs Python 3.8 from Software Collections and uses it.
+
+9. **Credentials tab says a folder is read-only**
    - `~/.oci` or `~/.ssh` may be a read-only mount (for example a bind mount into an LXC container). Use the *Application secret store* instead, or make the mount writable. See [docs/ADMIN_FEATURES.md](docs/ADMIN_FEATURES.md).
 
 ## License

@@ -63,6 +63,7 @@
             ['Python', esc(e.version || '—')],
             ['pip', esc(e.pip_version || 'not available')],
             ['Type', e.is_venv ? 'Virtual environment' : (e.externally_managed ? 'System (externally managed)' : 'Global interpreter')],
+            ...(e.persistent_dir ? [['Installs go to', `<span class="adm-mono">${esc(e.persistent_dir)}</span> <span class="adm-subtle">(data volume — kept when the container is re-created)</span>`]] : []),
             ['site-packages', `<span class="adm-mono">${esc(e.purelib || '—')}</span>`],
         ];
         let html = `<dl class="adm-kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;

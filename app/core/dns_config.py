@@ -17,6 +17,7 @@ How long a change lasts depends on where the app runs:
 """
 
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -57,6 +58,19 @@ def _backup_dir() -> Path:
     return Path(os.environ.get("DB_DIR", "./data")).resolve() / "backups" / "resolv"
 
 
+def _saved_path() -> Path:
+    """Settings to re-apply at start-up; lives in the data volume, so it survives a re-created container."""
+    return Path(os.environ.get("DB_DIR", "./data")).resolve() / "network" / "dns.json"
+
+
+def saved() -> Optional[Dict[str, List[str]]]:
+    try:
+        data = json.loads(_saved_path().read_text())
+        return {k: list(data.get(k) or []) for k in ("nameservers", "search", "options")}
+    except (OSError, ValueError):
+        return None
+
+
 def environment() -> Dict[str, Any]:
     """Where the app runs and what that means for a DNS change."""
     path = resolv_path()
@@ -71,18 +85,24 @@ def environment() -> Dict[str, Any]:
         container = container or Path("/proc/1/environ").read_bytes().split(b"container=")[1].split(b"\0")[0].decode()
     except (OSError, IndexError):
         pass
+    kept = saved() is not None
     if Path("/.dockerenv").exists() or "docker" in cgroup:
-        env = {"kind": "docker", "label": "Docker container", "persistence": "until-recreate",
-               "note": "Docker manages this file. Changes last until the container is recreated; "
-                       "set `dns:` in docker-compose.yml to make them permanent."}
+        env = {"kind": "docker", "label": "Docker container",
+               "persistence": "permanent" if kept else "until-recreate",
+               "note": ("Ansible UI re-applies these settings every time the container starts, including after "
+                        "it is re-created (saved in the data volume)." if kept else
+                        "Docker rebuilds this file when the container is re-created (from `dns:` in docker-compose.yml). "
+                        "Tick “Keep these settings” to have Ansible UI re-apply them on every start.")}
     elif container == "lxc" or "/lxc" in cgroup or Path("/dev/lxc").exists():
         pve = _pve_marker().exists()
         env = {"kind": "lxc", "label": "LXC container (Proxmox)",
-               "persistence": "permanent" if pve else "until-restart",
-               "keep_marker": pve,
-               "note": ("Proxmox leaves this file alone (/etc/.pve-ignore.resolv.conf exists)." if pve else
+               "persistence": "permanent" if (pve or kept) else "until-restart",
+               "note": ("Proxmox leaves this file alone and Ansible UI re-applies these settings on every start." if (pve and kept) else
+                        "Proxmox leaves this file alone (/etc/.pve-ignore.resolv.conf exists)." if pve else
                         "Proxmox rewrites this file from the container's DNS settings on every start. "
-                        "Tick “Keep after restart” to stop that, or change the CT's DNS in Proxmox.")}
+                        "Tick “Keep these settings” to stop that, or change the CT's DNS in Proxmox.")}
+    env["kept"] = kept
+    env["keep_marker"] = env["kind"] == "lxc" and _pve_marker().exists()
     managed_by = None
     if path.is_symlink():
         target = os.readlink(path)
@@ -195,7 +215,7 @@ def read() -> Dict[str, Any]:
         raise DnsError(f"Cannot read {path}: {exc}")
     cfg = parse(text)
     return {**cfg, "raw": text, "managed_by_ui": text.startswith(HEADER),
-            "environment": environment(), "backups": list_backups()}
+            "environment": environment(), "backups": list_backups(), "saved": saved()}
 
 
 def list_backups() -> List[Dict[str, Any]]:
@@ -249,13 +269,54 @@ def apply(nameservers: List[str], search: List[str], options: List[str], user: s
     backup = _backup_current()
     _write(render(cfg, user))
     env = environment()
-    if keep_after_restart is not None and env["kind"] == "lxc":
-        marker = _pve_marker()
-        if keep_after_restart:
-            marker.touch(exist_ok=True)
-        else:
-            marker.unlink(missing_ok=True)
+    if keep_after_restart is not None:
+        if env["kind"] == "lxc":
+            marker = _pve_marker()
+            if keep_after_restart:
+                marker.touch(exist_ok=True)
+            else:
+                marker.unlink(missing_ok=True)
+        _remember(cfg if keep_after_restart else None)
+    elif saved() is not None:
+        _remember(cfg)                       # already kept: keep the latest settings
     return {"config": cfg, "backup": backup}
+
+
+def _remember(cfg: Optional[Dict[str, List[str]]]) -> None:
+    path = _saved_path()
+    if cfg is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2))
+    os.replace(tmp, path)
+
+
+def reapply_saved() -> Optional[str]:
+    """
+    At start-up: put the kept settings back if Docker / Proxmox replaced the file
+    (container re-created or restarted). Returns a short status for the log.
+    """
+    cfg = saved()
+    if cfg is None:
+        return None
+    env = environment()
+    if env["managed_by"] or not env["writable"]:
+        return f"kept DNS settings not applied: {resolv_path()} is not editable here"
+    try:
+        current = parse(resolv_path().read_text(errors="replace"))
+    except OSError:
+        current = {"nameservers": [], "search": [], "options": []}
+    if all(current[k] == cfg[k] for k in ("nameservers", "search", "options")):
+        return "kept DNS settings already in place"
+    try:
+        cfg = validate(cfg["nameservers"], cfg["search"], cfg["options"])
+    except DnsError as exc:
+        return f"kept DNS settings not applied: {exc}"
+    _backup_current()
+    _write(render(cfg, "startup"))
+    return "kept DNS settings re-applied: " + ", ".join(cfg["nameservers"])
 
 
 def restore(backup_id: str, user: str) -> Dict[str, Any]:

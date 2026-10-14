@@ -2101,3 +2101,7 @@ textarea.vf-masked::selection { background: transparent; }
 .sk-pw-vault { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .sk-pw-vault[hidden] { display: none; }
 .vf-field .vf-meta .sk-seg { margin-right: 4px; }
+.pb-error { margin-top: 4px; padding-left: 36px; font-size: .74rem; color: var(--status-error); }
+.pb-error[hidden] { display: none; }
+#rs-target.is-invalid { border-color: var(--status-error) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-error) 15%, transparent); }
+.pb-label .vf-req { color: var(--status-error); margin-left: 2px; }

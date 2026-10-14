@@ -146,3 +146,26 @@ def test_keep_after_restart_marker(resolv, monkeypatch):
     assert (resolv.parent / ".pve-ignore.resolv.conf").exists()
     dns.apply(["1.1.1.1"], [], [], "alice", keep_after_restart=False)
     assert not (resolv.parent / ".pve-ignore.resolv.conf").exists()
+
+
+def test_kept_settings_are_reapplied_after_recreate(resolv, monkeypatch):
+    monkeypatch.setattr(dns, "environment", lambda: {"kind": "docker", "managed_by": None, "writable": True})
+    dns.apply(["192.168.0.1", "8.8.8.8"], ["lab.local"], [], "admin", keep_after_restart=True)
+    assert dns.saved() == {"nameservers": ["192.168.0.1", "8.8.8.8"], "search": ["lab.local"], "options": []}
+    # Docker re-creates the container → fresh resolv.conf from docker-compose
+    resolv.write_text("nameserver 127.0.0.11\noptions ndots:0\n")
+    assert dns.reapply_saved().startswith("kept DNS settings re-applied")
+    assert "nameserver 192.168.0.1\nnameserver 8.8.8.8\n" in resolv.read_text()
+    assert dns.reapply_saved() == "kept DNS settings already in place"
+    # later edits while kept update the saved copy; un-ticking forgets it
+    dns.apply(["1.1.1.1"], [], [], "admin")
+    assert dns.saved()["nameservers"] == ["1.1.1.1"]
+    dns.apply(["1.1.1.1"], [], [], "admin", keep_after_restart=False)
+    assert dns.saved() is None and dns.reapply_saved() is None
+
+
+def test_reapply_skips_unwritable(resolv, monkeypatch):
+    monkeypatch.setattr(dns, "environment", lambda: {"kind": "docker", "managed_by": None, "writable": True})
+    dns.apply(["1.1.1.1"], [], [], "admin", keep_after_restart=True)
+    monkeypatch.setattr(dns, "environment", lambda: {"kind": "docker", "managed_by": "systemd-resolved", "writable": False})
+    assert "not applied" in dns.reapply_saved()

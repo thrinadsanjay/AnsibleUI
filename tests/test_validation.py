@@ -158,3 +158,19 @@ def test_ansible_python_follows_shebang(paths):
     # conftest installs a fake ansible-playbook whose shebang is the test interpreter
     import sys
     assert ansible_env.ansible_python() == sys.executable
+
+
+def test_ui_pip_installs_go_to_the_data_volume(paths, monkeypatch):
+    import asyncio, os
+    from app.core import ansible_env, package_manager as pm
+    base = ansible_env.enable_persistent_packages()
+    assert base == paths["data"].resolve() / "python" and os.environ["PYTHONUSERBASE"] == str(base)
+    assert ansible_env.build_ansible_env()["PYTHONUSERBASE"] == str(base)       # playbook runs see them
+
+    async def fake_manageable(env_id):
+        return {"manageable": True, "persistent_dir": str(base)}
+    started = {}
+    monkeypatch.setattr(pm, "_require_manageable", fake_manageable)
+    monkeypatch.setattr(pm.job_manager, "start", lambda **kw: started.update(kw) or "job")
+    asyncio.run(pm.install("ansible", "oci==2.160.0", "admin"))
+    assert "--user" in started["command"] and started["command"][-1] == "oci==2.160.0"

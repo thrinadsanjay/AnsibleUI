@@ -154,7 +154,17 @@ async def describe_environment(env_id: str) -> Dict[str, Any]:
     info.update(json.loads(out))
     info["is_venv"] = info["prefix"] != info["base_prefix"]
     info["externally_managed"] = os.path.isfile(os.path.join(info["stdlib"], "EXTERNALLY-MANAGED"))
-    info["writable"] = os.access(info["purelib"], os.W_OK)
+    # Outside a virtualenv, installs go to the user site in the data volume (survives re-created containers)
+    info["persistent_dir"] = None if info["is_venv"] else str(ansible_env.persistent_userbase())
+    if info["persistent_dir"]:
+        base = ansible_env.persistent_userbase()
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        info["writable"] = os.access(base, os.W_OK)
+    else:
+        info["writable"] = os.access(info["purelib"], os.W_OK)
     rc, out, _ = await _run([interp, "-m", "pip", "--version"], timeout=30)
     info["pip_version"] = out.split()[1] if rc == 0 and len(out.split()) > 1 else None
     info["is_app_interpreter"] = os.path.realpath(interp) == os.path.realpath(sys.executable)
@@ -166,7 +176,7 @@ async def describe_environment(env_id: str) -> Dict[str, Any]:
     if info["externally_managed"] and not info["is_venv"]:
         reasons.append("the interpreter is marked EXTERNALLY-MANAGED (PEP 668); use the OS package manager")
     if not info["writable"]:
-        reasons.append(f"{info['purelib']} is not writable by the service user")
+        reasons.append(f"{info['persistent_dir'] or info['purelib']} is not writable by the service user")
     if env_id == "ansible" and ansible_env.is_remote_mode():
         reasons.append("execution mode is 'remote'; playbooks do not run in this environment")
     info["manageable"] = not reasons
@@ -248,9 +258,11 @@ async def _pip_check_after(job: AdminJob) -> None:
 
 
 async def install(env_id: str, requirement: str, user: str, upgrade: bool = False) -> AdminJob:
-    await _require_manageable(env_id)
+    info = await _require_manageable(env_id)
     interp = interpreter_for(env_id)
     argv = [interp, "-m", "pip", "install", *PIP_COMMON, "--progress-bar", "off", "--timeout", "30"]
+    if info.get("persistent_dir"):
+        argv.append("--user")            # → $PYTHONUSERBASE in the data volume
     if upgrade:
         argv.append("--upgrade")
     argv.append(requirement)

@@ -16,7 +16,7 @@
     'use strict';
 
     const $ = id => document.getElementById(id);
-    let lastTarget = 'all';
+    let lastTarget = '';
     let lastSsh = 'none';
 
     function openDialog() {
@@ -25,15 +25,17 @@
 
     // ── controls → card ───────────────────────────────────────────────────
     function syncCard() {
-        const target = $('target-type')?.value || 'all';
+        const target = $('target-type')?.value || '';
         if ($('rs-target')) $('rs-target').value = target;
         // the host count lives in the option text; the help line only shows group / host details
         const count = window.currentInventory?.hosts?.length;
         const allOpt = $('rs-target')?.querySelector('option[value="all"]');
         if (allOpt) allOpt.textContent = count ? `All hosts (${count})` : 'All hosts';
         const targetHelp = $('execution-context-summary-targets')?.parentElement;
-        if (targetHelp) targetHelp.toggleAttribute('data-empty', target === 'all' || target === 'localhost');
+        if (targetHelp) targetHelp.toggleAttribute('data-empty', !target || target === 'all' || target === 'localhost');
         lastTarget = target;
+        const err = typeof targetSelectionError === 'function' ? targetSelectionError() : '';
+        if (!err) { $('rs-target')?.classList.remove('is-invalid'); if ($('rs-target-error')) $('rs-target-error').hidden = true; }
         const picking = target === 'group' || target === 'hosts';
         const editTargets = $('rs-edit-targets');
         if (editTargets) editTargets.hidden = !picking;
@@ -242,7 +244,8 @@
     }
 
     function selectedHosts() {
-        const t = $('target-type')?.value || 'all';
+        const t = $('target-type')?.value || '';
+        if (!t) return [];
         if (t === 'localhost') return ['localhost'];
         if (t === 'group') { const g = $('target-group')?.value; return g ? groupMembers(g) : []; }
         if (t === 'hosts') return hostBoxes().filter(b => b.checked).map(b => b.value);

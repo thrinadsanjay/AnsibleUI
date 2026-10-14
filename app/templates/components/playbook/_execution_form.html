@@ -177,7 +177,7 @@
           <div class="pb-help d-none"><span id="execution-context-summary-source">Playbook inventory</span></div>
 
           <div class="pb-label-row">
-            <label class="pb-label" for="rs-target">Targets</label>
+            <label class="pb-label" for="rs-target">Targets<span class="vf-req" title="Required">*</span></label>
             <span class="pb-hostinfo" id="rs-hostinfo" tabindex="0" role="button" aria-label="Selected hosts and connection details" aria-describedby="rs-hostcard">
               <i class="bi bi-info-circle"></i>
               <span class="pb-hostcard" id="rs-hostcard" role="tooltip"></span>
@@ -185,7 +185,8 @@
           </div>
           <div class="pb-row pb-target-row">
             <span class="pb-field-icon"><i class="bi bi-hdd-network"></i></span>
-            <select class="form-select form-select-sm" id="rs-target">
+            <select class="form-select form-select-sm" id="rs-target" required aria-required="true" aria-describedby="rs-target-error">
+              <option value="" selected>Choose targets…</option>
               <option value="all">All hosts</option>
               <option value="localhost">Localhost</option>
               <option value="group">Host group…</option>
@@ -217,8 +218,9 @@
               </div>
             </div>
           </div>
+          <div class="pb-error" id="rs-target-error" hidden></div>
           <div class="pb-help">
-            <span id="execution-context-summary-targets">All hosts</span>
+            <span id="execution-context-summary-targets">Not selected</span>
             <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" id="rs-edit-targets" hidden>Change</button>
           </div>
 
@@ -364,6 +366,7 @@
                   <div class="inventory-target-card">
                     <label class="form-label small fw-medium">Target Type</label>
                     <select class="form-select form-select-lg inventory-target-select" id="target-type" onchange="toggleTargetSelection()">
+                      <option value="" selected>Not selected</option>
                       <option value="all">All Hosts</option>
                       <option value="localhost">Localhost</option>
                       <option value="group">Host Group</option>

@@ -121,10 +121,34 @@ async def lifespan(app: FastAPI):
     init_db()
     print("Database initialized with default roles")
 
+    # SSH known_hosts lives in the data volume (config/ansible.cfg: trust on first use, survives re-created containers)
+    try:
+        _ssh_dir = Path(os.environ.get("DB_DIR", "./data")).resolve() / "ssh"
+        _ssh_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(_ssh_dir, 0o700)
+    except OSError as exc:
+        print(f"Could not prepare {_ssh_dir}: {exc}")
+
+    # Python packages installed from Settings live in the data volume (survive re-created containers)
+    try:
+        from .core import ansible_env as _aenv
+        print(f"Persistent Python packages: {_aenv.enable_persistent_packages()}")
+    except Exception as exc:
+        print(f"Could not enable persistent Python packages: {exc}")
+
     # Runs that were active when the server stopped can no longer be followed
     interrupted = recover_interrupted_executions()
     if interrupted:
         print(f"Marked {interrupted} interrupted execution(s) as terminated")
+
+    # DNS settings kept from Settings → Network & DNS (Docker / Proxmox rebuild resolv.conf)
+    try:
+        from .core import dns_config
+        dns_status = dns_config.reapply_saved()
+        if dns_status:
+            print(dns_status)
+    except Exception as exc:          # never block start-up on this
+        print(f"Could not re-apply kept DNS settings: {exc}")
     
     # Load settings from settings_manager (database) first, fall back to .env
     ui_settings = settings_manager.get()

@@ -62,6 +62,29 @@ def ansible_python() -> str:
     return sys.executable
 
 
+def persistent_userbase() -> Path:
+    """
+    Where Settings → Python Packages installs packages (``pip install --user``):
+    inside the data volume, so they survive a re-created container.
+    """
+    return Path(os.environ.get("DB_DIR", "./data")).resolve() / "python"
+
+
+def enable_persistent_packages() -> Path:
+    """
+    Point Python's user site at the data volume for this process and every
+    subprocess (pip, ansible-playbook and the modules it runs locally), and make
+    packages already installed there importable by the app itself.
+    """
+    import site
+    base = persistent_userbase()
+    os.environ["PYTHONUSERBASE"] = str(base)
+    user_site = base / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    if user_site.is_dir() and str(user_site) not in sys.path:
+        site.addsitedir(str(user_site))
+    return base
+
+
 def system_python() -> Optional[str]:
     """The distribution interpreter (what Ansible's auto-discovery picks on localhost)."""
     for candidate in ("/usr/bin/python3",):
@@ -206,6 +229,7 @@ def build_ansible_env(cwd: Optional[Path] = None) -> Dict[str, str]:
     env["ANSIBLE_COLLECTIONS_PATH"] = os.pathsep.join(str(p) for p in paths["collections"])
     env.pop("ANSIBLE_COLLECTIONS_PATHS", None)  # deprecated alias would conflict
     env["PYTHONUNBUFFERED"] = "1"
+    env.setdefault("PYTHONUSERBASE", str(persistent_userbase()))   # packages installed from the UI
 
     oci_cfg = (settings_manager.get().playbook_oci_config_file or "").strip()
     if oci_cfg and not os.environ.get("OCI_CONFIG_FILE"):

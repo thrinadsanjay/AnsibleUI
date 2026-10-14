@@ -813,6 +813,12 @@ function updateTargetsPreview() {
     const targetType = document.getElementById('target-type').value;
     const preview = document.getElementById('targets-preview');
     const inventory = window.currentInventory;
+
+    if (!targetType) {
+        preview.innerHTML = '<span class="text-muted small">No targets chosen yet</span>';
+        updateExecutionContextSummary();
+        return;
+    }
     
     if (targetType === 'localhost') {
         preview.innerHTML = '<span class="target-tag"><i class="bi bi-laptop me-1"></i>localhost</span>';
@@ -965,6 +971,34 @@ function getFormVariables() {
     delete variables.target_hosts;
     
     return variables;
+}
+
+/**
+ * Targets must be chosen explicitly for every run (no "All hosts" default), and a
+ * group / host choice must name something — an empty one would run on all hosts.
+ * Returns an error message, or '' when the selection is complete.
+ */
+function targetSelectionError() {
+    const type = document.getElementById('target-type')?.value || '';
+    if (!type) return 'Choose the targets for this run';
+    if (type === 'group' && !document.getElementById('target-group')?.value) return 'Choose a host group';
+    if (type === 'hosts' && !document.querySelector('.host-checkbox:checked')) return 'Choose at least one host';
+    return '';
+}
+
+/** Show the targets error next to the Targets selector; false when the run must not start. */
+function checkTargets() {
+    const msg = targetSelectionError();
+    const sel = document.getElementById('rs-target');
+    const err = document.getElementById('rs-target-error');
+    sel?.classList.toggle('is-invalid', !!msg);
+    if (err) { err.textContent = msg; err.hidden = !msg; }
+    if (msg) {
+        sel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        sel?.focus();
+        showToast(msg, 'warning');
+    }
+    return !msg;
 }
 
 function getTargetSelection() {
@@ -1425,8 +1459,8 @@ function _updateScheduleSummary() {
     if (sumPlaybook) sumPlaybook.textContent = PLAYBOOK_NAME;
 
     // Target
-    const targetType = document.getElementById('target-type')?.value || 'all';
-    let targetLabel = 'All hosts';
+    const targetType = document.getElementById('target-type')?.value || '';
+    let targetLabel = targetType === 'localhost' ? 'Localhost' : targetType === 'all' ? 'All hosts' : (targetSelectionError() || 'All hosts');
     if (targetType === 'group' && targets.group) {
         targetLabel = `Group: ${targets.group}`;
     } else if (targetType === 'hosts' && targets.hosts?.length) {
@@ -1479,6 +1513,10 @@ async function submitSchedule() {
     if (errEl) errEl.classList.add('d-none');
 
     // Collect current form state
+    if (targetSelectionError()) {
+        if (errEl) { errEl.textContent = targetSelectionError() + ' (Run Settings → Targets).'; errEl.classList.remove('d-none'); }
+        return;
+    }
     const targets       = getTargetSelection();
     let   variables     = getFormVariables();
     let   secretRefs    = null;
@@ -1723,12 +1761,14 @@ function updateExecutionContextSummary() {
     const useMaster = document.getElementById('use-master-inventory')?.checked || false;
     sourceSummaryEl.textContent = useMaster ? 'Master inventory' : 'Playbook inventory';
 
-    const targetType = document.getElementById('target-type')?.value || 'all';
+    const targetType = document.getElementById('target-type')?.value || '';
     const groupName = document.getElementById('target-group')?.value || '';
     const selectedHosts = Array.from(document.querySelectorAll('.host-checkbox:checked')).map(cb => cb.value);
     const inventory = window.currentInventory;
 
-    if (targetType === 'localhost') {
+    if (!targetType) {
+        targetSummaryEl.textContent = 'Not selected';
+    } else if (targetType === 'localhost') {
         targetSummaryEl.textContent = 'Localhost';
     } else if (targetType === 'group') {
         if (!groupName) {
@@ -1873,6 +1913,7 @@ const _origExecutePlaybook = executePlaybook;  // save original
 async function executePlaybook(event) {
     if (event) event.preventDefault();
     if (isExecuting) { showToast('This playbook is already being submitted', 'warning'); return; }
+    if (!checkTargets()) return;
     if (window.VarsForm && !VarsForm.validate()) {
         showToast('Fill in the required variables before running', 'warning');
         return;

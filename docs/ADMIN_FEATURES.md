@@ -84,12 +84,14 @@ It works out the key fingerprint for you. **Validate** checks the config without
 - **Applying:** the new servers are tested first. If none of them resolves the test name, applying needs a typed confirmation, so a typo can't silently break DNS for every run.
 - **Backups:** the previous file is backed up (`$DB_DIR/backups/resolv`, last 10), and *Previous versions* restores one. Every change is written to the audit log.
 
-How long a change lasts depends on where the app runs; the banner at the top of the tab says which applies:
+**Keep these settings** saves the settings in the data volume (`$DB_DIR/network/dns.json`). Ansible UI re-applies them every time it starts, including after Docker re-creates the container (`docker compose up`, image rebuilds) or Proxmox rewrites the file. On Proxmox it also creates `/etc/.pve-ignore.resolv.conf`.
+
+Without it, how long a change lasts depends on where the app runs; the banner at the top of the tab says which applies:
 
 | Where | What happens to the change |
 |------|-----------------------------|
 | Proxmox LXC | Proxmox rewrites the file from the CT's DNS settings (`pct set <id> --nameserver …`) on every start. Tick **Keep after container restart** to create `/etc/.pve-ignore.resolv.conf`, which stops that. Otherwise, change DNS in the CT's Proxmox settings. |
-| Docker | Docker manages the file. Changes last until the container is recreated; set `dns:` in `docker-compose.yml` to make them permanent. |
+| Docker | Docker manages the file. Changes survive a restart but not a re-create. Either tick **Keep these settings**, or set `dns:` in `docker-compose.yml`. Keep `127.0.0.11` (Docker's internal resolver) first only if the app must resolve other containers by name; it forwards to the `dns:` servers, so a dead server there slows every lookup. |
 | systemd-resolved | The file is a symlink to the resolved stub and is not edited here; use `resolvectl` / `resolved.conf`. |
 | Host / VM | Changes are permanent. |
 
