@@ -54,6 +54,8 @@ from .api.packages import router as packages_router
 from .api.galaxy import router as galaxy_router
 from .api.admin_jobs import router as admin_jobs_router
 from .api.credentials import router as credentials_router
+from .api.network import router as network_router
+from .api.secrets import router as secrets_router
 from .core.executor import recover_interrupted_executions
 from .core.streaming import begin_shutdown as _end_live_streams
 
@@ -402,6 +404,8 @@ app.include_router(packages_router)
 app.include_router(galaxy_router)
 app.include_router(admin_jobs_router)
 app.include_router(credentials_router)
+app.include_router(network_router)
+app.include_router(secrets_router)
 
 # RBAC router
 from app.api.rbac_api import router as rbac_router

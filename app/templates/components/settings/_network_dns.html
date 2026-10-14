@@ -1,0 +1,106 @@
+<!-- ═══════════════════ NETWORK & DNS TAB (static/js/settings-network.js) ═══════════════════ -->
+<div class="tab-pane fade" id="tab-network" role="tabpanel">
+  <div class="net-env" id="net-env" hidden></div>
+  <div class="row g-4">
+    <div class="col-xl-8">
+      <div class="card adm-card">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+          <h5 class="card-title mb-0"><i class="bi bi-globe2 me-2"></i>DNS resolver</h5>
+          <button class="btn btn-sm btn-outline-secondary" id="net-reload" title="Reload from the container"><i class="bi bi-arrow-clockwise"></i></button>
+        </div>
+        <div class="card-body">
+          <fieldset id="net-form" disabled>
+            <div class="net-section">
+              <div class="net-section-head">
+                <div>
+                  <div class="net-label">DNS servers</div>
+                  <div class="adm-subtle">Asked in order; up to 3. IPv4 or IPv6.</div>
+                </div>
+                <div class="dropdown">
+                  <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Presets</button>
+                  <ul class="dropdown-menu dropdown-menu-end" id="net-presets">
+                    <li><button type="button" class="dropdown-item" data-preset="1.1.1.1,1.0.0.1">Cloudflare <span class="adm-mono">1.1.1.1, 1.0.0.1</span></button></li>
+                    <li><button type="button" class="dropdown-item" data-preset="8.8.8.8,8.8.4.4">Google <span class="adm-mono">8.8.8.8, 8.8.4.4</span></button></li>
+                    <li><button type="button" class="dropdown-item" data-preset="9.9.9.9,149.112.112.112">Quad9 <span class="adm-mono">9.9.9.9, 149.112.112.112</span></button></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button type="button" class="dropdown-item" data-preset="current">Current file values</button></li>
+                  </ul>
+                </div>
+              </div>
+              <div id="net-ns-list" class="net-ns-list"></div>
+              <button type="button" class="btn btn-sm btn-link px-0" id="net-ns-add"><i class="bi bi-plus-lg me-1"></i>Add DNS server</button>
+            </div>
+
+            <div class="net-section">
+              <label class="net-label" for="net-search-input">Search domains</label>
+              <div class="adm-subtle mb-2">Appended to short names, e.g. <code>web01</code> → <code>web01.example.com</code>.</div>
+              <div class="net-chips" id="net-search">
+                <input type="text" id="net-search-input" class="net-chip-input" placeholder="Add a domain and press Enter" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+
+            <div class="net-section">
+              <div class="net-label">Resolver options</div>
+              <div class="net-opts">
+                <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" data-flag="rotate"><span class="form-check-label">Rotate between servers</span></label>
+                <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" data-flag="edns0"><span class="form-check-label">EDNS0</span></label>
+                <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" data-flag="single-request-reopen"><span class="form-check-label">Single request reopen</span></label>
+                <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" data-flag="use-vc"><span class="form-check-label">Use TCP</span></label>
+              </div>
+              <div class="net-nums">
+                <label>Timeout <select class="form-select form-select-sm" data-num="timeout"><option value="">default (5 s)</option></select></label>
+                <label>Attempts <select class="form-select form-select-sm" data-num="attempts"><option value="">default (2)</option></select></label>
+                <label>ndots <select class="form-select form-select-sm" data-num="ndots"><option value="">default (1)</option></select></label>
+              </div>
+            </div>
+
+            <div class="net-section" id="net-keep-wrap" hidden>
+              <label class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="net-keep">
+                <span class="form-check-label"><b>Keep after container restart</b>
+                  <span class="adm-subtle d-block">Creates <code>/etc/.pve-ignore.resolv.conf</code> so Proxmox stops overwriting this file from the CT's DNS settings.</span></span>
+              </label>
+            </div>
+
+            <div class="net-section net-test">
+              <div class="net-label">Test before applying</div>
+              <div class="d-flex gap-2 flex-wrap align-items-center">
+                <div class="input-group input-group-sm net-test-name">
+                  <span class="input-group-text"><i class="bi bi-search"></i></span>
+                  <input type="text" class="form-control" id="net-test-name" value="pypi.org" aria-label="Host name to look up" spellcheck="false">
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="net-test"><i class="bi bi-lightning me-1"></i>Test servers</button>
+              </div>
+              <div id="net-test-results" class="mt-2"></div>
+            </div>
+          </fieldset>
+        </div>
+        <div class="card-footer bg-transparent d-flex align-items-center gap-2 flex-wrap">
+          <span class="adm-subtle" id="net-status"></span>
+          <span class="ms-auto d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="net-reset" disabled>Reset</button>
+            <button type="button" class="btn btn-sm btn-primary" id="net-apply" disabled><i class="bi bi-check2 me-1"></i>Apply</button>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-4">
+      <div class="card adm-card mb-4">
+        <div class="card-header"><h5 class="card-title mb-0"><i class="bi bi-file-earmark-text me-2"></i>Current file</h5></div>
+        <div class="card-body">
+          <div class="adm-subtle mb-2 adm-mono" id="net-path"></div>
+          <pre class="net-raw" id="net-raw">Loading…</pre>
+          <div class="adm-subtle" id="net-current-lookup"></div>
+        </div>
+      </div>
+      <div class="card adm-card">
+        <div class="card-header"><h5 class="card-title mb-0"><i class="bi bi-clock-history me-2"></i>Previous versions</h5></div>
+        <div class="card-body p-0">
+          <div class="list-group list-group-flush net-backups" id="net-backups"><div class="adm-empty">No backups yet</div></div>
+        </div>
+        <div class="card-footer bg-transparent adm-subtle small">A copy is saved before every change (last 10).</div>
+      </div>
+    </div>
+  </div>
+</div>

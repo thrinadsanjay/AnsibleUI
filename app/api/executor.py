@@ -71,6 +71,44 @@ def _inventory_kwargs(request) -> Dict[str, Any]:
     return {"inventory_file": request.inventory_file}
 
 
+async def _secret_kwargs(request, merged_vars: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Resolve ``request.secret_refs`` on the server: plain values go into
+    *merged_vars*, keys asked for as files go to the executor as ``secret_files``.
+    The field's type in ui_schema.yml decides what a reference must contain.
+    """
+    refs = request.secret_refs or {}
+    if not refs:
+        return {}
+    if len(refs) > 20:
+        raise HTTPException(status_code=400, detail="Too many secret fields")
+    import inspect
+    if "secret_files" not in inspect.signature(executor.execute).parameters:
+        raise HTTPException(status_code=400, detail="Saved keys and vault passwords are not supported by this executor")
+    from ..core import secret_refs as sr
+    kinds: Dict[str, str] = {}
+    formats: Dict[str, str] = {}
+    try:
+        from . import playbooks as _pb
+        pb = _pb.scanner.get_playbook(request.playbook_name) if _pb.scanner else None
+        for f in (pb.fields if pb else []):
+            if f.field_type in ("public_key", "private_key", "password"):
+                kinds[f.name] = f.field_type
+                if getattr(f, "key_format", None):
+                    formats[f.name] = f.key_format
+    except Exception:
+        pass
+    refs = {k: {**v, **({"as": formats[k]} if k in formats else {})} for k, v in refs.items()}
+    try:
+        values, files, secret = await asyncio.to_thread(sr.resolve, refs, kinds)
+    except sr.SecretRefError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    for k in files:
+        merged_vars.pop(k, None)
+    merged_vars.update(values)
+    return {"secret_files": files, "secret_var_names": secret}
+
+
 def _spawn(coro) -> None:
     task = asyncio.create_task(coro)
     _background_tasks.add(task)
@@ -97,6 +135,11 @@ class ExecuteRequest(BaseModel):
     client_request_id: Optional[str] = Field(
         default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$",
         description="Idempotency key: repeated submissions with the same key return the first execution",
+    )
+    secret_refs: Optional[Dict[str, Dict[str, Any]]] = Field(
+        default=None,
+        description="Key / password fields given as references (saved key, pasted key, vault entry) — "
+                    "resolved on the server, see core/secret_refs.py",
     )
 
 
@@ -227,6 +270,7 @@ async def execute_playbook(
         )
         if _targets_localhost and 'ansible_connection' not in merged_vars:
             merged_vars['ansible_connection'] = 'local'
+        secret_kwargs = await _secret_kwargs(request, merged_vars)
 
         result = await executor.execute(
             playbook_name=request.playbook_name,
@@ -241,6 +285,7 @@ async def execute_playbook(
             skip_tags=request.skip_tags,
             user=user,
             **_inventory_kwargs(request),
+            **secret_kwargs,
         )
 
         # --- Notification logic ---
@@ -333,6 +378,7 @@ async def execute_playbook_async(
     )
     if _targets_localhost and 'ansible_connection' not in merged_vars:
         merged_vars['ansible_connection'] = 'local'
+    secret_kwargs = await _secret_kwargs(request, merged_vars)
 
     _spawn(
         executor.execute(
@@ -349,6 +395,7 @@ async def execute_playbook_async(
             user=user,
             execution_id=execution_id,
             **_inventory_kwargs(request),
+            **secret_kwargs,
         )
     )
 

@@ -50,7 +50,7 @@
         <div class="pb-mode-seg" role="radiogroup" aria-label="{{ mode_field.label or 'Operation Mode' }}">
           {% for opt in mode_field.options %}
           <button type="button" class="pb-mode-btn" role="radio" data-mode="{{ opt }}" aria-checked="false">
-            <i class="bi {{ 'bi-trash3' if opt|lower in ['destroy', 'delete', 'remove', 'absent', 'terminate'] else ('bi-arrow-repeat' if opt|lower in ['update', 'upgrade', 'reconfigure', 'configure', 'restart'] else ('bi-plus-circle' if opt|lower in ['create', 'provision', 'deploy', 'present', 'install'] else 'bi-dot')) }}"></i>{{ opt|replace('_', ' ')|capitalize }}
+            <i class="bi {{ 'bi-trash3' if opt|lower in ['destroy', 'delete', 'remove', 'absent', 'terminate'] else ('bi-arrow-repeat' if opt|lower in ['update', 'upgrade', 'reconfigure', 'configure', 'restart'] else ('bi-plus-circle' if opt|lower in ['create', 'provision', 'deploy', 'present', 'install'] else 'bi-dot')) }}"></i>{{ (mode_field.option_labels or {}).get(opt|string) or (opt|replace('_', ' ')|capitalize) }}
           </button>
           {% endfor %}
         </div>

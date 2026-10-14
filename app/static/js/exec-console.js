@@ -9,7 +9,7 @@
  * - Several executions can be open at once (one tab each); output never mixes
  *   because every session has its own EventSource and output element.
  * - Closing or minimising the window never cancels a run; running executions
- *   stay in the dock and are re-attached after a page refresh.
+ *   stay in the task bubble (task-dock.js) and are re-attached after a page refresh.
  * - Auto-scroll follows new output until the user scrolls up; a
  *   "Jump to latest" button then appears and following resumes at the bottom.
  * - Output is rendered once per animation frame and the DOM is capped at
@@ -35,7 +35,6 @@
     const sessions = new Map();     // id -> session
     let activeId = null;
     let win = null;                 // DOM refs
-    let dock = null;
     let state = 'closed';           // closed | normal | minimized | maximized
     let geometry = null;
     let tickTimer = null;
@@ -174,9 +173,6 @@
         setupResize();
         window.addEventListener('resize', () => { if (state === 'normal') applyGeometry(); else if (state === 'maximized') applyMaximized(); });
 
-        dock = el('div', 'xc-dock');
-        dock.setAttribute('aria-label', 'Background executions');
-        document.body.appendChild(dock);
 
         geometry = storage.get(localStorage, GEOMETRY_KEY, null);
     }
@@ -346,7 +342,7 @@
         state = 'closed';
         renderDock();
         persist();
-        if (stillRunning) toast(`${stillRunning} execution(s) still running in the background. Reopen from the dock.`, 'info');
+        if (stillRunning) toast(`${stillRunning} execution(s) still running in the background — reopen from the bubble at the bottom right.`, 'info');
     }
 
     // ── Sessions ───────────────────────────────────────────────────────────
@@ -704,40 +700,63 @@
         persist();
     }
 
+    /** Minimised / hidden runs live in the shared task bubble (static/js/task-dock.js). */
     function renderDock() {
-        if (!dock) return;
-        dock.textContent = '';
+        if (!window.TaskDock) return;
         const windowVisible = win && !win.root.hidden;
+        const items = [];
         for (const s of sessions.values()) {
             if (windowVisible && !s.hidden) continue;
-            const pill = el('div', 'xc-pill');
-            pill.setAttribute('role', 'button');
-            pill.tabIndex = 0;
-            pill.title = 'Show in console';
-            pill.appendChild(el('span', 'xc-dot')).dataset.status = displayStatus(s.meta);
-            pill.appendChild(el('span', 'xc-pill-label', s.meta?.playbook_name || s.id));
-            s.pillTime = pill.appendChild(el('span', 'xc-pill-time', elapsedText(s)));
-            if (s.finished) {
-                const x = el('button', 'xc-tab-close', '×');
-                x.type = 'button';
-                x.title = 'Dismiss';
-                x.addEventListener('click', ev => { ev.stopPropagation(); removeSession(s.id); });
-                pill.appendChild(x);
-            }
-            const open = () => { s.hidden = false; show(); activate(s.id); };
-            pill.addEventListener('click', open);
-            pill.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } });
-            dock.appendChild(pill);
+            const st = displayStatus(s.meta);
+            items.push({
+                id: s.id,
+                label: s.meta?.playbook_name || s.id,
+                sub: s.finished ? `#${s.id} · ${st} · ${elapsedText(s)}` : `#${s.id} · running ${elapsedText(s)}`,
+                status: st,
+                running: !s.finished,
+            });
         }
+        window.TaskDock.set('exec', {
+            title: 'Playbook executions', icon: 'bi-terminal',
+            visible: items.length > 0, items,
+            open: id => { const s = sessions.get(id); if (!s) return; s.hidden = false; show(); activate(id); },
+            openAll: () => { for (const s of sessions.values()) s.hidden = false; show(); renderTabs(); },
+            dismiss: id => removeSession(id),
+        });
     }
 
     function tick() {
+        let docked = false;
         for (const s of sessions.values()) {
             if (s.finished) continue;
             const t = elapsedText(s);
             if (s.id === activeId && s.elapsedEl) s.elapsedEl.textContent = t;
-            if (s.pillTime) s.pillTime.textContent = t;
+            if (!win || win.root.hidden || s.hidden) docked = true;
         }
+        if (docked) renderDock();              // elapsed time in the bubble list
+    }
+
+    /** Runs this user starts in another tab or page show up here as tabs while the page is open. */
+    async function pollActive() {
+        if (document.hidden) return;
+        try {
+            const r = await fetch('/api/execute/active');
+            if (!r.ok) return;
+            const { executions } = await r.json();
+            const me = window.APP_USER || '';
+            let added = false;
+            for (const meta of executions || []) {
+                if (sessions.has(meta.execution_id) || (me && meta.user !== me)) continue;
+                ensureDom();
+                evictIfNeeded();
+                const s = createSession(meta.execution_id, meta, {});
+                s.hidden = win.root.hidden;      // a visible console shows it as a new tab right away
+                connect(s);
+                if (!activeId) activate(s.id);
+                added = true;
+            }
+            if (added) { renderTabs(); renderDock(); persist(); }
+        } catch (e) { /* offline — try again later */ }
     }
 
     // ── Auto-scroll ────────────────────────────────────────────────────────
@@ -934,6 +953,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         tickTimer = setInterval(tick, 1000);
-        restore();
+        restore().then(() => setInterval(pollActive, 15000));
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) pollActive(); });
     });
 })();

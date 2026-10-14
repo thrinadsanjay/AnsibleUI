@@ -38,10 +38,18 @@ import json, os, subprocess, sys, time
 mode = os.environ.get("FAKE_PB_MODE", "ok")
 record = os.environ.get("FAKE_PB_RECORD")
 if record:
+    secret_files = {{}}
+    try:
+        ev = json.loads(sys.argv[sys.argv.index("--extra-vars") + 1])
+        for k, v in ev.items():
+            if isinstance(v, str) and "ansibleui_secrets_" in v and os.path.isfile(v):
+                secret_files[k] = {{"content": open(v).read(), "mode": oct(os.stat(v).st_mode & 0o777)}}
+    except (ValueError, IndexError):
+        pass
     with open(record, "w") as fh:
         json.dump({{"argv": sys.argv, "roles": os.environ.get("ANSIBLE_ROLES_PATH"),
                    "collections": os.environ.get("ANSIBLE_COLLECTIONS_PATH"),
-                   "oci": os.environ.get("OCI_CONFIG_FILE")}}, fh)
+                   "oci": os.environ.get("OCI_CONFIG_FILE"), "secret_files": secret_files}}, fh)
 print("PLAY [demo] *****", flush=True)
 print("TASK [first] *****", flush=True)
 print("ok: [localhost]", flush=True)

@@ -26,14 +26,57 @@ const SB_TYPES = [
     ['checkbox', 'Toggle', 'bi-toggle-on'],
     ['select', 'Dropdown', 'bi-menu-button-wide'],
     ['vault', 'Vault secret', 'bi-safe2'],
+    ['public_key', 'Public key', 'bi-key-fill'],
+    ['private_key', 'Private key', 'bi-file-earmark-lock'],
 ];
 // Builder-only properties that are never written to the YAML file
-const SB_TRANSIENT = new Set(['status', 'source', 'isManual', 'detected_default', 'value_mode', 'advanced']);
+const SB_TRANSIENT = new Set(['status', 'source', 'isManual', 'detected_default', 'value_mode', 'advanced', 'option_labels', 'option_names']);
 // Properties written explicitly (in this order) by fieldToYaml
 const SB_ORDER = ['name', 'type', 'label', 'description', 'help_text', 'group', 'required', 'placeholder', 'default',
                   'options', 'field_width', 'dependencies', 'accept', 'upload_destination_enabled',
                   'destination_dir', 'protected'];
 const SB_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/* Select options can carry display names: [{value, label}] in the file, kept here as
+   f.options (values) + f.option_labels ({value: label}) + f.option_names (toggle). */
+function normalizeFieldOptions(f) {
+    if (!f || !Array.isArray(f.options)) return f;
+    const values = [], labels = {};
+    for (const o of f.options) {
+        if (o && typeof o === 'object') {
+            if (o.value == null) continue;
+            const v = String(o.value);
+            if (o.label && String(o.label).trim() && String(o.label) !== v) labels[v] = String(o.label).trim();
+            if (!values.includes(v)) values.push(v);
+        } else if (o != null && !values.includes(String(o))) values.push(String(o));
+    }
+    f.options = values;
+    f.option_labels = { ...(f.option_labels || {}), ...labels };
+    if (Object.keys(labels).length) f.option_names = true;
+    return f;
+}
+const optLabel = (f, o) => (f && f.option_names && f.option_labels && f.option_labels[String(o)]) || String(o);
+
+/** "Name = value", "Name<TAB>value", "Name | value", "Name, value" (any mix, e.g. "Name<TAB>=<TAB>value") or just "value" per line. */
+function parseOptionLines(text) {
+    const out = [];
+    const STRONG = /\s*(?:=|\||\t)[\s=|]*/;                  // first "=", "|" or tab run (with whitespace around it)
+    const COMMA = /\s*,\s*/;                                // only when there is no stronger separator
+    const clean = v => v.replace(/^[\s=|,]+|[\s=|,]+$/g, '');
+    for (const raw of String(text || '').split(/\r?\n/)) {
+        const line = clean(raw);
+        if (!line || line.startsWith('#')) continue;
+        const m = STRONG.exec(line) || COMMA.exec(line);
+        if (!m || m.index === 0) { out.push({ value: line, label: '' }); continue; }
+        let label = clean(line.slice(0, m.index));
+        let value = clean(line.slice(m.index + m[0].length));
+        if (!value) { out.push({ value: label, label: '' }); continue; }
+        // an OCI / AWS style ID on the left means the order is "value = name"
+        if (/^(ocid1\.|ami-|arn:|\/subscriptions\/)/.test(label) && !/^(ocid1\.|ami-|arn:)/.test(value)) [label, value] = [value, label];
+        out.push({ value, label });
+    }
+    return out;
+}
 
 // ── Uploads configuration (unchanged behaviour) ──────────────────────────────
 
@@ -155,7 +198,7 @@ async function showSchemaBuilder() {
             }
             syncUploadsInputs();
             if (result.fields && result.fields.length) {
-                schemaData = result.fields;
+                schemaData = result.fields.map(normalizeFieldOptions);
                 setSchemaStats('Loaded from saved schema');
             }
         }
@@ -181,7 +224,7 @@ async function generateSchema() {
         if (!response.ok) throw new Error((await response.json()).detail || 'Failed to generate schema');
         const result = await response.json();
         const selectedName = schemaData[sbSelected]?.name;
-        schemaData = result.schema;
+        schemaData = (result.schema || []).map(normalizeFieldOptions);
         schemaUploadsEnabled = !!result.uploads_enabled;
         schemaUploadsDestinationDir = result.uploads_destination_dir || '';
         schemaUploadsAllowedTags = normalizeTagList(result.uploads_allowed_tags || []);
@@ -352,7 +395,7 @@ function ruleValueInput(ruleIndex, rule) {
     }
     if (src && src.type === 'select' && (src.options || []).length) {
         return `<select class="form-select form-select-sm" data-rule="${ruleIndex}" data-rule-key="value">
-            ${src.options.map(o => `<option value="${escapeHtml(o)}" ${String(o) === String(v) ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>`;
+            ${src.options.map(o => `<option value="${escapeHtml(o)}" ${String(o) === String(v) ? 'selected' : ''}>${escapeHtml(optLabel(src, o))}</option>`).join('')}</select>`;
     }
     return `<input type="text" class="form-control form-control-sm" data-rule="${ruleIndex}" data-rule-key="value"
                    value="${escapeHtml(v == null ? '' : v)}" placeholder="value">`;
@@ -383,19 +426,57 @@ function renderFieldEditor() {
             <label class="form-check-label" for="sb-f-default-bool">On by default</label></div>`;
     } else if (t === 'select') {
         const opts = f.options || [];
+        const named = !!f.option_names;
+        const labels = f.option_labels || {};
+        const list = named
+            ? (opts.length ? `<div class="sb-optnames">${opts.map((o, oi) => `
+                <div class="sb-optname-row">
+                  <input type="text" class="form-control form-control-sm" data-opt-label="${oi}" value="${escapeHtml(labels[o] || '')}"
+                         placeholder="Display name" aria-label="Display name for ${escapeHtml(o)}" ${dis}>
+                  <code class="sb-optname-value" title="${escapeHtml(o)}">${escapeHtml(o)}</code>
+                  ${locked ? '' : `<button type="button" class="sb-chip-x" data-remove-option="${oi}" aria-label="Remove ${escapeHtml(o)}">×</button>`}
+                </div>`).join('')}</div>` : '<span class="text-muted small">No options yet</span>')
+            : `<div class="sb-chips">${opts.map((o, oi) => `<span class="sb-chip" title="${escapeHtml(o)}">${escapeHtml(o)}${locked ? '' :
+                `<button type="button" class="sb-chip-x" data-remove-option="${oi}" aria-label="Remove ${escapeHtml(o)}">×</button>`}</span>`).join('')
+                || '<span class="text-muted small">No options yet</span>'}</div>`;
         valueSection = `
-          <label class="form-label">Options</label>
-          <div class="sb-chips">${opts.map((o, oi) => `<span class="sb-chip">${escapeHtml(o)}${locked ? '' :
-              `<button type="button" class="sb-chip-x" data-remove-option="${oi}" aria-label="Remove ${escapeHtml(o)}">×</button>`}</span>`).join('')
-              || '<span class="text-muted small">No options yet</span>'}</div>
+          <div class="sb-opt-head">
+            <label class="form-label mb-0">Options</label>
+            <label class="sb-mini-switch" title="Show a friendly name in the run form; the value is still what the playbook receives">
+              <input class="form-check-input" type="checkbox" id="sb-f-optnames" ${named ? 'checked' : ''} ${dis}>
+              <span>Display names</span>
+            </label>
+          </div>
+          ${named ? '<div class="form-text mt-0 mb-2">Users pick the display name; the playbook gets the value on the right.</div>' : ''}
+          ${list}
           ${locked ? '' : `<div class="input-group input-group-sm mt-2">
-              <input type="text" class="form-control" id="sb-new-option" placeholder="Add an option and press Enter">
-              <button class="btn btn-outline-secondary" type="button" id="sb-add-option">Add</button></div>`}
-          <label class="form-label mt-3" for="sb-f-default">Default</label>
+              ${named ? '<input type="text" class="form-control" id="sb-new-option-label" placeholder="Display name" aria-label="Display name">' : ''}
+              <input type="text" class="form-control${named ? ' sb-mono' : ''}" id="sb-new-option" placeholder="${named ? 'Value (e.g. ocid1.image…)' : 'Add an option and press Enter'}" aria-label="Option value">
+              <button class="btn btn-outline-secondary" type="button" id="sb-add-option">Add</button></div>
+            <div><button type="button" class="btn btn-link btn-sm px-0 mt-1" id="sb-paste-toggle"><i class="bi bi-clipboard-plus me-1"></i>Paste a list…</button></div>
+            <div class="sb-paste" id="sb-paste" hidden>
+              <textarea class="form-control form-control-sm sb-mono" id="sb-paste-text" rows="5" spellcheck="false"
+                placeholder="One per line:\nOracle Linux 9.8 = ocid1.image.oc1...\nUbuntu 24.04 = ocid1.image.oc1...\n(or just a value per line)"></textarea>
+              <div class="d-flex align-items-center gap-2 mt-2">
+                <span class="form-text m-0">Separators: <code>=</code>, tab, <code>|</code> or <code>,</code>. Existing values get their names updated.</div>
+                <button type="button" class="btn btn-sm btn-primary ms-auto" id="sb-paste-add">Add options</button>
+              </div>
+            </div>`}
+          <label class="form-label d-block mt-3" for="sb-f-default">Default</label>
           <select class="form-select form-select-sm" id="sb-f-default" ${dis}>
             <option value="">— none —</option>
-            ${opts.map(o => `<option value="${escapeHtml(o)}" ${String(o) === String(f.default ?? '') ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
+            ${opts.map(o => `<option value="${escapeHtml(o)}" ${String(o) === String(f.default ?? '') ? 'selected' : ''}>${escapeHtml(optLabel(f, o))}</option>`).join('')}
           </select>`;
+    } else if (t === 'public_key' || t === 'private_key') {
+        const fmt = f.key_format || (t === 'private_key' ? 'path' : 'content');
+        valueSection = `<div class="text-muted small mb-2">At run time the user picks a key saved in Settings → Credentials &amp; Files, uploads a file or pastes it.
+              ${t === 'private_key' ? 'Private keys never reach the browser and are deleted after the run.' : ''}</div>
+          <label class="form-label" for="sb-f-keyfmt">The playbook receives</label>
+          <select class="form-select form-select-sm" id="sb-f-keyfmt" ${dis}>
+            <option value="content" ${fmt === 'content' ? 'selected' : ''}>The key text</option>
+            <option value="path" ${fmt === 'path' ? 'selected' : ''}>A path to a temporary key file (0600)</option>
+          </select>
+          <div class="form-text">${t === 'private_key' ? 'Use a path for <code>ansible_ssh_private_key_file</code>-style variables.' : 'Use the key text for authorized_keys / cloud-init style variables.'}</div>`;
     } else if (t === 'vault') {
         valueSection = '<div class="text-muted small">The user picks a vault and secret key when running the playbook.</div>';
     } else {
@@ -407,7 +488,7 @@ function renderFieldEditor() {
                 ? `<textarea class="form-control form-control-sm sb-mono" id="sb-f-default" rows="3" ${dis}>${escapeHtml(f.default ?? '')}</textarea>`
                 : `<input type="${secret ? 'password' : (t === 'number' ? 'number' : 'text')}" class="form-control form-control-sm" id="sb-f-default"
                           value="${escapeHtml(f.default ?? '')}" autocomplete="new-password" ${dis}>`}
-            ${secret ? '<div class="form-text">Stored in the schema file in plain text — prefer leaving secrets empty.</div>' : ''}
+            ${secret ? '<div class="form-text">Stored in the schema file in plain text — prefer leaving it empty; users can type it or pick a vault secret when running.</div>' : ''}
           </div>
           <div class="col-md-6">
             <label class="form-label" for="sb-f-placeholder">Placeholder</label>
@@ -428,7 +509,7 @@ function renderFieldEditor() {
           <div class="sb-mode-chips" role="group" aria-label="Operation modes">
             ${mode.options.map(o => `<label class="sb-mode-chip">
                 <input type="checkbox" data-mode-opt="${escapeHtml(o)}" ${activeModes.includes(String(o)) ? 'checked' : ''} ${dis}>
-                <span>${escapeHtml(o)}</span></label>`).join('')}
+                <span title="${escapeHtml(o)}">${escapeHtml(optLabel(mode, o))}</span></label>`).join('')}
           </div>
           <div class="form-text">${modeRi < 0 ? 'Visible in every mode.' : 'Hidden in the other modes.'}</div>
         </div>` : '';
@@ -562,6 +643,7 @@ function updateFieldType(index, newType) {
     const oldType = f.type;
     f.type = newType;
     if (oldType === 'select' && newType !== 'select') delete f.options;
+    if (!['public_key', 'private_key'].includes(newType)) delete f.key_format;
     if (newType === 'select' && !f.options) f.options = [];
     if (newType === 'checkbox') { f.default = f.default === true || f.default === 'true'; delete f.required; delete f.placeholder; }
     else if (oldType === 'checkbox') delete f.default;
@@ -599,6 +681,13 @@ function bindSchemaBuilder() {
         else if (id === 'sb-f-description') updateField(sbSelected, 'description', ev.target.value);
         else if (id === 'sb-f-placeholder') updateField(sbSelected, 'placeholder', ev.target.value);
         else if (id === 'sb-f-default' && ev.target.tagName !== 'SELECT') updateField(sbSelected, 'default', ev.target.value);
+        else if (ev.target.dataset.optLabel !== undefined) {
+            const v = f.options[Number(ev.target.dataset.optLabel)];
+            f.option_labels = f.option_labels || {};
+            const label = ev.target.value.trim();
+            if (label && label !== v) f.option_labels[v] = label; else delete f.option_labels[v];
+            markDirty();
+        }
         else if (id === 'sb-f-name') {
             const v = ev.target.value.trim();
             ev.target.classList.toggle('is-invalid', !SB_NAME_RE.test(v));
@@ -625,8 +714,19 @@ function bindSchemaBuilder() {
         if (id === 'sb-f-type') updateFieldType(sbSelected, ev.target.value);
         else if (id === 'sb-f-default' && ev.target.tagName === 'SELECT') updateField(sbSelected, 'default', ev.target.value);
         else if (id === 'sb-f-default-bool') { f.default = ev.target.checked; markDirty(); }
+        else if (id === 'sb-f-keyfmt') {
+            const dflt = f.type === 'private_key' ? 'path' : 'content';
+            if (ev.target.value === dflt) delete f.key_format; else f.key_format = ev.target.value;
+            markDirty();
+        }
         else if (id === 'sb-f-required') { f.required = ev.target.checked; markDirty(); renderFieldList(); }
         else if (id === 'sb-f-advanced') { f.advanced = ev.target.checked; markDirty(); renderSchemaBuilder(); }
+        else if (id === 'sb-f-optnames') {
+            f.option_names = ev.target.checked;
+            if (f.option_names) f.option_labels = f.option_labels || {};
+            markDirty(); renderFieldEditor();
+            if (f.option_names) document.querySelector('#sb-editor [data-opt-label]')?.focus();
+        }
         else if (ev.target.dataset.modeOpt !== undefined) {
             const mode = sbModeField();
             if (!mode) return;
@@ -659,9 +759,12 @@ function bindSchemaBuilder() {
         const w = ev.target.closest('[data-width]');
         if (w) { f.field_width = w.dataset.width; markDirty(); renderFieldEditor(); return; }
         if (ev.target.closest('#sb-add-option')) return addOptionFromInput();
+        if (ev.target.closest('#sb-paste-toggle')) { const p = document.getElementById('sb-paste'); p.hidden = !p.hidden; if (!p.hidden) document.getElementById('sb-paste-text').focus(); return; }
+        if (ev.target.closest('#sb-paste-add')) return addOptionsFromPaste();
         const ro = ev.target.closest('[data-remove-option]');
         if (ro) {
             const removedOpt = f.options.splice(Number(ro.dataset.removeOption), 1)[0];
+            if (f.option_labels) delete f.option_labels[removedOpt];
             if (String(f.default) === String(removedOpt)) delete f.default;
             markDirty(); renderFieldEditor(); return;
         }
@@ -688,7 +791,7 @@ function bindSchemaBuilder() {
         }
     });
     editor.addEventListener('keydown', ev => {
-        if (ev.target.id === 'sb-new-option' && ev.key === 'Enter') { ev.preventDefault(); addOptionFromInput(); }
+        if ((ev.target.id === 'sb-new-option' || ev.target.id === 'sb-new-option-label') && ev.key === 'Enter') { ev.preventDefault(); addOptionFromInput(); }
     });
 
     // closing with unsaved changes asks first
@@ -701,13 +804,32 @@ function addOptionFromInput() {
     const f = schemaData[sbSelected];
     const input = document.getElementById('sb-new-option');
     const value = (input?.value || '').trim();
+    const label = (document.getElementById('sb-new-option-label')?.value || '').trim();
     if (!f || !value) return;
     f.options = f.options || [];
     if (f.options.includes(value)) { showToast('That option already exists', 'warning'); return; }
     f.options.push(value);
+    if (label && label !== value) { f.option_labels = f.option_labels || {}; f.option_labels[value] = label; }
     markDirty();
     renderFieldEditor();
-    document.getElementById('sb-new-option')?.focus();
+    document.getElementById(f.option_names ? 'sb-new-option-label' : 'sb-new-option')?.focus();
+}
+
+function addOptionsFromPaste() {
+    const f = schemaData[sbSelected];
+    const items = parseOptionLines(document.getElementById('sb-paste-text')?.value);
+    if (!f || !items.length) { showToast('Nothing to add', 'warning'); return; }
+    f.options = f.options || [];
+    f.option_labels = f.option_labels || {};
+    let added = 0, named = 0;
+    for (const { value, label } of items) {
+        if (!f.options.includes(value)) { f.options.push(value); added += 1; }
+        if (label && label !== value) { f.option_labels[value] = label; named += 1; }
+    }
+    if (named) f.option_names = true;
+    markDirty();
+    renderFieldEditor();
+    showToast(`${added} option${added === 1 ? '' : 's'} added${named ? `, ${named} with display names` : ''}`, 'success');
 }
 
 // ── Save ─────────────────────────────────────────────────────────────────────
@@ -722,6 +844,8 @@ async function saveSchema() {
             if (!field.name || !SB_NAME_RE.test(field.name)) throw new Error(`Invalid variable name: "${field.name || ''}"`);
             if (names.has(field.name)) throw new Error(`Duplicate variable name: ${field.name}`);
             names.add(field.name);
+            const badOpt = field.type === 'select' ? (field.options || []).find(o => /[\t\r\n]|^[\s=|,]|[\s=|,]$/.test(String(o))) : undefined;
+            if (badOpt !== undefined) throw new Error(`"${field.label || field.name}" has an option value with stray separators or tabs: ${JSON.stringify(String(badOpt).slice(0, 60))}. Remove it and add it again.`);
             if (field.type === 'select' && !(field.options || []).length) {
                 throw new Error(`Dropdown "${field.label || field.name}" needs at least one option`);
             }
@@ -784,6 +908,10 @@ function cleanField(field) {
     if (out.required !== true) delete out.required;
     if (out.field_width === 'medium') delete out.field_width;       // medium is the default
     if (out.type !== 'select') delete out.options;
+    else if (field.option_names && out.options) {
+        const labels = field.option_labels || {};
+        out.options = out.options.map(v => (labels[v] ? { value: v, label: labels[v] } : { value: v }));
+    }
     return out;
 }
 

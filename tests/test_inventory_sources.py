@@ -145,3 +145,34 @@ def test_parsed_yaml_host_details(tmp_path):
                  "        db1: {ansible_host: 10.1.0.5, ansible_become_password: X}\n")
     h = inv.parsed(f)["hosts"][0]
     assert h == {"name": "db1", "address": "10.1.0.5", "user": "ops", "connection": "ssh", "groups": ["db"]}
+
+
+def test_select_option_display_names(tmp_path):
+    from app.core.playbook_scanner import _options
+    values, labels = _options(["a", {"value": "ocid1.image.x", "label": "Oracle Linux 9"}, {"value": "b"},
+                               {"label": "no value"}, None, "a", {"value": 5, "label": "5"}])
+    assert values == ["a", "ocid1.image.x", "b", "5"]
+    assert labels == {"ocid1.image.x": "Oracle Linux 9"}          # label equal to value is dropped
+    scanner = PlaybookScanner.__new__(PlaybookScanner)
+    pb = Playbook(name="img", path=tmp_path)
+    scanner._apply_schema(pb, {"fields": [{"name": "image", "type": "select",
+                                           "options": [{"value": "ocid1.image.a", "label": "OL9"}, "ocid1.image.b"]}]})
+    f = pb.fields[0]
+    assert f.options == ["ocid1.image.a", "ocid1.image.b"] and f.option_label("ocid1.image.a") == "OL9"
+    assert f.option_label("ocid1.image.b") == "ocid1.image.b"
+    assert f.to_dict()["option_labels"] == {"ocid1.image.a": "OL9"}
+
+
+def test_scanner_rereads_schema_changed_on_disk(tmp_path):
+    pb = tmp_path / "pbs" / "img"
+    pb.mkdir(parents=True)
+    (pb / "main.yml").write_text("- hosts: localhost\n  tasks: []\n")
+    schema = pb / "ui_schema.yml"
+    schema.write_text('fields:\n  - name: image\n    type: select\n    options:\n      - {value: "=\\tocid1.image.bad", label: OL9}\n')
+    scanner = PlaybookScanner(tmp_path / "pbs")
+    assert scanner.get_playbook("img").fields[0].options == ["=\tocid1.image.bad"]
+    schema.write_text('fields:\n  - name: image\n    type: select\n    options:\n      - {value: "ocid1.image.good", label: OL9}\n')
+    import os
+    os.utime(schema, ns=(os.stat(schema).st_atime_ns, os.stat(schema).st_mtime_ns + 1_000_000))
+    f = scanner.get_playbook("img").fields[0]
+    assert f.options == ["ocid1.image.good"] and f.option_label("ocid1.image.good") == "OL9"

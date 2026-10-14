@@ -6,6 +6,7 @@ This page covers the admin-only tabs under **Settings**, plus the related securi
 - [Roles & Collections](#roles--collections)
 - [Credentials & Files](#credentials--files)
 - [Operation log and jobs](#operation-log-and-jobs)
+- [Network & DNS](#network--dns)
 - [Playbook runs: inventory and Operation Mode](#playbook-runs-inventory-and-operation-mode)
 - [Security model](#security-model)
 - [Deployment notes (Docker / LXC)](#deployment-notes-docker--lxc)
@@ -59,6 +60,10 @@ Rules enforced on the server:
 - Allowed permissions are `0600`, `0400`, `0640` and `0644` for files, and `0700`, `0750` and `0755` for folders. New files default to `0600`.
 - Private-key contents are never returned in a listing. Viewing or downloading a private key needs an extra confirmation. Deleting a file requires typing its name.
 
+### Using saved keys in playbooks
+
+Keys stored here (in the `app`, `ssh` and `oci` roots, up to 3 folders deep) appear in the **Saved** list of `public_key` / `private_key` fields on the playbook page. Users who can run playbooks see their names and fingerprints, but cannot read private keys. At run time the server reads the file and either passes its text or writes it to a 0600 temporary file for the run.
+
 ### OCI setup wizard
 
 The wizard writes `~/.oci/config` (or a config in the secret store) from:
@@ -67,6 +72,31 @@ The wizard writes `~/.oci/config` (or a config in the secret store) from:
 - an uploaded or existing API key.
 
 It works out the key fingerprint for you. **Validate** checks the config without printing the key. You can also save the config path that playbooks should use: the OCI playbook config (`GET/PUT /api/admin/credentials/oci/playbook-config`) sets `OCI_CONFIG_FILE` for runs.
+
+## Network & DNS
+
+**Settings → Network & DNS** edits the DNS resolver of the container the app runs in (`/etc/resolv.conf`). New playbook runs, pip installs and Galaxy downloads use it.
+
+- **DNS servers:** up to 3, IPv4 or IPv6, asked in order. There are presets for Cloudflare, Google and Quad9.
+- **Search domains:** up to 6. They are appended to short names (`web01` → `web01.example.com`).
+- **Options:** rotate, EDNS0, single-request-reopen, TCP, timeout, attempts and ndots. Options the UI can't set but the server allows (`trust-ad`, `no-aaaa`, …) are kept. Any other option already in the file is removed on the next apply; the page says so before you apply.
+- **Test before applying:** *Test servers* asks each server directly and shows its answer and time, next to the current system resolver.
+- **Applying:** the new servers are tested first. If none of them resolves the test name, applying needs a typed confirmation, so a typo can't silently break DNS for every run.
+- **Backups:** the previous file is backed up (`$DB_DIR/backups/resolv`, last 10), and *Previous versions* restores one. Every change is written to the audit log.
+
+How long a change lasts depends on where the app runs; the banner at the top of the tab says which applies:
+
+| Where | What happens to the change |
+|------|-----------------------------|
+| Proxmox LXC | Proxmox rewrites the file from the CT's DNS settings (`pct set <id> --nameserver …`) on every start. Tick **Keep after container restart** to create `/etc/.pve-ignore.resolv.conf`, which stops that. Otherwise, change DNS in the CT's Proxmox settings. |
+| Docker | Docker manages the file. Changes last until the container is recreated; set `dns:` in `docker-compose.yml` to make them permanent. |
+| systemd-resolved | The file is a symlink to the resolved stub and is not edited here; use `resolvectl` / `resolved.conf`. |
+| Host / VM | Changes are permanent. |
+
+Security:
+- Only the resolver file is written; its path is fixed and can't be changed through the API.
+- Input is limited to IP addresses, domain names and an allow-list of options, so nothing else can be injected into the file.
+- The API is admin only: `GET/PUT /api/admin/network/dns`, `POST /api/admin/network/dns/test`, `POST /api/admin/network/dns/restore`.
 
 ## Operation log and jobs
 

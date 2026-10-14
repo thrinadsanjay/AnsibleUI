@@ -13,7 +13,7 @@ import shlex
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Set
 from dataclasses import dataclass, field
 from enum import Enum
 from .logging_utils import (
@@ -21,7 +21,7 @@ from .logging_utils import (
     get_execution_log_path, get_execution_files_dir,
     write_status_entry, parse_play_recap, LOG_DIR,
 )
-from .redaction import make_output_scrubber, redact_command, redact_vars, redact_text
+from .redaction import REDACTED, make_output_scrubber, redact_command, redact_vars, redact_text
 from .streaming import LineBuffer, STDOUT, STDERR, SYSTEM
 from . import ansible_env
 
@@ -30,6 +30,14 @@ CANCEL_GRACE_SECONDS = 10
 # Finished executions whose live buffers stay in memory for late viewers
 MAX_FINISHED_STREAMS = 30
 ACTIVE_REGISTRY_PATH = os.path.join(LOG_DIR, 'active_executions.json')
+
+
+def _scrub_values(text: str, values: List[str]) -> str:
+    """Mask *values* (also in their JSON-escaped form, as they appear in --extra-vars)."""
+    for v in sorted({str(x) for x in values if x and len(str(x)) >= 4}, key=len, reverse=True):
+        for form in (v, json.dumps(v)[1:-1]):
+            text = text.replace(form, REDACTED)
+    return text
 
 
 class ExecutionStatus(str, Enum):
@@ -328,9 +336,17 @@ class PlaybookExecutor:
         skip_tags: Optional[List[str]] = None,
         execution_id: Optional[str] = None,
         inventory_file: Optional[str] = None,
+        secret_files: Optional[Dict[str, str]] = None,
+        secret_var_names: Optional[Set[str]] = None,
     ) -> ExecutionResult:
         """
         Execute an Ansible playbook asynchronously.
+
+        ``secret_files`` (variable → content) are written to 0600 files in a
+        private temp directory for the run; the variable receives the file path
+        and the directory is removed afterwards. ``secret_var_names`` are always
+        masked in history, status logs and output, whatever their names
+        (see core/secret_refs.py).
 
         ``inventory_file`` (relative path) picks one of the inventory files
         discovered for the chosen source (playbook directory, or the master
@@ -354,6 +370,17 @@ class PlaybookExecutor:
             ExecutionResult with execution details
         """
         execution_id = execution_id or str(uuid.uuid4())[:8]
+        secret_files = dict(secret_files or {})
+        secret_var_names = set(secret_var_names or ()) - set(secret_files)
+
+        def _masked(ev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+            """extra_vars for history / logs: resolved secrets masked whatever their names."""
+            ev = dict(ev or {})
+            for name in secret_var_names:
+                if ev.get(name) not in (None, ""):
+                    ev[name] = REDACTED
+            return redact_vars(ev)
+
         exec_start    = datetime.now()
         exec_log_path = _unique_log_path(get_execution_log_path(playbook_name, exec_start), execution_id)
         stream        = self._open_stream(execution_id)
@@ -382,7 +409,7 @@ class PlaybookExecutor:
                 stderr=early_error,
                 return_code=-1,
                 hosts=hosts or [],
-                extra_vars=extra_vars or {},
+                extra_vars={**(extra_vars or {}), **{n: REDACTED for n in secret_var_names if (extra_vars or {}).get(n) not in (None, '')}},
                 user=user,
                 log_file=exec_log_path,
             )
@@ -401,7 +428,7 @@ class PlaybookExecutor:
                 "return_code":  result.return_code,
                 "duration":     0,
                 "hosts":        hosts or [],
-                "extra_vars":   redact_vars(extra_vars or {}),
+                "extra_vars":   _masked(extra_vars),
                 "recap":        {},
                 "log_file":     exec_log_path,
             })
@@ -440,6 +467,25 @@ class PlaybookExecutor:
             os.chmod(_ssh_key_tmp, _stat.S_IRUSR | _stat.S_IWUSR)   # 0600
             app_logger.info("SSH private key written to temp file for execution %s", execution_id)
 
+        # ── Key / secret files requested by the run form (core/secret_refs.py) ──
+        _secret_dir: Optional[str] = None
+        _resolved_secrets: List[str] = [str((extra_vars or {}).get(n)) for n in secret_var_names
+                                        if (extra_vars or {}).get(n) not in (None, "")]
+        if secret_files:
+            import tempfile
+            _secret_dir = tempfile.mkdtemp(prefix="ansibleui_secrets_")        # 0700
+            extra_vars = dict(extra_vars or {})
+            for var, content in secret_files.items():
+                fpath = os.path.join(_secret_dir, var)
+                fd = os.open(fpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                try:
+                    os.write(fd, content.encode("utf-8"))
+                finally:
+                    os.close(fd)
+                extra_vars[var] = fpath
+                if "PRIVATE KEY" in content or var in (secret_var_names | set(secret_files)):
+                    _resolved_secrets.append(content)
+
         # ── Build command ─────────────────────────────────────────────────────
         cmd = self._build_command(
             playbook_path=playbook_path,
@@ -461,7 +507,7 @@ class PlaybookExecutor:
             status=ExecutionStatus.RUNNING,
             started_at=exec_start,
             hosts=hosts or ([group] if group else []),
-            extra_vars=extra_vars or {},
+            extra_vars={**(extra_vars or {}), **{n: REDACTED for n in secret_var_names if (extra_vars or {}).get(n) not in (None, '')}},
             # Store run params for replay
             playbook_file=playbook_file,
             check_mode=check_mode,
@@ -484,14 +530,14 @@ class PlaybookExecutor:
         header_msg = (
             f"[{exec_start.isoformat()}] START  playbook={playbook_name}"
             f"  user={user}  id={execution_id}\n"
-            f"Command: {' '.join(redact_command(cmd))}\n"
+            f"Command: {_scrub_values(' '.join(redact_command(cmd)), _resolved_secrets)}\n"
             f"{'=' * 72}\n"
         )
         app_logger.info(
             f"Executing playbook: {playbook_name} by user: {user} | id: {execution_id}"
         )
 
-        scrub = make_output_scrubber(extra_vars)
+        scrub = make_output_scrubber({**(extra_vars or {}), "__resolved_secrets": _resolved_secrets})
         process = None
         try:
             with open(exec_log_path, 'w', encoding='utf-8') as lf:
@@ -590,6 +636,10 @@ class PlaybookExecutor:
             if execution_id in self._running_processes:
                 del self._running_processes[execution_id]
 
+            # ── Clean up secret temp files ────────────────────────────────────
+            if _secret_dir:
+                shutil.rmtree(_secret_dir, ignore_errors=True)
+
             # ── Clean up SSH temp key file ────────────────────────────────────
             if _ssh_key_tmp:
                 try:
@@ -633,7 +683,7 @@ class PlaybookExecutor:
                 "return_code":  result.return_code,
                 "duration":     round(duration, 2),
                 "hosts":        result.hosts,
-                "extra_vars":   redact_vars(extra_vars or {}),
+                "extra_vars":   _masked(extra_vars),
                 "tags":         tags or [],
                 "skip_tags":    skip_tags or [],
                 "recap":        recap,

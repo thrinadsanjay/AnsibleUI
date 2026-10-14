@@ -1164,8 +1164,11 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
                              useMasterInventory = false, tags = null, skipTags = null) {
     if (isExecuting) { showToast('This playbook is already being submitted', 'warning'); return; }
     isExecuting = true;
+    // key / password references from SecretFields.collect() (resolved on the server)
+    const secretRefs = window.__runSecretRefs || null;
+    window.__runSecretRefs = null;
     _lastRunParams = { playbookName, playbookFile, targets, variables,
-                       checkMode, verbose, useMasterInventory, tags, skipTags };
+                       checkMode, verbose, useMasterInventory, tags, skipTags, secretRefs };
     // One key per click: a double submit (or a retried request) maps to the same execution
     const clientRequestId = (window.crypto && crypto.randomUUID)
         ? crypto.randomUUID().replace(/-/g, '')
@@ -1188,6 +1191,7 @@ async function runExecution(playbookName, playbookFile, targets, variables, chec
                 tags: tags && tags.length ? tags : null,
                 skip_tags: skipTags && skipTags.length ? skipTags : null,
                 inventory_file: window.RunSettings?.inventory().file || null,
+                secret_refs: secretRefs,
                 client_request_id: clientRequestId,
             }),
         });
@@ -1306,6 +1310,7 @@ function rerunPlaybook() {
         return;
     }
     const p = _lastRunParams;
+    window.__runSecretRefs = p.secretRefs || null;
     runExecution(
         p.playbookName, p.playbookFile, p.targets, p.variables,
         p.checkMode, p.verbose, p.useMasterInventory, p.tags, p.skipTags
@@ -1475,7 +1480,14 @@ async function submitSchedule() {
 
     // Collect current form state
     const targets       = getTargetSelection();
-    const variables     = getFormVariables();
+    let   variables     = getFormVariables();
+    let   secretRefs    = null;
+    if (window.SecretFields) {
+        const collected = await SecretFields.collect(variables, { schedule: true });
+        if (!collected) return;
+        variables = collected.variables;
+        secretRefs = collected.refs;
+    }
     const checkMode     = document.getElementById('check-mode')?.checked || false;
     const verbose       = parseInt(document.getElementById('verbose')?.value || '0');
     const useMasterInv  = document.getElementById('use-master-inventory')?.checked || false;
@@ -1496,6 +1508,7 @@ async function submitSchedule() {
         verbose,
         use_master_inventory: useMasterInv,
         inventory_file:       window.RunSettings?.inventory().file || null,
+        secret_refs:          secretRefs,
     };
 
     if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…'; }
@@ -1868,6 +1881,14 @@ async function executePlaybook(event) {
     try {
         const targets  = getTargetSelection();
         let   variables = getFormVariables();
+        // key / password fields become references the server resolves (static/js/secret-fields.js)
+        let   secretRefs = null;
+        if (window.SecretFields) {
+            const collected = await SecretFields.collect(variables);
+            if (!collected) return;
+            variables = collected.variables;
+            secretRefs = collected.refs;
+        }
         const checkMode = document.getElementById('check-mode')?.checked || false;
         const verbose   = parseInt(document.getElementById('verbose')?.value || '0');
         const useMasterInventory = document.getElementById('use-master-inventory')?.checked || false;
@@ -1916,6 +1937,7 @@ async function executePlaybook(event) {
             variables = {...variables, ...sshCreds};
         }
 
+        window.__runSecretRefs = secretRefs;
         await runExecution(PLAYBOOK_NAME, PLAYBOOK_MAIN_FILE, targets, variables,
                            checkMode, verbose, useMasterInventory, tags, skipTags);
     } catch (err) {

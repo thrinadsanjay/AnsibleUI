@@ -6,7 +6,7 @@
  *   OpLog.setStatus(kind, status, label)   called by AdminUI.JobLog
  *
  * The window opens automatically when an operation starts. Minimising (or
- * closing while an operation runs) leaves a pill at the bottom of the page.
+ * closing while an operation runs) leaves it in the task bubble (task-dock.js).
  * Position, size and open/minimised state survive page reloads.
  */
 (function () {
@@ -21,7 +21,7 @@
         galaxy: () => window.SettingsGalaxy && window.SettingsGalaxy.init(),
     };
 
-    let win = null, dock = null;
+    let win = null;
     let pane = 'pip';
     let state = 'closed';                 // closed | normal | minimized
     let geometry = null;
@@ -130,7 +130,7 @@
         renderDock();
         persist();
         if (Object.values(status).some(s => s && ACTIVE.has(s.st))) {
-            window.showToast && window.showToast('The operation keeps running — reopen the log from the pill below.', 'info');
+            window.showToast && window.showToast('The operation keeps running — reopen the log from the bubble at the bottom right.', 'info');
         }
     }
 
@@ -151,34 +151,27 @@
             s && s.label ? `${LABELS[pane]} · ${s.label}` : 'pip and ansible-galaxy operations';
     }
 
+    /** Minimised operation log → the shared task bubble (static/js/task-dock.js). */
     function renderDock() {
-        dock.textContent = '';
-        const running = Object.keys(status).find(k => status[k] && ACTIVE.has(status[k].st));
-        if (!(state === 'minimized' || (state === 'closed' && running))) return;
-        const kind = running || pane;
-        const s = status[kind];
-        const pill = document.createElement('div');
-        pill.className = 'xc-pill';
-        pill.setAttribute('role', 'button');
-        pill.tabIndex = 0;
-        pill.title = 'Show the operation log';
-        const dot = document.createElement('span');
-        dot.className = 'xc-dot';
-        dot.dataset.status = s ? dotStatus(s.st) : '';
-        const label = document.createElement('span');
-        label.className = 'xc-pill-label';
-        label.textContent = s && ACTIVE.has(s.st) ? `Operation log · ${s.label}` : 'Operation log';
-        pill.append(dot, label);
-        const open = () => show(kind);
-        pill.addEventListener('click', open);
-        pill.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
-        dock.appendChild(pill);
+        if (!window.TaskDock) return;
+        const running = Object.keys(status).filter(k => status[k] && ACTIVE.has(status[k].st));
+        const visible = state === 'minimized' || (state === 'closed' && running.length > 0);
+        const kinds = running.length ? running : [pane];
+        const items = kinds.map(kind => {
+            const s = status[kind];
+            const active = !!(s && ACTIVE.has(s.st));
+            return { id: kind, label: LABELS[kind], sub: s ? (s.label || s.st) : 'Operation log', status: s ? dotStatus(s.st) : '', running: active };
+        });
+        window.TaskDock.set('oplog', {
+            title: 'Packages & Galaxy', icon: 'bi-box-seam', visible, items,
+            open: kind => show(kind),
+            dismiss: () => close(),
+        });
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         win = document.getElementById('opLogWindow');
-        dock = document.getElementById('opLogDock');
-        if (!win || !dock) return;
+        if (!win) return;
         geometry = store.get(localStorage, GEOMETRY_KEY, null);
         win.addEventListener('click', e => {
             const act = e.target.closest('[data-act]');

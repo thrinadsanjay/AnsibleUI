@@ -66,6 +66,11 @@
         <i class="bi bi-key me-1"></i>Credentials &amp; Files
       </button>
     </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-network" data-admin-tab="network">
+        <i class="bi bi-globe2 me-1"></i>Network &amp; DNS
+      </button>
+    </li>
     {% endif %}
   </ul>
 
@@ -473,6 +478,7 @@
     {% include "components/settings/_python_packages.html" %}
     {% include "components/settings/_roles_collections.html" %}
     {% include "components/settings/_credentials_files.html" %}
+    {% include "components/settings/_network_dns.html" %}
     {% endif %}
 
   </div><!-- /tab-content -->
@@ -518,7 +524,6 @@
     </div>
   </div>
 </div>
-<div class="op-dock" id="opLogDock" aria-label="Operation log"></div>
 
 <!-- Shared confirmation / prompt dialogs for the administration tabs -->
 <div class="modal fade" id="adminConfirmModal" tabindex="-1" aria-hidden="true">
@@ -880,10 +885,11 @@
 <script src="/static/js/settings-packages.js"></script>
 <script src="/static/js/settings-galaxy.js"></script>
 <script src="/static/js/settings-credentials.js"></script>
+<script src="/static/js/settings-network.js"></script>
 <script>
 // Administration tabs load their data the first time they are shown; #tab-… deep links work.
 document.addEventListener('DOMContentLoaded', function () {
-    const loaders = { packages: window.SettingsPackages, galaxy: window.SettingsGalaxy, credentials: window.SettingsCredentials };
+    const loaders = { packages: window.SettingsPackages, galaxy: window.SettingsGalaxy, credentials: window.SettingsCredentials, network: window.SettingsNetwork };
     document.querySelectorAll('[data-admin-tab]').forEach(btn => {
         btn.addEventListener('shown.bs.tab', () => {
             loaders[btn.dataset.adminTab].init();
@@ -896,6 +902,18 @@ document.addEventListener('DOMContentLoaded', function () {
     };
     window.addEventListener('hashchange', showHashTab);
     showHashTab();
+
+    // the tab bar scrolls sideways when it doesn't fit: show which side has more, keep the active tab in view
+    const bar = document.getElementById('settingsTabs');
+    const edges = () => {
+        bar.classList.toggle('has-more-left', bar.scrollLeft > 4);
+        bar.classList.toggle('has-more-right', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4);
+    };
+    bar.addEventListener('scroll', edges, { passive: true });
+    window.addEventListener('resize', edges);
+    bar.addEventListener('shown.bs.tab', e => { e.target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); setTimeout(edges, 400); });
+    bar.querySelector('.nav-link.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    edges();
 });
 </script>
 {% endif %}

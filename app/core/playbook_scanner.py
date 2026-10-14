@@ -33,6 +33,13 @@ class PlaybookField:
     group: Optional[str] = None          # section in the run form (e.g. "Networking")
     field_width: str = "medium"          # small | medium | large
     dependencies: List[Dict[str, Any]] = field(default_factory=list)
+    # Display names for select options: {value: label}. The value is what the playbook receives.
+    option_labels: Dict[str, str] = field(default_factory=dict)
+    # public_key / private_key fields: give the playbook the key text ("content") or a temp-file path ("path")
+    key_format: Optional[str] = None
+
+    def option_label(self, value: Any) -> str:
+        return self.option_labels.get(str(value)) or str(value)
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -53,7 +60,33 @@ class PlaybookField:
             "group": self.group,
             "field_width": self.field_width,
             "dependencies": self.dependencies,
+            "option_labels": self.option_labels,
+            "key_format": self.key_format,
         }
+
+
+def _options(value: Any) -> tuple:
+    """Options as plain values plus optional display names.
+
+    Accepts ``["a", "b"]`` and ``[{value: a, label: "Name"}, ...]`` (both may be mixed).
+    """
+    values: List[str] = []
+    labels: Dict[str, str] = {}
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict):
+            if item.get("value") is None:
+                continue
+            v = str(item["value"])
+            label = str(item.get("label") or "").strip()
+            if label and label != v:
+                labels[v] = label
+        elif item is not None:
+            v = str(item)
+        else:
+            continue
+        if v not in values:
+            values.append(v)
+    return values, labels
 
 
 _FIELD_WIDTHS = {"small", "medium", "large"}
@@ -165,6 +198,7 @@ class PlaybookScanner:
         self.playbooks_dir = playbooks_dir
         self.remote_executor = remote_executor
         self.playbooks: Dict[str, Playbook] = {}
+        self._schema_stamps: Dict[str, Optional[tuple]] = {}   # name → (mtime_ns, size) of ui_schema.yml when parsed
         self._scan()
 
     @property
@@ -241,8 +275,17 @@ class PlaybookScanner:
         schema_path = playbook_dir / self.SCHEMA_FILE
         if schema_path.exists():
             self._parse_schema_local(playbook, schema_path)
+        self._schema_stamps[playbook_dir.name] = self._schema_stamp(schema_path)
         
         return playbook
+
+    @staticmethod
+    def _schema_stamp(path: Path) -> Optional[tuple]:
+        try:
+            st = path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
 
     def _parse_playbook_dir_remote(self, name: str, remote_path: str) -> Optional[Playbook]:
         """Parse a remote playbook directory via SSH."""
@@ -370,7 +413,9 @@ class PlaybookScanner:
                 required=field_data.get("required", False),
                 label=field_data.get("label"),
                 default=field_data.get("default"),
-                options=field_data.get("options", []),
+                options=_options(field_data.get("options"))[0],
+                option_labels=_options(field_data.get("options"))[1],
+                key_format=field_data.get("key_format") if field_data.get("key_format") in ("path", "content") else None,
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
                 advanced=field_data.get("advanced", False),
@@ -400,7 +445,9 @@ class PlaybookScanner:
                 required=field_data.get("required", False),
                 label=field_data.get("label"),
                 default=field_data.get("default"),
-                options=field_data.get("options", []),
+                options=_options(field_data.get("options"))[0],
+                option_labels=_options(field_data.get("options"))[1],
+                key_format=field_data.get("key_format") if field_data.get("key_format") in ("path", "content") else None,
                 placeholder=field_data.get("placeholder"),
                 description=field_data.get("description"),
                 advanced=True,  # Mark as advanced
@@ -453,8 +500,20 @@ class PlaybookScanner:
         ]
     
     def get_playbook(self, name: str) -> Optional[Playbook]:
-        """Get a specific playbook by name."""
-        return self.playbooks.get(name)
+        """Get a specific playbook by name.
+
+        Locally, a ui_schema.yml changed on disk since it was parsed (edited by hand,
+        git pull, …) is re-read here, so the run form never serves stale options.
+        """
+        playbook = self.playbooks.get(name)
+        if playbook is None or self.is_remote:
+            return playbook
+        path = Path(playbook.path)
+        if self._schema_stamp(path / self.SCHEMA_FILE) != self._schema_stamps.get(name):
+            fresh = self._parse_playbook_dir_local(path) if path.is_dir() else None
+            if fresh is not None:
+                self.playbooks[name] = playbook = fresh
+        return playbook
     
     def get_playbook_schema(self, name: str) -> Optional[Dict]:
         """Get the schema for a specific playbook."""

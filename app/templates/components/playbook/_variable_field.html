@@ -25,8 +25,8 @@
 {%- set ftype = field.type or 'text' -%}
 {%- set width = field.field_width or 'medium' -%}
 {%- set ns = namespace(longest=((field.default|string)|length if field.default is not none else 0)) -%}
-{%- for o in (field.options or []) %}{% if (o|string)|length > ns.longest %}{% set ns.longest = (o|string)|length %}{% endif %}{% endfor -%}
-{%- if ftype == 'textarea' or width == 'large' -%}full
+{%- for o in (field.options or []) %}{% set _l = (field.option_labels or {}).get(o|string) or o|string %}{% if _l|length > ns.longest %}{% set ns.longest = _l|length %}{% endif %}{% endfor -%}
+{%- if ftype in ('textarea', 'public_key', 'private_key') or width == 'large' -%}full
 {%- elif ftype in ('checkbox', 'number') -%}1
 {%- elif ftype == 'select' -%}{{ 1 if ns.longest <= 16 else (2 if ns.longest <= 40 else 3) }}
 {%- elif ns.longest > 36 -%}3
@@ -82,6 +82,18 @@
       {% endif %}
     </span>
     <span class="vf-meta">
+      {% if ftype in ('public_key', 'private_key') %}
+      <span class="sk-seg" role="radiogroup" aria-label="Key source for {{ label }}">
+        <button type="button" class="sk-seg-btn" data-sk-mode="saved" role="radio" aria-checked="false"><i class="bi bi-safe"></i>Saved</button>
+        <button type="button" class="sk-seg-btn" data-sk-mode="upload" role="radio" aria-checked="false"><i class="bi bi-upload"></i>Upload</button>
+        <button type="button" class="sk-seg-btn" data-sk-mode="paste" role="radio" aria-checked="false"><i class="bi bi-clipboard"></i>Paste</button>
+      </span>
+      {% elif ftype == 'password' %}
+      <span class="sk-seg sk-seg-sm" role="radiogroup" aria-label="Password source for {{ label }}">
+        <button type="button" class="sk-seg-btn" data-sk-mode="type" role="radio" aria-checked="true" title="Type the password">Type</button>
+        <button type="button" class="sk-seg-btn" data-sk-mode="vault" role="radio" aria-checked="false" title="Use a password saved in a vault"><i class="bi bi-safe2"></i>Vault</button>
+      </span>
+      {% endif %}
       <button type="button" class="vf-reset" title="Reset to default" hidden><i class="bi bi-arrow-counterclockwise"></i></button>
       <span class="var-source-badge"></span>
       {% if span == 'full' %}<code class="vf-name">{{ field.name }}</code>{% endif %}
@@ -93,7 +105,8 @@
           {% if field.required %}required{% endif %}>
     <option value="">{{ 'Select…' if field.required else 'Not set' }}</option>
     {% for option in field.options %}
-    <option value="{{ option }}" {% if field.default|string == option|string %}selected{% endif %}>{{ option }}</option>
+    {% set _lbl = (field.option_labels or {}).get(option|string) %}
+    <option value="{{ option }}" {% if field.default|string == option|string %}selected{% endif %}{% if _lbl %} title="{{ option }}"{% endif %}>{{ _lbl or option }}</option>
     {% endfor %}
   </select>
 
@@ -102,10 +115,40 @@
          value="{{ field.default if field.default is not none else '' }}"
          placeholder="{{ field.placeholder or '' }}" {% if field.required %}required{% endif %}>
 
+  {% elif ftype in ('public_key', 'private_key') %}
+  {%- set private = ftype == 'private_key' -%}
+  <div class="sk-field" data-sk-kind="{{ ftype }}" data-sk-var="{{ field.name }}" data-sk-default="{{ 'paste' if field.default else 'saved' }}">
+    {# holds "__sk__" once a key is chosen, so required checks and dependencies work; the key itself goes as a reference #}
+    <input type="hidden" id="var-{{ field.name }}" name="{{ field.name }}" value="" data-sk-marker>
+    <div class="sk-pane" data-sk-pane="saved">
+      <select class="form-select sk-saved" aria-label="Saved {{ 'private' if private else 'public' }} key">
+        <option value="">Loading saved keys…</option>
+      </select>
+    </div>
+    <div class="sk-pane" data-sk-pane="upload" hidden>
+      <label class="sk-drop">
+        <input type="file" class="sk-file" accept="{{ '.pem,.key,.ppk,id_rsa,id_ed25519,id_ecdsa,*' if private else '.pub,.pem,.txt' }}">
+        <i class="bi bi-file-earmark-arrow-up"></i>
+        <span>Choose a {{ 'private' if private else 'public' }} key file or drop it here</span>
+      </label>
+    </div>
+    <div class="sk-pane" data-sk-pane="paste" hidden>
+      <textarea class="form-control font-monospace sk-text{% if private %} vf-masked{% endif %}" rows="3" spellcheck="false" autocomplete="off"
+                placeholder="{{ '-----BEGIN OPENSSH PRIVATE KEY-----  (shown as dots)' if private else 'ssh-ed25519 AAAA… user@host' }}">{{ field.default or '' }}</textarea>
+    </div>
+    <div class="sk-status" aria-live="polite"></div>
+  </div>
+
   {% elif ftype == 'password' %}
-  <input type="password" class="form-control vf-secret-input" id="var-{{ field.name }}" name="{{ field.name }}"
-         value="{{ field.default or '' }}" placeholder="{{ field.placeholder or '' }}"
-         autocomplete="new-password" spellcheck="false" {% if field.required %}required{% endif %}>
+  <div class="sk-pw" data-sk-var="{{ field.name }}">
+    <input type="password" class="form-control vf-secret-input" id="var-{{ field.name }}" name="{{ field.name }}"
+           value="{{ field.default or '' }}" placeholder="{{ field.placeholder or '' }}"
+           autocomplete="new-password" spellcheck="false" {% if field.required %}required{% endif %}>
+    <div class="sk-pw-vault" hidden>
+      <select class="form-select sk-vault" aria-label="Vault for {{ label }}"><option value="">Vault…</option></select>
+      <select class="form-select sk-vault-key" aria-label="Vault key for {{ label }}" disabled><option value="">Secret…</option></select>
+    </div>
+  </div>
 
   {% elif ftype == 'textarea' %}
   <textarea class="form-control{% if secret %} vf-masked{% endif %}" id="var-{{ field.name }}" name="{{ field.name }}" rows="3"

@@ -12,6 +12,8 @@ A full-stack web application for managing and executing Ansible playbooks throug
 - **Operation Mode** has its own bar above the variables, shown as segmented buttons. Fields can be tied to one or more modes, so only the fields that matter for the selected mode are shown.
 - The variables form is grouped into collapsible sections, with consistent widths, a filter box, required/missing counters and help on hover. Passwords and secret keys are always masked.
 - A floating **execution console** shows live output (SSE, resumes after reconnects), with auto-scroll, *jump to latest*, minimise, cancel and log download.
+  - Several runs at once appear as tabs. Runs you start in another browser tab or page are added within about 15 seconds.
+  - Minimised consoles (playbook runs and the pip / Galaxy operation log) collapse into one **task bubble** in the bottom-right corner. Its badge shows the number of running tasks, and clicking it lists them, or opens the task directly when there is only one.
 
 **Inventory Manager** (`/inventory`)
 - **Layout:** group tree on the left (about a third of the width) and details on the right.
@@ -33,9 +35,10 @@ A full-stack web application for managing and executing Ansible playbooks throug
 **Form Builder (Schema Builder)**
 - A list-and-editor layout covering Basics, Value, Help, Layout (group, width, required, advanced) and Visibility rules.
 - **Show in Operation Mode** chips per field, plus rules with the `is`, `is not`, `is one of` and `is none of` operators.
+- **Display names for options:** the small *Display names* switch on a select field lets each option show a friendly name (e.g. *Oracle Linux 9.8*) while the playbook still receives the value (e.g. the OCI image OCID). *Paste a list…* adds many at once, one per line: `Name = value`, tab, `|` or `,`; an OCID on the left is detected and swapped. Saved as `options: [{value: …, label: …}]`.
 - Saving keeps every schema key the builder does not edit (`metadata`, `ai_configuration`, uploads and so on).
 
-**Settings (admin)**: new **Python Packages**, **Roles & Collections** and **Credentials & Files** tabs (with an OCI setup wizard), and a floating **Operation log** window for installs. See [docs/ADMIN_FEATURES.md](docs/ADMIN_FEATURES.md).
+**Settings (admin)**: new **Python Packages**, **Roles & Collections**, **Credentials & Files** (with an OCI setup wizard) and **Network & DNS** tabs. Network & DNS sets the container's DNS servers, search domains and resolver options; changes are tested, backed up and audited, and a floating **Operation log** window for installs. See [docs/ADMIN_FEATURES.md](docs/ADMIN_FEATURES.md).
 
 **Everywhere**
 - All notifications pop up under the navbar bell, and the bell keeps a history that shows which playbook or page each one came from.
@@ -267,8 +270,26 @@ actions:                 # Optional quick action buttons
 | `select` | Dropdown selection (requires `options`) |
 | `checkbox` | On/off toggle |
 | `textarea` | Multi-line text input |
-| `password` | Masked input, never echoed back; redacted in logs and history |
+| `password` | Masked input, never echoed back; redacted in logs and history. A **Type / Vault** switch lets users pick a secret from an Ansible vault instead; it is decrypted on the server at run time. |
 | `vault` | Pick a vault and secret key at run time |
+| `public_key` | SSH / PEM public key: **Saved** (from Credentials & Files), **Upload** or **Paste**. The playbook gets the key text, or a file path with `key_format: path`. |
+| `private_key` | Private key: Saved, Upload or Paste. By default the playbook gets the path of a 0600 temp file that is deleted after the run; `key_format: content` passes the text instead. Saved private keys never reach the browser. |
+
+### Keys and passwords at run time
+
+The browser sends key and password fields as references (`secret_refs` in `POST /api/execute/async`); the server resolves them:
+
+```json
+"secret_refs": {
+  "ssh_key_file": {"source": "store",  "id": "app:keys/id_ed25519"},
+  "ssh_pub":      {"source": "inline", "content": "ssh-ed25519 AAAA… me@host"},
+  "db_password":  {"source": "vault",  "vault": "prod", "key": "db_password", "password": "…"}
+}
+```
+
+- **Saved keys:** any non-guest user can list them by name, type and fingerprint (`GET /api/secrets/keys`). Only public keys can be read back.
+- **Masking:** resolved private keys and passwords are masked in history, status logs, the run log and live output, whatever the variable is called.
+- **Schedules:** they can only use saved keys. Vault passwords and pasted keys are never stored in a schedule.
 
 ### Layout, help and visibility
 
@@ -282,6 +303,12 @@ fields:
     required: true
     options: [create, update, delete]
     default: create
+
+  - name: image_id                # options with display names: the run form shows the label,
+    type: select                  # the playbook receives the value
+    options:
+      - {value: "ocid1.image.oc1.ap-hyderabad-1.aaaa…", label: "Oracle Linux 9.8"}
+      - {value: "ocid1.image.oc1.ap-hyderabad-1.bbbb…", label: "Ubuntu 24.04"}
 
   - name: shape
     type: text
@@ -365,6 +392,7 @@ The **Inventory** row in Run Settings has two parts:
 - `/api/admin/galaxy/*` - Install and remove Galaxy roles and collections
 - `/api/admin/credentials/*` - Manage files in allowlisted credential folders; OCI wizard
 - `/api/admin/jobs/*` - Status, live stream and cancel for package and Galaxy jobs
+- `/api/admin/network/dns` - Resolver settings of the container (GET/PUT, `/test`, `/restore`)
 
 See [docs/ADMIN_FEATURES.md](docs/ADMIN_FEATURES.md) for details.
 
