@@ -2,7 +2,7 @@
 # Ansible UI — Multi-stage Docker Build
 # ============================================================
 # Stage 1: compile Python wheels
-FROM automationbuilder/ansible-orchestrator-ui:base AS builder
+FROM automationbuilder/ansible-orchestrator-ui:base@sha256:15ba51bb5ad1fa4833d837fbc05d22c0f9e3d27cdddc961b506041d0cbf452c3 AS builder
 #FROM python:3.11.15 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -26,7 +26,7 @@ RUN pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 # ============================================================
 # Stage 2: production image
 # ============================================================
-FROM automationbuilder/ansible-orchestrator-ui:base
+FROM automationbuilder/ansible-orchestrator-ui:base@sha256:15ba51bb5ad1fa4833d837fbc05d22c0f9e3d27cdddc961b506041d0cbf452c3
 #FROM python:3.11.15
 
 # Build arguments for CI/CD versioning
