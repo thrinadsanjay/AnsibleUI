@@ -3,7 +3,7 @@
 
     deploy/render-release.py --out DIR --image NAME=REF [--image NAME=REF ...]
 
-Copies deploy/ (compose.yml, .env.example, README.md, config/) to DIR, replaces each
+Copies deploy/ (compose.yml, .env.example, README.md, any other files) to DIR, replaces each
 ``@@IMAGE:NAME@@`` in compose.yml with REF (``registry/name:tag@sha256:digest``) and checks the
 result the way NexusOS does before it deploys a release
 (nexus_core.apps.lifecycle.release_problems):
@@ -29,7 +29,7 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parent
 RELEASE_FILES = ("compose.yml", ".env.example", "README.md")
-OPTIONAL = ("config", "LICENSE")
+TOOLING = ("render-release.py", "nexusos.yml", "__pycache__")  # never part of the release
 DIGEST_RE = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
 PLACEHOLDER_RE = re.compile(r"@@IMAGE:([A-Za-z0-9_-]+)@@")
 
@@ -80,13 +80,16 @@ def main(argv: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for name in RELEASE_FILES:
         shutil.copy2(DEPLOY / name, out / name)
-    for name in OPTIONAL:
-        # LICENSE may come from the repository root; config/ only from deploy/.
-        src = DEPLOY / name if (DEPLOY / name).exists() or name != "LICENSE" else DEPLOY.parent / name
+    # Every other file in deploy/ (config/, helper scripts) is released as it is.
+    for src in sorted(DEPLOY.iterdir()):
+        if src.name in RELEASE_FILES or src.name in TOOLING:
+            continue
         if src.is_dir():
-            shutil.copytree(src, out / name)
-        elif src.is_file():
-            shutil.copy2(src, out / name)
+            shutil.copytree(src, out / src.name)
+        else:
+            shutil.copy2(src, out / src.name)
+    if not (out / "LICENSE").exists() and (DEPLOY.parent / "LICENSE").is_file():
+        shutil.copy2(DEPLOY.parent / "LICENSE", out / "LICENSE")
 
     compose = out / "compose.yml"
     text = compose.read_text()
