@@ -1,0 +1,14 @@
+# NexusOS handoff: the release job prints this with version and main_commit filled in.
+repository: https://github.com/thrinadsanjay/AnsibleUI
+compose: compose.yml
+services: [ansible-ui]
+ports:
+  - {name: web, port: 8888, variable: WEB_PORT, default: 8088}
+health_url: http://127.0.0.1:8088/health
+volumes: [ansible_data, app_data, app_config]
+variables:
+  - {key: SECRET_KEY, secret: true, required: true, length: null, generate: hex32, default: null, description: Session signing key}
+  - {key: ADMIN_PASSWORD, secret: true, required: true, length: null, generate: password, default: null, description: First administrator's password}
+  - {key: ADMIN_USERNAME, secret: false, required: false, length: null, generate: none, default: admin, description: First administrator's name}
+  - {key: OAUTH_CLIENT_SECRET, secret: true, required: false, length: null, generate: none, default: null, description: OAuth client secret (single sign-on)}
+host_requirements: []

@@ -485,3 +485,23 @@ MIT License - See LICENSE file for details.
 ## Support
 
 For issues and feature requests, please create an issue in the repository.
+
+## Releases
+
+`Development` holds the code; `main` holds only the release (`compose.yml`, `.env.example`,
+`README.md`, `LICENSE`), written by `.github/workflows/release.yml`:
+
+* every push to `Development` builds `ghcr.io/thrinadsanjay/ansibleui-web` (`:sha-<commit>`,
+  `:edge`), then rewrites `main` from `deploy/` with the image pinned by digest;
+* a tag `vX.Y.Z` on `Development` also tags the image `X.Y.Z` and `X.Y`.
+
+Edit the release files in `deploy/`, never on `main`. `deploy/render-release.py` renders and
+checks them (images pinned by digest, no build, no Docker socket, data in named volumes); the job
+summary prints the NexusOS handoff block from `deploy/nexusos.yml`.
+
+The release image keeps its settings file in the `app_config` volume (`ANSIBLE_UI_CONF`); the
+development compose file keeps using `app/ansible_ui.conf`. That file is never copied into images.
+
+One-time setup: after the first run, make the package public (GitHub → Packages →
+`ansibleui-web` → Package settings → Change visibility → Public) so it can be pulled without
+signing in, and allow the workflow to push to `main` if `main` is protected.

@@ -69,3 +69,7 @@ Thumbs.db
 *.pem
 *.key
 ssh_keys/
+
+# Local settings that may hold credentials never go into the image
+ansible_ui.conf
+app/ansible_ui.conf

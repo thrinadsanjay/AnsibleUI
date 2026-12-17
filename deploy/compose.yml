@@ -1,0 +1,42 @@
+# Ansible UI -- release compose file (images only, no source code).
+# Copy .env.example to .env, set the required values, then: docker compose up -d
+name: ansibleui
+
+services:
+  ansible-ui:
+    image: @@IMAGE:web@@
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8088}:8888"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (openssl rand -hex 32)}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      APP_NAME: ${APP_NAME:-Ansible Playbook Manager}
+      DEBUG: "false"
+      BASE_PATH: /ansible_data
+      DB_DIR: /app/data
+      ANSIBLE_UI_CONF: /app/config/ansible_ui.conf
+      SESSION_EXPIRE_MINUTES: ${SESSION_EXPIRE_MINUTES:-60}
+      ANSIBLE_TIMEOUT: ${ANSIBLE_TIMEOUT:-300}
+      OAUTH_ENABLED: ${OAUTH_ENABLED:-false}
+      OAUTH_SERVER_URL: ${OAUTH_SERVER_URL:-}
+      OAUTH_REALM: ${OAUTH_REALM:-master}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_VERIFY_SSL: ${OAUTH_VERIFY_SSL:-true}
+    volumes:
+      - ansible_data:/ansible_data
+      - app_data:/app/data
+      - app_config:/app/config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8888/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  ansible_data: {}   # playbooks, roles, inventories, vaults
+  app_data: {}       # SQLite database, SSH known_hosts, Python packages
+  app_config: {}     # settings file, notification settings, licence

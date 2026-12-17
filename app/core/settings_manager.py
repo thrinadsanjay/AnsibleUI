@@ -5,6 +5,7 @@ Handles reading and writing application settings to a config file.
 
 import json
 import io
+import os
 from pathlib import Path
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field, asdict
@@ -108,14 +109,18 @@ class SettingsManager:
         if config_path:
             self.config_path = Path(config_path)
         else:
-            # Default to app directory
-            self.config_path = Path(__file__).parent.parent / self.DEFAULT_CONFIG_FILE
+            # ANSIBLE_UI_CONF puts the file in a persistent volume (container images);
+            # otherwise it stays in the app directory as before.
+            env_path = os.environ.get("ANSIBLE_UI_CONF", "").strip()
+            self.config_path = (Path(env_path) if env_path
+                                else Path(__file__).parent.parent / self.DEFAULT_CONFIG_FILE)
         
         self._settings: Optional[AnsibleSettings] = None
     
     def _ensure_config_exists(self) -> None:
         """Create config file with defaults if it doesn't exist."""
         if not self.config_path.exists():
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
             self.save(AnsibleSettings())
     
     def load(self) -> AnsibleSettings:
