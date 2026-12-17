@@ -23,7 +23,7 @@ packaging>=23.0
 pyyaml==6.0.1
 aiofiles==23.2.1
 apscheduler==3.11.2
-requests==2.31.0
+requests==2.34.2
 
 # Remote Execution (SSH)
 paramiko==3.4.0
